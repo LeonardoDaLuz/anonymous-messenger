@@ -9,6 +9,7 @@ import { useCall } from './useCall.js';
 import { blockUpdate } from './updater.js';
 import { disablePush, enablePush, notify, syncPush } from './push.js';
 import { embedOf, splitLinks } from './embeds.js';
+import { Markdown, hasMarkdown } from './markdown.jsx';
 import { shakeScreen } from './nudge.js';
 import Sonic from './Sonic.jsx';
 import { mascotBus } from './mascotBus.js';
@@ -1329,7 +1330,7 @@ function Chat({
     if (media?.kind === 'audio') return <VoiceMessage media={media} pending={transcribing.has(m.id)} />;
     if (!media) {
       const embed = embedOf(p);
-      return <><Linkified text={p} />{embed && <EmbedCard embed={embed} />}</>;
+      return <>{hasMarkdown(p) ? <Markdown text={p} /> : <Linkified text={p} />}{embed && <EmbedCard embed={embed} />}</>;
     }
     if (media.file) {
       return <FileMedia media={media} conv={conv} secret={secret} saltA={saltA} saltB={saltB} onZoom={setZoom} />;
