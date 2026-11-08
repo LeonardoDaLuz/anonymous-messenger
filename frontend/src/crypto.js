@@ -338,6 +338,9 @@ export async function fetchDecryptedBlob({ url, fid, key, size, mime, onProgress
 export async function saveFileStreaming({ url, fid, key, size, name }) {
   const reg = await navigator.serviceWorker?.ready;
   if (!reg?.active) throw new Error('Este navegador não suporta o download de arquivos grandes');
+  // após Ctrl+Shift+R a página fica fora do controle do service worker: o download passaria direto
+  // pelo servidor e baixaria o index.html (~930 bytes) em vez do arquivo
+  if (!navigator.serviceWorker.controller) throw new Error('Recarregue a página normalmente (sem Ctrl+Shift+R) para baixar arquivos grandes');
   const id = crypto.randomUUID();
   await new Promise((resolve, reject) => {
     const ch = new MessageChannel();
@@ -345,12 +348,13 @@ export async function saveFileStreaming({ url, fid, key, size, name }) {
     ch.port1.onmessage = () => { clearTimeout(timer); resolve(); };
     reg.active.postMessage({ type: 'dl-start', id, url: new URL(url, location.href).href, fid, key, size, name }, [ch.port2]);
   });
-  const a = document.createElement('a');
-  a.href = `${import.meta.env.BASE_URL}_download/${id}`;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  // iframe oculto (como o StreamSaver): a navegação passa pelo service worker, que responde com
+  // Content-Disposition: attachment; um <a download> pode ser ignorado e cair no index.html
+  const frame = document.createElement('iframe');
+  frame.hidden = true;
+  frame.src = `${import.meta.env.BASE_URL}_download/${id}`;
+  document.body.appendChild(frame);
+  setTimeout(() => frame.remove(), 120_000);
 }
 
 export const decryptAny = decryptText;
