@@ -29,6 +29,18 @@ const HURT_VY = 620, HURT_VX = 170; // salto do tombo (~130px) e deslize para tr
 const DEAD = { x: 285, y: 796, w: 36, h: 44 }; // "Death": braços para cima
 const DEAD_VY = 760, DEAD_TIME = 2.8, INV_TIME = 3000, START_RINGS = 10, NO_PICK = 500; // salto da morte, s até renascer, ms de imunidade, argolas iniciais, ms sem poder pegar argolas após o dano
 const W = 40 * S, H = 44 * S;
+// Tails (mascote dos outros): sheet 556x32 recortada da ripagem; só o corpo do idle/olhar ganhou o rabo encaixado
+const TAILS_SHEET = { src: `${import.meta.env.BASE_URL}sprites/tails.webp`, w: 556, h: 32 };
+const SKIN_SONIC = { sheet: SHEET, IDLE, LOOK_UP, RUN, JUMP, HURT, DEAD };
+const SKIN_TAILS = {
+  sheet: TAILS_SHEET,
+  IDLE: { x: 0, y: 0, w: 31, h: 31 },
+  LOOK_UP: { x: 33, y: 0, w: 33, h: 31 },
+  RUN: [[68, 44], [114, 41], [157, 41], [200, 34], [236, 44], [282, 40], [324, 41], [367, 34]].map(([x, w]) => ({ x, y: 0, w, h: 32 })),
+  JUMP: [{ x: 403, w: 26 }, { x: 431, w: 28 }, { x: 461, w: 28 }, { x: 431, w: 28 }].map((f) => ({ ...f, y: 0, h: 28 })),
+  HURT: { x: 491, y: 0, w: 32, h: 31 },
+  DEAD: { x: 525, y: 0, w: 29, h: 32 },
+};
 const FLOOR_GAP = 11; // distância dos pés até a base do palco
 const FEET_UP = 10; // o ponto de colisão fica 10px acima da base do sprite (o desenho afunda 10px na linha)
 // rings que voam quando um mascote pisa na cabeça de outro (sprite "rings": anel girando, 16x16)
@@ -229,10 +241,10 @@ let lightningNext = 0;
 
 const typing = (el) => !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
-const frameStyle = (f) => ({
+const frameStyle = (f, sheet = SHEET) => ({
   position: 'absolute', left: 0, bottom: 0, width: f.w * S, height: f.h * S, display: 'none',
-  backgroundImage: `url(${SHEET.src})`, backgroundRepeat: 'no-repeat',
-  backgroundSize: `${SHEET.w * S}px ${SHEET.h * S}px`, backgroundPosition: `-${f.x * S}px -${f.y * S}px`,
+  backgroundImage: `url(${sheet.src})`, backgroundRepeat: 'no-repeat',
+  backgroundSize: `${sheet.w * S}px ${sheet.h * S}px`, backgroundPosition: `-${f.x * S}px -${f.y * S}px`,
   left: (W - f.w * S) / 2,
 });
 
@@ -240,16 +252,18 @@ const frameStyle = (f) => ({
 // modo: x morto · h levando dano · i parado · r correndo · a no ar · c carregando o spin dash · d investida · u olhando para cima
 const useSpriteRefs = () => ({ wrap: useRef(null), stand: useRef(null), look: useRef(null), hurt: useRef(null), dead: useRef(null), runs: useRef([]), jumps: useRef([]) });
 
-function Sprite({ r, tag }) {
+function Sprite({ r, tag, skin = SKIN_SONIC }) {
+  const { sheet, IDLE, LOOK_UP, RUN, JUMP, HURT, DEAD } = skin;
+  r.skin = skin;
   return (
     <div className={`sonic${tag ? ' ghost' : ''}`} ref={r.wrap} aria-hidden="true">
       <div style={{ position: 'relative', width: W, height: H }}>
-        <div ref={r.stand} style={{ ...frameStyle(IDLE), display: 'block' }} />
-        <div ref={r.look} style={frameStyle(LOOK_UP)} />
-        <div ref={r.dead} style={{ ...frameStyle(DEAD), bottom: (H - DEAD.h * S) / 2 }} />
-        <div ref={r.hurt} style={{ ...frameStyle(HURT), bottom: (H - HURT.h * S) / 2 }} />
-        {RUN.map((f, i) => <div key={`r${i}`} ref={(n) => { r.runs.current[i] = n; }} style={frameStyle(f)} />)}
-        {JUMP.map((f, i) => <div key={i} ref={(n) => { r.jumps.current[i] = n; }} style={{ ...frameStyle(f), bottom: (H - f.h * S) / 2 }} />)}
+        <div ref={r.stand} style={{ ...frameStyle(IDLE, sheet), display: 'block' }} />
+        <div ref={r.look} style={frameStyle(LOOK_UP, sheet)} />
+        <div ref={r.dead} style={{ ...frameStyle(DEAD, sheet), bottom: (H - DEAD.h * S) / 2 }} />
+        <div ref={r.hurt} style={{ ...frameStyle(HURT, sheet), bottom: (H - HURT.h * S) / 2 }} />
+        {RUN.map((f, i) => <div key={`r${i}`} ref={(n) => { r.runs.current[i] = n; }} style={frameStyle(f, sheet)} />)}
+        {JUMP.map((f, i) => <div key={i} ref={(n) => { r.jumps.current[i] = n; }} style={{ ...frameStyle(f, sheet), bottom: (H - f.h * S) / 2 }} />)}
       </div>
       {tag && <span className="sonic-tag">{tag}</span>}
     </div>
@@ -264,7 +278,7 @@ function paint(r, mode, dir, run, spin) {
   vis(r.look.current, mode === 'u');
   vis(r.hurt.current, mode === 'h');
   vis(r.dead.current, mode === 'x');
-  const rc = Math.floor(run * 12) % RUN.length, jc = Math.floor(spin) % JUMP.length, ball = mode === 'a' || mode === 'c' || mode === 'd';
+  const { RUN, JUMP } = r.skin ?? SKIN_SONIC, rc = Math.floor(run * 12) % RUN.length, jc = Math.floor(spin) % JUMP.length, ball = mode === 'a' || mode === 'c' || mode === 'd';
   r.runs.current.forEach((n, i) => vis(n, mode === 'r' && i === rc));
   r.jumps.current.forEach((n, i) => vis(n, ball && i === jc));
 }
@@ -301,16 +315,16 @@ function Ghost({ stageRef, login, states, onGone }) {
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [stageRef, login, states, onGone]);
-  return <Sprite r={r} tag={login} />;
+  return <Sprite r={r} tag={login} skin={SKIN_TAILS} />;
 }
 
 // `conv`: { friend } ou { server } (para quem o estado é enviado) e `channel`.
-export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, onSmash, noTv, noLightning }) {
+export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, onSmash, noTv, noLightning, noTypeJump }) {
   const me = useSpriteRefs();
   const lookCb = useRef(onLookUp);
   lookCb.current = onLookUp;
-  const flags = useRef({ noTv, noLightning });
-  flags.current = { noTv, noLightning };
+  const flags = useRef({ noTv, noLightning, noTypeJump });
+  flags.current = { noTv, noLightning, noTypeJump };
   useEffect(() => { if (noTv) tvRemove(false); }, [noTv]); // desligou a TV: some a que estava no palco
   useEffect(() => { if (noLightning) clearLightning(); }, [noLightning]);
   const smashCb = useRef(onSmash);
@@ -398,6 +412,7 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if ((s.hurt || s.dead) && down) return; // levando dano ou morto: sem controle
       const inField = typing(e.target);
+      if (inField && flags.current.noTypeJump && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.code === 'Space') && down) return; // opção: digitando, só as setas esquerda/direita movem o mascote
       // na caixa de mensagem as setas também movem o mascote; com texto o cursor continua andando junto (só vazia bloqueamos o padrão)
       const composer = e.target.tagName === 'TEXTAREA' && !e.target.closest('.editor');
       if (e.key === 'ArrowUp') {
@@ -572,6 +587,15 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
               shatter(hit.el, s.dir > 0 ? hit.l : hit.r, s.dir);
             }
           } else if (s.x <= 0 || s.x >= maxX || s.dashT > DASH_MAX_TIME) s.dash = false;
+        }
+        if (s.crouch && !s.charging && !s.dash && s.ground?.el.isConnected && s.ground.el.id) { // em cima de uma mensagem + seta para baixo: quebra ela
+          const gel = s.ground.el;
+          if (smashCb.current?.(gel)) {
+            const t = target.current;
+            mascotBus.send?.({ type: 'mascot', ...t.conv, channel: t.channel, smash: gel.id.slice(4) });
+            shatter(gel, cx, s.dir);
+            s.ground = null; s.air = true; s.vy = 0; s.t = 0; s.crouch = false;
+          }
         }
         if (s.air || move || s.charging || s.dash) s.up = false;
         s.rt = move ? s.rt + dt : 0;

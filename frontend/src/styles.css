@@ -427,7 +427,6 @@ i.presence { width: 10px; height: 10px; background: #555a70; } i.presence.on { b
 
 /* mascote dos outros integrantes da conversa */
 .sonic.ghost { opacity: .85; }
-.sonic.ghost > div:first-child { filter: hue-rotate(150deg) saturate(1.2); }
 .sonic-tag { position: absolute; left: 50%; top: -2px; transform: translateX(-50%); white-space: nowrap; font-family: var(--pix); font-size: 8px; color: var(--md-yellow); text-shadow: 1px 1px 0 var(--md-black); }
 
 /* mensagem nova: as letras brilham e voltam ao normal */

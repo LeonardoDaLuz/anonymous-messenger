@@ -1056,7 +1056,7 @@ function Chat({
 
   const partsOf = (m) => (typeof plain[m.id] === 'string' ? messageOf(plain[m.id]) : null); // { reply, body } ou null (sem chave)
   const canEdit = (m) => m.from === me && !!partsOf(m) && !mediaOf(partsOf(m).body);
-  const canDelete = (m) => m.from === me || (!!server && canManage);
+  const canDelete = (m) => m.from === me || !server || canManage;
 
   const startReply = (m) => {
     const parts = partsOf(m);
@@ -1463,13 +1463,17 @@ function Chat({
               <input type="checkbox" checked={!!behavior.noLightning} disabled={!!behavior.noSonic} onChange={(e) => onBehavior({ noLightning: e.target.checked })} />
               <span>Desativar o raio</span>
             </label>
+            <label className="opt">
+              <input type="checkbox" checked={!!behavior.noTypeJump} disabled={!!behavior.noSonic} onChange={(e) => onBehavior({ noTypeJump: e.target.checked })} />
+              <span>Ao escrever, mover o Sonic só com as setas esquerda/direita</span>
+            </label>
             <p className="hint">Vale só para esta conversa e só com o app aberto (o áudio, só com a tela ligada).</p>
             <button type="button" onClick={() => setBehaviorOpen(false)}>Fechar</button>
           </div>
         </div>
       )}
       <div className="stage" ref={stageRef} style={bg ? { backgroundImage: `linear-gradient(rgba(0,0,0,${dim / 100}), rgba(0,0,0,${dim / 100})), url("${bg}")`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}>
-        {!behavior.noSonic && <Sonic noTv={!!behavior.noTv} noLightning={!!behavior.noLightning} stageRef={stageRef} me={me} conv={server ? { server: server.id } : { friend }} channel={channel} onSmash={(node) => {
+        {!behavior.noSonic && <Sonic noTv={!!behavior.noTv} noLightning={!!behavior.noLightning} noTypeJump={!!behavior.noTypeJump} stageRef={stageRef} me={me} conv={server ? { server: server.id } : { friend }} channel={channel} onSmash={(node) => {
           // o mascote bateu num texto: apaga a mensagem (só se eu puder) e devolve true para ele quebrar a div
           const m = raw.find((x) => `msg-${x.id}` === node.id);
           if (!m || !canDelete(m)) return false;

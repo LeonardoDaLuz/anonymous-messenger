@@ -1470,11 +1470,11 @@ for (const [base, scope] of MESSAGE_SCOPES) {
     res.json({});
   });
 
-  // O autor apaga a própria mensagem; o dono do servidor apaga qualquer uma do servidor.
+  // Em conversa direta, qualquer um dos dois apaga qualquer mensagem; em servidor, o autor ou quem gerencia.
   app.delete(`${base}/:id`, auth, scope, limitSend, (req, res) => {
     const row = q.messageOwner.get(req.params.id, req.ctx.conv);
     if (!row) return res.status(404).json({ error: 'Mensagem não encontrada' });
-    if (row.from_id !== req.user.id && !(req.ctx.server && req.ctx.canManage)) {
+    if (row.from_id !== req.user.id && req.ctx.server && !req.ctx.canManage) {
       return res.status(403).json({ error: 'Você só pode apagar suas mensagens' });
     }
     tx(() => {
