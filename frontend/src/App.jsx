@@ -719,7 +719,7 @@ const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, h
 
 function Chat({
   me, friend, server, canManage, memberCount, channel, channels, unreadCh, onChannel, onCreateChannel, onDeleteChannel,
-  secret, secretInput, onSecretChange, incoming, reactionEv, editEv, bgEv, deleteEv, online, pendingShare, onShareDone, readEv, typingEv, behavior, onBehavior, idle, cleared, onBack, onRemove, onBlock, onCall, onP2P, callBusy, label,
+  secret, secretInput, onSecretChange, incoming, reactionEv, editEv, bgEv, deleteEv, online, pendingShare, onShareDone, readEv, typingEv, behavior, onBehavior, idle, cleared, onBack, onRemove, onBlock, onCall, onP2P, callBusy, label, onRegister,
 }) {
   const [raw, setRaw] = useState([]);
   const [plain, setPlain] = useState({});
@@ -1352,6 +1352,7 @@ function Chat({
         ) : (
           <strong>{self ? 'Minhas notas' : label ? `${label} · ${friend}` : friend}<small className={self ? undefined : `status${typingLabel || (online && !idle) ? ' on' : online ? ' away' : ''}`}>{self ? 'só você vê' : typingLabel || (online ? (idle ? 'ausente' : 'online') : 'offline')}</small></strong>
         )}
+         {onRegister && <button type="button" className="link" title="Criar sua conta" onClick={onRegister}>Cadastrar</button>}
          {!server && !self && <button type="button" className="link" title="Chamada de áudio" disabled={callBusy} onClick={onCall}>📞</button>}
         {(
           <div className="more-menu">
@@ -1766,6 +1767,7 @@ function Messenger({ me, guest, onLogout }) {
   const [friends, setFriends] = useState([]);
   const [requests, setRequests] = useState([]);
   const [blocked, setBlocked] = useState([]);
+  const [regOpen, setRegOpen] = useState(false);
   const [invLabels, setInvLabels] = useState({}); // login do convidado -> nome que você deu ao convite
   const [active, setActive] = useState(() => routeFromHash()?.key ?? null);
   const [serverView, setServerView] = useState(() => { const k = routeFromHash()?.key; return isServerKey(k) ? serverIdOf(k) : null; }); // servidor aberto na lateral
@@ -2381,6 +2383,7 @@ function Messenger({ me, guest, onLogout }) {
           </div>
         </div>
       )}
+      {regOpen && <GuestRegisterModal onClose={() => setRegOpen(false)} />}
       {creating && <CreateServer onClose={() => setCreating(false)} onCreate={createServer} />}
       <nav className="rail" aria-label="Servidores">
         <button type="button" className={`rail-btn home${view ? '' : ' active'}`} title="Mensagens diretas" onClick={goHome}>
@@ -2466,7 +2469,12 @@ function Messenger({ me, guest, onLogout }) {
           </>
         ) : (
           <>
-        {guest ? <GuestRegister /> : (
+        {guest ? (
+          <div className="guest-box">
+            <p>Você pode conversar, mas se quiser manter a conta terá que cadastrar.</p>
+            <button type="button" onClick={() => setRegOpen(true)}>Cadastrar</button>
+          </div>
+        ) : (
           <>
             <form className="add-row" onSubmit={addFriend}>
               <input type="email" inputMode="email" autoCapitalize="none" placeholder="Adicionar amigo (e-mail dele)" value={newFriend} onChange={(e) => setNewFriend(e.target.value)} />
@@ -2517,6 +2525,7 @@ function Messenger({ me, guest, onLogout }) {
         <Chat
           me={me}
           label={invLabels[active]}
+          onRegister={guest ? () => setRegOpen(true) : undefined}
           friend={active}
           server={activeServer}
           canManage={activeServer ? activeServer.owner === me : true}
@@ -2571,7 +2580,7 @@ function Messenger({ me, guest, onLogout }) {
 // Link de convite (<base>/convite/<token>#k=<chave>): entra direto na conversa como convidado, sem cadastro.
 // A chave da conversa, se houver, vem no fragmento (#), que o navegador nunca manda ao servidor.
 function InviteEntry({ token, confirmFirst, onAuth, onCancel }) {
-  const [state, setState] = useState(confirmFirst ? 'confirm' : 'loading'); // confirm | loading | error
+  const [state, setState] = useState('loading'); // confirm | loading | error
   const [message, setMessage] = useState('');
   const convKeyRef = useRef(new URLSearchParams(location.hash.replace(/^#/, '')).get('k') || '');
   const enter = useCallback(() => {
@@ -2583,13 +2592,20 @@ function InviteEntry({ token, confirmFirst, onAuth, onCancel }) {
           s[res.inviter] = convKeyRef.current;
           saveSecrets(res.login, s);
         }
-        history.replaceState(null, '', import.meta.env.BASE_URL);
+        // já abre a conversa de quem convidou (o Messenger lê o # ao iniciar)
+        history.replaceState(null, '', import.meta.env.BASE_URL + (res.inviter ? `#/${encodeURIComponent(res.inviter)}` : ''));
         onAuth(res.login, res.inviter);
       },
       (err) => { setState('error'); setMessage(err.message); }
     );
   }, [token, onAuth]);
-  useEffect(() => { if (!confirmFirst) enter(); }, []);
+  // primeiro confere o link: inválido/expirado avisa na hora, sem pedir confirmação nem trocar de conta
+  useEffect(() => {
+    api.checkInvite(token).then(
+      () => { if (!confirmFirst) enter(); else setState('confirm'); },
+      (err) => { setState('error'); setMessage(err.message); }
+    );
+  }, []);
   return (
     <div className="auth">
       <h1>Anonymous Messenger</h1>
@@ -2611,20 +2627,22 @@ function InviteEntry({ token, confirmFirst, onAuth, onCancel }) {
   );
 }
 
-// Convidado: transforma o acesso provisório em conta (e-mail + senha). Vale depois de confirmar o e-mail.
-function GuestRegister() {
-  const [open, setOpen] = useState(false);
+// Convidado: transforma o acesso provisório em conta (nome, e-mail e senha digitada 2x). Vale depois de confirmar o e-mail.
+function GuestRegisterModal({ onClose }) {
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [password2, setPassword2] = useState('');
   const [sent, setSent] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async (e) => {
     e.preventDefault();
+    if (password !== password2) return setError('As senhas não conferem');
     setBusy(true);
     setError('');
     try {
-      const r = await api.guestRegister(email, password);
+      const r = await api.guestRegister(name.trim(), email, password);
       setSent(r.email);
     } catch (err) {
       setError(err.message);
@@ -2633,24 +2651,27 @@ function GuestRegister() {
     }
   };
   return (
-    <div className="guest-box">
-      <p>Você está como <strong>convidado</strong>. Cadastre-se para ter uma conta de verdade e guardar esta conversa.</p>
-      {sent ? (
-        <>
-          <p className="ok">Enviamos um link para {sent}. Confirme o e-mail para concluir o cadastro (veja o spam).</p>
-          <button type="button" className="link" onClick={() => api.resendConfirmation(sent).then(() => setError(''), (err) => setError(err.message))}>Reenviar link</button>
-        </>
-      ) : open ? (
-        <form onSubmit={submit}>
-          <input type="email" inputMode="email" autoCapitalize="none" placeholder="Seu e-mail" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <input type="password" placeholder="Crie uma senha (mín. 6)" value={password} onChange={(e) => setPassword(e.target.value)} minLength={6} required />
-          <button type="submit" disabled={busy}>Cadastrar</button>
-          <button type="button" className="link" onClick={() => setOpen(false)}>Agora não</button>
-        </form>
-      ) : (
-        <button type="button" onClick={() => setOpen(true)}>Cadastrar</button>
-      )}
-      {error && <p className="error">{error}</p>}
+    <div className="share-overlay" onClick={onClose}>
+      <form className="share-box behavior" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <h3>Cadastrar</h3>
+        {sent ? (
+          <>
+            <p className="ok">Enviamos um link para {sent}. Confirme o e-mail para concluir o cadastro (veja o spam).</p>
+            <button type="button" className="link" onClick={() => api.resendConfirmation(sent).then(() => setError(''), (err) => setError(err.message))}>Reenviar link</button>
+            <button type="button" onClick={onClose}>Ok</button>
+          </>
+        ) : (
+          <>
+            <input placeholder="Seu nome" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+            <input type="email" inputMode="email" autoCapitalize="none" placeholder="Seu e-mail" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <input type="password" autoComplete="new-password" placeholder="Senha (mín. 6)" value={password} onChange={(e) => setPassword(e.target.value)} minLength={6} required />
+            <input type="password" autoComplete="new-password" placeholder="Repita a senha" value={password2} onChange={(e) => setPassword2(e.target.value)} minLength={6} required />
+            {error && <p className="error">{error}</p>}
+            <button type="submit" disabled={busy}>Cadastrar</button>
+            <button type="button" className="link" onClick={onClose}>Agora não</button>
+          </>
+        )}
+      </form>
     </div>
   );
 }
@@ -2696,7 +2717,7 @@ function InvitePanel({ setSecret, onChanged }) {
   };
   return (
     <div className="invite-panel">
-      <button type="button" className="link" onClick={() => setOpen((o) => !o)}>{open ? '▾' : '▸'} Convidar por link</button>
+      <button type="button" className="link" title="Com este link a pessoa não precisa se cadastrar: ela abre o link e já entra direto na conversa com você." onClick={() => setOpen((o) => !o)}>{open ? '▾' : '▸'} Convidar por link</button>
       {open && (
         <>
           <form onSubmit={create}>
@@ -2708,8 +2729,8 @@ function InvitePanel({ setSecret, onChanged }) {
             <div className="invite-link">
               <p>Link de <strong>{created.login}</strong> (guarde agora: não dá para ver de novo; vale por 1 mês):</p>
               <input readOnly value={created.link} onFocus={(e) => e.target.select()} />
-              <button type="button" onClick={copy}>{copied ? 'Copiado ✓' : 'Copiar'}</button>
-              {navigator.share && <button type="button" className="secondary" onClick={() => navigator.share({ title: 'Convite', url: created.link }).catch(() => {})}>Compartilhar</button>}
+              {navigator.share && <button type="button" onClick={() => navigator.share({ title: 'Convite para conversar', text: 'Entre na conversa comigo (sem precisar de cadastro):', url: created.link }).catch(() => {})}>Compartilhar…</button>}
+              <button type="button" className={navigator.share ? 'secondary' : undefined} onClick={copy}>{copied ? 'Copiado ✓' : 'Copiar link'}</button>
             </div>
           )}
           {error && <p className="error">{error}</p>}
