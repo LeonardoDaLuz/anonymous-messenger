@@ -421,7 +421,7 @@ i.presence { width: 10px; height: 10px; background: #555a70; } i.presence.on { b
 @media (max-width: 700px) { h1 { font-size: 14px; } .chat header strong { font-size: 10px; } }
 
 /* Sonic no fundo do chat */
-.stage { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; background-color: #05051a; background-image: conic-gradient(#0b0b30 25%, transparent 0 50%, #0b0b30 0 75%, transparent 0); background-size: 32px 32px; overflow: hidden; }
+.stage { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; background-color: #05051a; background-image: conic-gradient(#0b0b30 25%, transparent 0 50%, #0b0b30 0 75%, transparent 0); background-size: 32px 32px; overflow: hidden; overflow: clip; }
 .stage .messages { background: transparent; position: relative; z-index: 1; }
 .sonic { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; will-change: transform; image-rendering: pixelated; opacity: .9; }
 
