@@ -31,7 +31,13 @@ const DEAD_VY = 760, DEAD_TIME = 2.8, INV_TIME = 3000, START_RINGS = 10, NO_PICK
 const W = 40 * S, H = 44 * S;
 // Tails (mascote dos outros): sheet 556x32 recortada da ripagem; só o corpo do idle/olhar ganhou o rabo encaixado
 const TAILS_SHEET = { src: `${import.meta.env.BASE_URL}sprites/tails.webp`, w: 556, h: 32 };
-const SKIN_SONIC = { sheet: SHEET, IDLE, LOOK_UP, RUN, JUMP, HURT, DEAD };
+// `pad`: linhas transparentes na base de cada frame do Sonic; o frame desce esse tanto para o pé encostar no chão
+const padded = (fs, ps) => fs.map((f, i) => ({ ...f, pad: ps[i] }));
+const SKIN_SONIC = {
+  sheet: SHEET,
+  IDLE: { ...IDLE, pad: 2 }, LOOK_UP: { ...LOOK_UP, pad: 2 }, HURT: { ...HURT, pad: 3 }, DEAD,
+  RUN: padded(RUN, [3, 5, 3, 3, 5, 3]), JUMP: padded(JUMP, [5, 6, 5, 5]),
+};
 const SKIN_TAILS = {
   sheet: TAILS_SHEET,
   IDLE: { x: 0, y: 0, w: 31, h: 31 },
@@ -242,7 +248,7 @@ let lightningNext = 0;
 const typing = (el) => !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
 const frameStyle = (f, sheet = SHEET) => ({
-  position: 'absolute', left: 0, bottom: 0, width: f.w * S, height: f.h * S, display: 'none',
+  position: 'absolute', left: 0, bottom: -(f.pad ?? 0) * S, width: f.w * S, height: f.h * S, display: 'none',
   backgroundImage: `url(${sheet.src})`, backgroundRepeat: 'no-repeat',
   backgroundSize: `${sheet.w * S}px ${sheet.h * S}px`, backgroundPosition: `-${f.x * S}px -${f.y * S}px`,
   left: (W - f.w * S) / 2,
@@ -260,10 +266,10 @@ function Sprite({ r, tag, skin = SKIN_SONIC }) {
       <div style={{ position: 'relative', width: W, height: H }}>
         <div ref={r.stand} style={{ ...frameStyle(IDLE, sheet), display: 'block' }} />
         <div ref={r.look} style={frameStyle(LOOK_UP, sheet)} />
-        <div ref={r.dead} style={{ ...frameStyle(DEAD, sheet), bottom: (H - DEAD.h * S) / 2 }} />
-        <div ref={r.hurt} style={{ ...frameStyle(HURT, sheet), bottom: (H - HURT.h * S) / 2 }} />
+        <div ref={r.dead} style={{ ...frameStyle(DEAD, sheet), bottom: (H - DEAD.h * S) / 2 - (DEAD.pad ?? 0) * S }} />
+        <div ref={r.hurt} style={{ ...frameStyle(HURT, sheet), bottom: (H - HURT.h * S) / 2 - (HURT.pad ?? 0) * S }} />
         {RUN.map((f, i) => <div key={`r${i}`} ref={(n) => { r.runs.current[i] = n; }} style={frameStyle(f, sheet)} />)}
-        {JUMP.map((f, i) => <div key={i} ref={(n) => { r.jumps.current[i] = n; }} style={{ ...frameStyle(f, sheet), bottom: (H - f.h * S) / 2 }} />)}
+        {JUMP.map((f, i) => <div key={i} ref={(n) => { r.jumps.current[i] = n; }} style={{ ...frameStyle(f, sheet), bottom: (H - f.h * S) / 2 - (f.pad ?? 0) * S }} />)}
       </div>
       {tag && <span className="sonic-tag">{tag}</span>}
     </div>
