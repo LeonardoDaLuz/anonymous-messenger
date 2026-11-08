@@ -22,6 +22,9 @@ const PUBLIC_URL = (process.env.PUBLIC_URL || 'http://localhost:5173').replace(/
 const CONFIRM_TTL_MS = 24 * 60 * 60 * 1000;
 const RESET_TTL_MS = 60 * 60 * 1000;
 const MAX_FRIENDS = 500;
+const INVITE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // o link do convite vale 1 mês
+const MAX_ACTIVE_INVITES = 20;
+const MAX_INVITE_LABEL = 40;
 const MAX_PENDING_REQUESTS = 100; // pedidos recebidos simultâneos por usuário
 const MAX_SOCKETS_PER_USER = 10;
 const MAX_CIPHERTEXT = 16 * 1024 * 1024; // texto, imagem pequena ou áudio (base64 + AES-GCM + base64); vídeos/GIFs grandes vão como arquivo
@@ -161,6 +164,20 @@ if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'email'
   db.exec('ALTER TABLE users ADD COLUMN email TEXT');
   db.exec('ALTER TABLE users ADD COLUMN email_verified_at INTEGER'); // null = ainda não confirmou
 }
+if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'guest')) {
+  db.exec('ALTER TABLE users ADD COLUMN guest INTEGER NOT NULL DEFAULT 0'); // 1 = convidado provisório, ainda sem cadastro
+}
+db.exec(`CREATE TABLE IF NOT EXISTS invites (
+  id TEXT PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  inviter_id INTEGER NOT NULL,
+  guest_id INTEGER NOT NULL,
+  label TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  last_used_at INTEGER
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS invites_inviter ON invites (inviter_id)');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (email)');
 db.exec(`CREATE TABLE IF NOT EXISTS email_tokens (
   token_hash TEXT PRIMARY KEY,
@@ -214,13 +231,39 @@ const q = {
   deleteSessionsOfUser: db.prepare('DELETE FROM sessions WHERE user_id = ?'),
   purgeEmailTokens: db.prepare('DELETE FROM email_tokens WHERE expires_at <= ?'),
   // cadastros que nunca confirmaram o e-mail liberam o login/e-mail
-  purgeUnverified: db.prepare('DELETE FROM users WHERE email_verified_at IS NULL AND email IS NOT NULL AND created_at < ?'),
+  purgeUnverified: db.prepare('DELETE FROM users WHERE email_verified_at IS NULL AND email IS NOT NULL AND guest = 0 AND created_at < ?'),
+  insertGuest: db.prepare('INSERT INTO users (login, password_hash, guest) VALUES (?, ?, 1)'),
+  upgradeGuest: db.prepare('UPDATE users SET email = ?, password_hash = ?, email_verified_at = NULL WHERE id = ? AND guest = 1'),
+  endGuest: db.prepare('UPDATE users SET guest = 0 WHERE id = ?'),
+  insertInvite: db.prepare('INSERT INTO invites (id, token_hash, inviter_id, guest_id, label, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+  inviteByToken: db.prepare('SELECT * FROM invites WHERE token_hash = ? AND expires_at > ?'),
+  inviteById: db.prepare('SELECT * FROM invites WHERE id = ? AND inviter_id = ?'),
+  invitesOf: db.prepare(
+    `SELECT i.id, i.label, i.created_at, i.expires_at, i.last_used_at, u.login, u.guest
+     FROM invites i JOIN users u ON u.id = i.guest_id WHERE i.inviter_id = ? AND i.expires_at > ? ORDER BY i.created_at DESC`
+  ),
+  countActiveInvites: db.prepare('SELECT COUNT(*) AS n FROM invites WHERE inviter_id = ? AND expires_at > ?'),
+  touchInvite: db.prepare('UPDATE invites SET last_used_at = ? WHERE id = ?'),
+  deleteInvite: db.prepare('DELETE FROM invites WHERE id = ?'),
+  deleteInvitesOfGuest: db.prepare('DELETE FROM invites WHERE guest_id = ?'),
+  expiredGuests: db.prepare(
+    `SELECT u.id, u.login FROM users u WHERE u.guest = 1
+     AND NOT EXISTS (SELECT 1 FROM invites i WHERE i.guest_id = u.id AND i.expires_at > ?)`
+  ),
+  inviterOfGuest: db.prepare('SELECT u.id, u.login FROM invites i JOIN users u ON u.id = i.inviter_id WHERE i.guest_id = ? LIMIT 1'),
+  friendIdsOf: db.prepare('SELECT friend_id AS id FROM friendships WHERE user_id = ?'),
+  deleteFriendshipsOf: db.prepare('DELETE FROM friendships WHERE user_id = ?1 OR friend_id = ?1'),
+  deleteRequestsOf: db.prepare('DELETE FROM friend_requests WHERE from_id = ?1 OR to_id = ?1'),
+  deleteBlocksOf: db.prepare('DELETE FROM blocks WHERE user_id = ?1 OR blocked_id = ?1'),
+  deletePushSubsOf: db.prepare('DELETE FROM push_subs WHERE user_id = ?'),
+  deleteReadsOfUser: db.prepare('DELETE FROM reads WHERE user_id = ?'),
+  deleteUser: db.prepare('DELETE FROM users WHERE id = ?'),
 
   insertSession: db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)'),
   deleteSession: db.prepare('DELETE FROM sessions WHERE token_hash = ?'),
   purgeSessions: db.prepare('DELETE FROM sessions WHERE expires_at <= ?'),
   sessionUser: db.prepare(
-    `SELECT u.id, u.login FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.login, u.guest FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`
   ),
 
@@ -429,6 +472,7 @@ setInterval(() => {
   q.purgeEmailTokens.run(Date.now());
   q.purgeResetTokens.run(Date.now());
   q.purgeUnverified.run(new Date(Date.now() - CONFIRM_TTL_MS).toISOString().slice(0, 19).replace('T', ' '));
+  purgeExpiredGuests();
 }, 60 * 60 * 1000).unref();
 
 // ---------- mensagens (SQLite; só texto cifrado) ----------
@@ -676,6 +720,9 @@ app.post('/api/confirm-email', limitConfirm, (req, res) => {
   if (!user) return res.status(400).json({ error: 'Link inválido ou expirado' });
   q.verifyEmail.run(Date.now(), user.id);
   q.deleteEmailTokensOf.run(user.id);
+  // convidado que se cadastrou vira usuário real: o link do convite deixa de dar acesso à conta
+  q.endGuest.run(user.id);
+  q.deleteInvitesOfGuest.run(user.id);
   startSession(req, res, user);
   res.json({ login: user.login });
 });
@@ -751,6 +798,10 @@ function auth(req, res, next) {
   next();
 }
 
+// Convidados (sem cadastro) só conversam com quem os convidou.
+const notGuest = (req, res, next) =>
+  req.user.guest ? res.status(403).json({ error: 'Cadastre-se para usar este recurso' }) : next();
+
 app.post('/api/logout', (req, res) => {
   const session = sessionFrom(req.headers.cookie);
   if (session) {
@@ -761,7 +812,137 @@ app.post('/api/logout', (req, res) => {
   res.json({});
 });
 
-app.get('/api/me', auth, (req, res) => res.json({ login: req.user.login }));
+app.get('/api/me', auth, (req, res) => res.json({ login: req.user.login, guest: !!req.user.guest }));
+
+// ---------- convite de conversa (usuário provisório, sem cadastro) ----------
+// Quem convida gera um link; quem abrir entra direto na conversa como "convidado-<hash>". O link vale 1 mês e
+// pode ser aberto várias vezes (cada abertura inicia uma sessão do mesmo convidado). A chave da conversa, se
+// houver, vai no fragmento (#) do link, que o navegador nunca envia ao servidor.
+function deleteUserCompletely(user) {
+  const friends = q.friendIdsOf.all(user.id);
+  for (const f of friends) wipeConversation(convKey(user.id, f.id)); // cada wipe já é uma transação
+  wipeConversation(convKey(user.id, user.id));
+  tx(() => {
+    q.deleteFriendshipsOf.run(user.id);
+    q.deleteRequestsOf.run(user.id);
+    q.deleteBlocksOf.run(user.id);
+    q.deleteSessionsOfUser.run(user.id);
+    q.deleteEmailTokensOf.run(user.id);
+    q.deletePushSubsOf.run(user.id);
+    q.deleteReadsOfUser.run(user.id);
+    q.deleteInvitesOfGuest.run(user.id);
+    q.deleteUser.run(user.id);
+  });
+  for (const ws of [...(sockets.get(user.login) ?? [])]) ws.close(4401, 'logout');
+  return friends;
+}
+
+function purgeExpiredGuests() {
+  try {
+    for (const g of q.expiredGuests.all(Date.now())) {
+      const logins = q.friendsOf.all(g.id).map((r) => r.login);
+      deleteUserCompletely(g);
+      for (const l of logins) push(l, { type: 'friend' });
+    }
+  } catch (err) {
+    console.error(`[invites] falha ao limpar convidados expirados: ${err.message}`);
+  }
+}
+purgeExpiredGuests();
+
+const limitInviteCreate = rateLimit({ windowMs: 60 * MIN, max: 30, key: (req) => req.user.id });
+const limitRedeem = rateLimit({ windowMs: 10 * MIN, max: 30, key: (req) => req.ip });
+const limitGuestRegister = rateLimit({ windowMs: 60 * MIN, max: 10, key: (req) => req.user.id });
+
+const inviteInfo = (r) => ({
+  id: r.id, login: r.login, label: r.label, createdAt: r.created_at, expiresAt: r.expires_at,
+  lastUsedAt: r.last_used_at, pending: !!r.guest,
+});
+
+app.get('/api/invites', auth, notGuest, (req, res) => res.json(q.invitesOf.all(req.user.id, Date.now()).map(inviteInfo)));
+
+app.post('/api/invites', auth, notGuest, limitInviteCreate, ah(async (req, res) => {
+  const label = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
+  if (label.length > MAX_INVITE_LABEL || CONTROL_CHARS.test(label)) {
+    return res.status(400).json({ error: `Nome inválido (até ${MAX_INVITE_LABEL} caracteres)` });
+  }
+  if (q.countActiveInvites.get(req.user.id, Date.now()).n >= MAX_ACTIVE_INVITES) {
+    return res.status(400).json({ error: `Limite de ${MAX_ACTIVE_INVITES} convites ativos. Cancele algum para criar outro.` });
+  }
+  if (q.countFriends.get(req.user.id).n >= MAX_FRIENDS) return res.status(400).json({ error: 'Limite de amigos atingido' });
+  if (q.countUsers.get().n >= MAX_USERS) return res.status(503).json({ error: 'Cadastros fechados no momento' });
+  const passwordHash = await hashPassword(crypto.randomBytes(32).toString('hex')); // ninguém entra por senha: só pelo link
+  const token = crypto.randomBytes(32).toString('base64url');
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  let login;
+  let guestId;
+  for (let tries = 0; ; tries++) {
+    login = `convidado-${crypto.randomBytes(4).toString('hex')}`;
+    try {
+      tx(() => {
+        guestId = Number(q.insertGuest.run(login, passwordHash).lastInsertRowid);
+        q.insertInvite.run(id, hashToken(token), req.user.id, guestId, label, now, now + INVITE_TTL_MS);
+        q.addFriend.run(req.user.id, guestId);
+        q.addFriend.run(guestId, req.user.id);
+      });
+      break;
+    } catch (err) {
+      if (tries >= 4) throw err; // colisão do login é praticamente impossível
+    }
+  }
+  push(req.user.login, { type: 'friend' });
+  res.json({ ...inviteInfo({ id, login, label, created_at: now, expires_at: now + INVITE_TTL_MS, last_used_at: null, guest: 1 }), link: `${PUBLIC_URL}/convite/${token}` });
+}));
+
+app.delete('/api/invites/:id', auth, notGuest, (req, res) => {
+  const inv = q.inviteById.get(String(req.params.id), req.user.id);
+  if (!inv) return res.status(404).json({ error: 'Convite não encontrado' });
+  const guest = db.prepare('SELECT id, login, guest FROM users WHERE id = ?').get(inv.guest_id);
+  if (guest?.guest) {
+    deleteUserCompletely(guest); // o convidado ainda não tinha se cadastrado: some junto com a conversa
+  } else {
+    q.deleteInvite.run(inv.id);
+  }
+  push(req.user.login, { type: 'friend' });
+  res.json({});
+});
+
+app.post('/api/invites/redeem', limitRedeem, (req, res) => {
+  const token = req.body?.token;
+  const inv = typeof token === 'string' && token.length <= 100 && q.inviteByToken.get(hashToken(token), Date.now());
+  if (!inv) return res.status(404).json({ error: 'Convite inválido ou expirado' });
+  const guest = db.prepare('SELECT id, login, guest FROM users WHERE id = ?').get(inv.guest_id);
+  if (!guest) return res.status(404).json({ error: 'Convite inválido ou expirado' });
+  if (!guest.guest) return res.status(410).json({ error: 'Este convite já virou uma conta. Entre com seu e-mail e senha.' });
+  const inviter = q.userById.get(inv.inviter_id);
+  q.touchInvite.run(Date.now(), inv.id);
+  startSession(req, res, guest);
+  res.json({ login: guest.login, inviter: inviter?.login ?? null });
+});
+
+// O convidado se cadastra: continua com o mesmo nome (as conversas já cifradas dependem dele), ganha e-mail e
+// senha e vira usuário real quando confirma o e-mail. Até lá segue como convidado e o link continua valendo.
+app.post('/api/guest/register', auth, limitGuestRegister, ah(async (req, res) => {
+  if (!req.user.guest) return res.status(400).json({ error: 'Você já tem uma conta' });
+  const email = normEmail(req.body?.email);
+  const { password } = req.body ?? {};
+  if (!email) return res.status(400).json({ error: 'E-mail inválido' });
+  if (typeof password !== 'string' || password.length < MIN_PASSWORD || password.length > 1000) {
+    return res.status(400).json({ error: `A senha deve ter no mínimo ${MIN_PASSWORD} caracteres` });
+  }
+  const other = q.userByEmail.get(email);
+  if (other && other.id !== req.user.id) return res.status(409).json({ error: 'E-mail já cadastrado' });
+  const passwordHash = await hashPassword(password);
+  try {
+    q.upgradeGuest.run(email, passwordHash, req.user.id);
+  } catch {
+    return res.status(409).json({ error: 'E-mail já cadastrado' });
+  }
+  sendConfirmation({ id: req.user.id, login: req.user.login, email });
+  res.json({ pending: true, email });
+}));
+
 
 // Avatar: o navegador recorta e reduz para um JPEG pequeno; aqui só se confere que é mesmo um JPEG.
 // Fica no banco sem criptografia, pois é a foto de perfil que os outros veem.
@@ -826,7 +1007,7 @@ function makeFriends(a, b) {
 }
 
 // Envia um pedido de amizade; se a outra pessoa já tinha pedido, vira amizade.
-app.post('/api/friends', auth, limitFriendRequests, (req, res) => {
+app.post('/api/friends', auth, notGuest, limitFriendRequests, (req, res) => {
   // O pedido é feito pelo e-mail da pessoa (o nome de usuário não serve para encontrá-la).
   const email = normEmail(req.body?.email);
   if (!email) return res.status(400).json({ error: 'E-mail inválido' });
@@ -1316,7 +1497,7 @@ const notifyServers = (logins) => {
 
 app.get('/api/servers', auth, (req, res) => res.json(q.serversOf.all(req.user.id).map(serverInfo)));
 
-app.post('/api/servers', auth, limitServers, (req, res) => {
+app.post('/api/servers', auth, notGuest, limitServers, (req, res) => {
   const { name, icon = '', color } = req.body ?? {};
   const clean = typeof name === 'string' ? name.trim() : '';
   if (clean === '' || clean.length > MAX_SERVER_NAME || CONTROL_CHARS.test(clean)) {

@@ -719,7 +719,7 @@ const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, h
 
 function Chat({
   me, friend, server, canManage, memberCount, channel, channels, unreadCh, onChannel, onCreateChannel, onDeleteChannel,
-  secret, secretInput, onSecretChange, incoming, reactionEv, editEv, bgEv, deleteEv, online, pendingShare, onShareDone, readEv, typingEv, behavior, onBehavior, idle, cleared, onBack, onRemove, onBlock, onCall, onP2P, callBusy,
+  secret, secretInput, onSecretChange, incoming, reactionEv, editEv, bgEv, deleteEv, online, pendingShare, onShareDone, readEv, typingEv, behavior, onBehavior, idle, cleared, onBack, onRemove, onBlock, onCall, onP2P, callBusy, label,
 }) {
   const [raw, setRaw] = useState([]);
   const [plain, setPlain] = useState({});
@@ -749,6 +749,7 @@ function Chat({
   const [bg, setBg] = useState(null); // data URL da imagem
   const [dim, setDim] = useState(35); // escuridão (%) sobre a imagem, vale para todos da conversa
   const [bgOpen, setBgOpen] = useState(false);
+  const [keyOpen, setKeyOpen] = useState(false);
   const dimTimer = useRef(null);
   const packBg = (img, d) => encrypt(JSON.stringify({ i: img, d }));
   useEffect(() => {
@@ -1349,7 +1350,7 @@ function Chat({
         {server ? (
           <strong># {channels.find((c) => c.id === channel)?.name ?? 'geral'}<small className={typingLabel ? 'status on' : undefined}>{typingLabel || `${server.name} · ${memberCount ?? '…'} membros`}</small></strong>
         ) : (
-          <strong>{self ? 'Minhas notas' : friend}<small className={self ? undefined : `status${typingLabel || (online && !idle) ? ' on' : online ? ' away' : ''}`}>{self ? 'só você vê' : typingLabel || (online ? (idle ? 'ausente' : 'online') : 'offline')}</small></strong>
+          <strong>{self ? 'Minhas notas' : label ? `${label} · ${friend}` : friend}<small className={self ? undefined : `status${typingLabel || (online && !idle) ? ' on' : online ? ' away' : ''}`}>{self ? 'só você vê' : typingLabel || (online ? (idle ? 'ausente' : 'online') : 'offline')}</small></strong>
         )}
          {!server && !self && <button type="button" className="link" title="Chamada de áudio" disabled={callBusy} onClick={onCall}>📞</button>}
         {(
@@ -1370,6 +1371,7 @@ function Chat({
                     </button>
                   )}
                   {!server && <button type="button" title={self ? 'Envia direto para outro aparelho seu, sem passar pelo servidor' : 'Envia direto para o amigo (ele precisa estar online), sem passar pelo servidor'} onClick={() => p2pInput.current?.click()}>Enviar arquivo direto (P2P)</button>}
+                  <button type="button" onClick={() => setKeyOpen(true)}>{secretInput ? 'Chave da conversa' : 'Chave da conversa (padrão)'}</button>
                   {(!server || canManage) && <button type="button" onClick={() => setBgOpen(true)}>Fundo do chat</button>}
                   <button type="button" onClick={() => setBehaviorOpen(true)}>Comportamento</button>
                   <button type="button" onClick={() => setTouch(!touchControls)}>{touchControls ? 'Desativar controles touch' : 'Ativar controles touch'}</button>
@@ -1382,20 +1384,6 @@ function Chat({
             )}
           </div>
         )}
-        <input
-          type="text"
-          className="secret-input"
-          name="conversation-key"
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          data-lpignore="true"
-          data-1p-ignore="true"
-          placeholder={server ? 'Chave do servidor (vazio = padrão)' : 'Chave da conversa (vazio = padrão)'}
-          value={secretInput}
-          onChange={(e) => onSecretChange(e.target.value)}
-        />
       </header>
       {!noticeHidden && (
         <div className="notice info-notice">
@@ -1407,6 +1395,29 @@ function Chat({
           </span>
           <button type="button" className="link" onClick={() => setNoticeOpen((o) => !o)}>{noticeOpen ? 'ver menos' : 'ver mais'}</button>
           <button type="button" className="link" title="Fechar" onClick={hideNotice}>✕</button>
+        </div>
+      )}
+      {keyOpen && (
+        <div className="share-overlay" onClick={() => setKeyOpen(false)}>
+          <form className="share-box behavior" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); setKeyOpen(false); }}>
+            <h3>Chave · {server ? server.name : self ? 'Minhas notas' : friend}</h3>
+            <input
+              autoFocus
+                type="text"
+                className="secret-input"
+                name="conversation-key"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                data-lpignore="true"
+                data-1p-ignore="true"
+                placeholder={server ? 'Chave do servidor (vazio = padrão)' : 'Chave da conversa (vazio = padrão)'}
+                value={secretInput}
+                onChange={(e) => onSecretChange(e.target.value)}
+              />
+            <button type="submit">Ok</button>
+          </form>
         </div>
       )}
       {bgOpen && (
@@ -1751,10 +1762,11 @@ function CreateServer({ onClose, onCreate }) {
   );
 }
 
-function Messenger({ me, onLogout }) {
+function Messenger({ me, guest, onLogout }) {
   const [friends, setFriends] = useState([]);
   const [requests, setRequests] = useState([]);
   const [blocked, setBlocked] = useState([]);
+  const [invLabels, setInvLabels] = useState({}); // login do convidado -> nome que você deu ao convite
   const [active, setActive] = useState(() => routeFromHash()?.key ?? null);
   const [serverView, setServerView] = useState(() => { const k = routeFromHash()?.key; return isServerKey(k) ? serverIdOf(k) : null; }); // servidor aberto na lateral
   const [servers, setServers] = useState([]);
@@ -1884,8 +1896,9 @@ function Messenger({ me, onLogout }) {
   const say = (text, error = false) => setInfo({ text, error });
 
   const refresh = useCallback(async () => {
-    const [f, r, b, on, sv, av, idl] = await Promise.all([api.friends(), api.requests(), api.blocks(), api.presence().catch(() => []), api.servers().catch(() => null), api.avatars().catch(() => null), api.idle().catch(() => [])]);
+    const [f, r, b, on, sv, av, idl, inv] = await Promise.all([api.friends(), api.requests(), api.blocks(), api.presence().catch(() => []), api.servers().catch(() => null), api.avatars().catch(() => null), api.idle().catch(() => []), guest ? null : api.invites().catch(() => null)]);
     if (av) setAvatars(av);
+    if (inv) setInvLabels(Object.fromEntries(inv.filter((i) => i.label).map((i) => [i.login, i.label])));
     setOnline(new Set(on));
     setIdle(new Set(idl));
     setFriends(f);
@@ -1898,7 +1911,7 @@ function Messenger({ me, onLogout }) {
       setActive((a) => (isServerKey(a) && !sv.some((s) => serverKey(s.id) === a) ? null : a));
     }
     setActive((a) => (a && !isServerKey(a) && !f.includes(a) ? null : a));
-  }, []);
+  }, [guest]);
 
   useEffect(() => {
     if (!serverView) return setServerInfo(null);
@@ -2193,6 +2206,8 @@ function Messenger({ me, onLogout }) {
   }, [me, refresh, loadChannels]);
 
   useEffect(() => { syncNotifyKeys(me, secrets); }, [me, secrets]);
+  // convidado: cai direto na conversa de quem o convidou
+  useEffect(() => { if (guest && !active && friends.length === 1) openChat(friends[0]); }, [guest, friends]);
 
   const setSecret = (friend, value) => setSecrets((s) => {
     const next = { ...s, [friend]: value };
@@ -2385,7 +2400,7 @@ function Messenger({ me, onLogout }) {
             {friendUnread(serverKey(s.id)) > 0 && <span className="badge">{friendUnread(serverKey(s.id))}</span>}
           </button>
         ))}
-        <button type="button" className="rail-btn add" title="Criar servidor" aria-label="Criar servidor" onClick={() => setCreating(true)}><PlusIcon /></button>
+        {!guest && <button type="button" className="rail-btn add" title="Criar servidor" aria-label="Criar servidor" onClick={() => setCreating(true)}><PlusIcon /></button>}
       </nav>
       <aside className={view ? 'server-side' : undefined}>
         <div className="me">
@@ -2396,7 +2411,7 @@ function Messenger({ me, onLogout }) {
           </label>
           <span className="me-name">{me}</span>
           {avatars[me] && <button type="button" className="link" title="Remover avatar" aria-label="Remover avatar" onClick={removeAvatar}><Icon name="close" /></button>}
-          <button className="link" onClick={onLogout}>Sair</button>
+          <button className="link" onClick={() => { if (!guest || window.confirm('Para voltar a esta conversa você precisará abrir o link do convite de novo. Sair?')) onLogout(); }}>Sair</button>
         </div>
         {perm === 'default' && (
           <button onClick={() => enablePush().then((p) => { setPerm(p); syncPush().then(setPushIssue); })}>Ativar notificações</button>
@@ -2451,10 +2466,15 @@ function Messenger({ me, onLogout }) {
           </>
         ) : (
           <>
-        <form className="add-row" onSubmit={addFriend}>
-          <input type="email" inputMode="email" autoCapitalize="none" placeholder="Adicionar amigo (e-mail dele)" value={newFriend} onChange={(e) => setNewFriend(e.target.value)} />
-          <button type="submit" disabled={!newFriend.trim()}>Adicionar</button>
-        </form>
+        {guest ? <GuestRegister /> : (
+          <>
+            <form className="add-row" onSubmit={addFriend}>
+              <input type="email" inputMode="email" autoCapitalize="none" placeholder="Adicionar amigo (e-mail dele)" value={newFriend} onChange={(e) => setNewFriend(e.target.value)} />
+              <button type="submit" disabled={!newFriend.trim()}>Adicionar</button>
+            </form>
+            <InvitePanel setSecret={setSecret} onChanged={refresh} />
+          </>
+        )}
         {info.text && <p className={info.error ? 'error' : 'ok'}>{info.text}</p>}
         {requests.length > 0 && (
           <div className="requests">
@@ -2474,7 +2494,7 @@ function Messenger({ me, onLogout }) {
           </li>
           {friends.map((f) => (
             <li key={f} className={f === active ? 'active' : ''} onClick={() => openChat(f)}>
-              <span><i className={`presence${online.has(f) ? (idle.has(f) ? ' away' : ' on') : ''}`} title={online.has(f) ? (idle.has(f) ? 'ausente' : 'online') : 'offline'} />{f}</span>{friendUnread(f) > 0 && <span className="badge">{friendUnread(f)}</span>}
+              <span><i className={`presence${online.has(f) ? (idle.has(f) ? ' away' : ' on') : ''}`} title={online.has(f) ? (idle.has(f) ? 'ausente' : 'online') : 'offline'} />{invLabels[f] ? `${invLabels[f]} · ${f}` : f}</span>{friendUnread(f) > 0 && <span className="badge">{friendUnread(f)}</span>}
             </li>
           ))}
         </ul>
@@ -2496,6 +2516,7 @@ function Messenger({ me, onLogout }) {
         <ErrorBoundary global={false} key={`${active}/${activeChannel}`}>
         <Chat
           me={me}
+          label={invLabels[active]}
           friend={active}
           server={activeServer}
           canManage={activeServer ? activeServer.owner === me : true}
@@ -2547,8 +2568,173 @@ function Messenger({ me, onLogout }) {
   );
 }
 
+// Link de convite (<base>/convite/<token>#k=<chave>): entra direto na conversa como convidado, sem cadastro.
+// A chave da conversa, se houver, vem no fragmento (#), que o navegador nunca manda ao servidor.
+function InviteEntry({ token, confirmFirst, onAuth, onCancel }) {
+  const [state, setState] = useState(confirmFirst ? 'confirm' : 'loading'); // confirm | loading | error
+  const [message, setMessage] = useState('');
+  const convKeyRef = useRef(new URLSearchParams(location.hash.replace(/^#/, '')).get('k') || '');
+  const enter = useCallback(() => {
+    setState('loading');
+    api.redeemInvite(token).then(
+      (res) => {
+        if (convKeyRef.current && res.inviter) {
+          const s = loadSecrets(res.login);
+          s[res.inviter] = convKeyRef.current;
+          saveSecrets(res.login, s);
+        }
+        history.replaceState(null, '', import.meta.env.BASE_URL);
+        onAuth(res.login, res.inviter);
+      },
+      (err) => { setState('error'); setMessage(err.message); }
+    );
+  }, [token, onAuth]);
+  useEffect(() => { if (!confirmFirst) enter(); }, []);
+  return (
+    <div className="auth">
+      <h1>Anonymous Messenger</h1>
+      {state === 'loading' && <p>Entrando na conversa…</p>}
+      {state === 'confirm' && (
+        <>
+          <p>Você já está conectado com uma conta. Abrir este convite sai dela e entra como convidado.</p>
+          <button type="button" onClick={enter}>Entrar como convidado</button>
+          <button type="button" className="link" onClick={onCancel}>Cancelar</button>
+        </>
+      )}
+      {state === 'error' && (
+        <>
+          <p className="error">{message}</p>
+          <button type="button" onClick={onCancel}>Ir para o login</button>
+        </>
+      )}
+    </div>
+  );
+}
+
+// Convidado: transforma o acesso provisório em conta (e-mail + senha). Vale depois de confirmar o e-mail.
+function GuestRegister() {
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [sent, setSent] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const r = await api.guestRegister(email, password);
+      setSent(r.email);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="guest-box">
+      <p>Você está como <strong>convidado</strong>. Cadastre-se para ter uma conta de verdade e guardar esta conversa.</p>
+      {sent ? (
+        <>
+          <p className="ok">Enviamos um link para {sent}. Confirme o e-mail para concluir o cadastro (veja o spam).</p>
+          <button type="button" className="link" onClick={() => api.resendConfirmation(sent).then(() => setError(''), (err) => setError(err.message))}>Reenviar link</button>
+        </>
+      ) : open ? (
+        <form onSubmit={submit}>
+          <input type="email" inputMode="email" autoCapitalize="none" placeholder="Seu e-mail" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <input type="password" placeholder="Crie uma senha (mín. 6)" value={password} onChange={(e) => setPassword(e.target.value)} minLength={6} required />
+          <button type="submit" disabled={busy}>Cadastrar</button>
+          <button type="button" className="link" onClick={() => setOpen(false)}>Agora não</button>
+        </form>
+      ) : (
+        <button type="button" onClick={() => setOpen(true)}>Cadastrar</button>
+      )}
+      {error && <p className="error">{error}</p>}
+    </div>
+  );
+}
+
+// Quem convida: gera links de convite (valem 1 mês) e acompanha/cancela os que criou.
+function InvitePanel({ setSecret, onChanged }) {
+  const [open, setOpen] = useState(false);
+  const [label, setLabel] = useState('');
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [created, setCreated] = useState(null); // { link, login }
+  const [copied, setCopied] = useState(false);
+  const [list, setList] = useState([]);
+  const load = useCallback(() => api.invites().then(setList).catch(() => {}), []);
+  useEffect(() => { if (open) load(); }, [open, load]);
+  const create = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const r = await api.createInvite(label.trim());
+      const k = key.trim();
+      if (k) setSecret(r.login, k);
+      setCreated({ login: r.login, link: k ? `${r.link}#k=${encodeURIComponent(k)}` : r.link });
+      setCopied(false);
+      setLabel('');
+      setKey('');
+      load();
+      onChanged();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(created.link); setCopied(true); } catch { setError('Não foi possível copiar: selecione o link e copie.'); }
+  };
+  const cancel = async (i) => {
+    if (!window.confirm(i.pending ? `Cancelar o convite de ${i.label || i.login}? A conversa com ele será apagada.` : 'Remover este convite? A pessoa já tem conta e continua sua amiga.')) return;
+    try { await api.deleteInvite(i.id); load(); onChanged(); } catch (err) { setError(err.message); }
+  };
+  return (
+    <div className="invite-panel">
+      <button type="button" className="link" onClick={() => setOpen((o) => !o)}>{open ? '▾' : '▸'} Convidar por link</button>
+      {open && (
+        <>
+          <form onSubmit={create}>
+            <input placeholder="Nome da pessoa (só você vê)" maxLength={40} value={label} onChange={(e) => setLabel(e.target.value)} />
+            <input placeholder="Chave da conversa (opcional)" value={key} onChange={(e) => setKey(e.target.value)} />
+            <button type="submit" disabled={busy}>Criar link</button>
+          </form>
+          {created && (
+            <div className="invite-link">
+              <p>Link de <strong>{created.login}</strong> (guarde agora: não dá para ver de novo; vale por 1 mês):</p>
+              <input readOnly value={created.link} onFocus={(e) => e.target.select()} />
+              <button type="button" onClick={copy}>{copied ? 'Copiado ✓' : 'Copiar'}</button>
+              {navigator.share && <button type="button" className="secondary" onClick={() => navigator.share({ title: 'Convite', url: created.link }).catch(() => {})}>Compartilhar</button>}
+            </div>
+          )}
+          {error && <p className="error">{error}</p>}
+          {list.length > 0 && (
+            <ul className="invite-list">
+              {list.map((i) => (
+                <li key={i.id}>
+                  <span>{i.label || i.login}<small> · {i.pending ? 'convidado' : 'cadastrado'} · até {new Date(i.expiresAt).toLocaleDateString()}</small></span>
+                  <button type="button" className="link" onClick={() => cancel(i)}>Cancelar</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const [me, setMe] = useState(undefined); // undefined = verificando a sessão
+  const [guest, setGuest] = useState(false); // convidado: entrou por um link de convite, ainda sem cadastro
+  const signIn = useCallback((login) => { setGuest(false); setMe(login); }, []);
+  // Link de convite: <base>/convite/<token>
+  const [inviteToken, setInviteToken] = useState(() => location.pathname.match(/\/convite\/([^/]+)\/?$/)?.[1] ?? null);
 
   // Link do e-mail: <base>/confirmar-email?token=...
   const [confirmToken] = useState(() =>
@@ -2561,7 +2747,7 @@ export default function App() {
 
   useEffect(() => {
     setUnauthorizedHandler(() => setMe(null));
-    api.me().then((r) => setMe(r.login)).catch(() => setMe(null));
+    api.me().then((r) => { setGuest(!!r.guest); setMe(r.login); }).catch(() => setMe(null));
   }, []);
 
   if (!cryptoAvailable) {
@@ -2576,10 +2762,16 @@ export default function App() {
     await clearNotifyKeys();
     saveSecrets(me, {});
     await api.logout().catch(() => {});
+    setGuest(false);
     setMe(null);
   };
 
-  if (resetToken && !me) return <ResetPassword token={resetToken} onAuth={setMe} />;
-  if (confirmToken && !me) return <ConfirmEmail token={confirmToken} onAuth={setMe} />;
-  return me ? <Messenger me={me} onLogout={logout} /> : <AuthScreen onAuth={setMe} />;
+  if (inviteToken) {
+    const leave = () => { history.replaceState(null, '', import.meta.env.BASE_URL); setInviteToken(null); };
+    return <InviteEntry token={inviteToken} confirmFirst={!!me && !guest} onCancel={leave}
+      onAuth={(login) => { setInviteToken(null); setGuest(true); setMe(login); }} />;
+  }
+  if (resetToken && !me) return <ResetPassword token={resetToken} onAuth={signIn} />;
+  if (confirmToken && (!me || guest)) return <ConfirmEmail token={confirmToken} onAuth={signIn} />;
+  return me ? <Messenger key={me} me={me} guest={guest} onLogout={logout} /> : <AuthScreen onAuth={signIn} />;
 }
