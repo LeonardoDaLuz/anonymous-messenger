@@ -121,9 +121,10 @@ export const api = {
   server: (id) => request('GET', `/servers/${enc(id)}`),
   createServer: (name, icon, color) => request('POST', '/servers', { name, icon, color }),
   deleteServer: (id) => request('DELETE', `/servers/${enc(id)}`),
-  addServerMember: (id, login) => request('POST', `/servers/${enc(id)}/members`, { login }),
+  addServerMember: (id, email) => request('POST', `/servers/${enc(id)}/members`, { email }),
   removeServerMember: (id, login) => request('DELETE', `/servers/${enc(id)}/members/${enc(login)}`),
   callSignal: (friend, type, data) => request('POST', `/call/${enc(friend)}`, { type, data }),
+  p2pSignal: (friend, body) => request('POST', `/p2p/${enc(friend)}`, body),
   pushKey: () => request('GET', '/push/key'),
   pushSubscribe: (sub) => request('POST', '/push/subscribe', sub),
   pushUnsubscribe: (endpoint) => request('POST', '/push/unsubscribe', { endpoint }),
@@ -133,6 +134,7 @@ export const api = {
 export function convApi(target) {
   const msgs = target.server ? `/servers/${enc(target.server)}/messages` : `/messages/${enc(target.friend)}`;
   const chans = target.server ? `/servers/${enc(target.server)}/channels` : `/channels/${enc(target.friend)}`;
+  const bg = target.server ? `/servers/${enc(target.server)}/background` : `/background/${enc(target.friend)}`;
   const files = target.server ? `/servers/${enc(target.server)}/files` : `/files/${enc(target.friend)}`;
   return {
     fileUrl: (fid) => `${basePath}/api${files}/${enc(fid)}`,
@@ -147,6 +149,9 @@ export function convApi(target) {
     clearMessages: (channel) => request('DELETE', `${msgs}?channel=${enc(channel)}`),
     react: (id, emoji) => request('POST', `${msgs}/${enc(id)}/reactions`, { emoji }),
     editMessage: (id, data, edited) => request('PATCH', `${msgs}/${enc(id)}`, { data, edited }),
+    background: () => request('GET', bg),
+    setBackground: (data) => request('PUT', bg, { data }),
+    clearBackground: () => request('DELETE', bg),
     deleteMessage: (id) => request('DELETE', `${msgs}/${enc(id)}`),
     send: (channel, data, file) => request('POST', msgs, { channel, data, ...(file && { file }) }),
   };

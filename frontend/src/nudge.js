@@ -1,4 +1,6 @@
 // "Chamar atenção" estilo MSN: balança a tela e toca um zumbido (sintetizado, sem arquivo de áudio).
+import { quiet } from './speech.js';
+
 export function shakeScreen() {
   const root = document.getElementById('root');
   if (root && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -7,6 +9,8 @@ export function shakeScreen() {
     root.classList.add('nudge');
     setTimeout(() => root.classList.remove('nudge'), 900);
   }
+  try { navigator.vibrate?.([200, 100, 200, 100, 200, 100, 300]); } catch {} // não pede permissão; só Android/Chrome e depois de o usuário já ter tocado na página
+  if (quiet.on) return;
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const t0 = ctx.currentTime;

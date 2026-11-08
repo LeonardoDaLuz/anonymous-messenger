@@ -197,6 +197,7 @@ self.addEventListener('push', (e) => {
       icon: `${APP_BASE}icon-192.png`,
       badge: `${APP_BASE}badge-96.png`,
       requireInteraction: p.type === 'call',
+      ...(preview === '📳 Chamou sua atenção' && { vibrate: [200, 100, 200, 100, 200, 100, 300] }),
       data: { from: p.from, channel: p.channel, server: p.server },
     });
   })());

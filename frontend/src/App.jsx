@@ -1,4 +1,4 @@
-import { Fragment, createContext, forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, createContext, forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, convApi, setUnauthorizedHandler } from './api.js';
 import { takeShare } from './share.js';
 import GifPicker from './GifPicker.jsx';
@@ -11,11 +11,16 @@ import { disablePush, enablePush, notify, syncPush } from './push.js';
 import { embedOf, splitLinks } from './embeds.js';
 import { shakeScreen } from './nudge.js';
 import Sonic from './Sonic.jsx';
+import { mascotBus } from './mascotBus.js';
+import { shatter, unshatter } from './shatter.js';
 import { loadEmojis, searchEmojis } from './emojiData.js';
-import { speak, playAudio, speechSupported, loadBehavior, saveBehavior } from './speech.js';
+import { speak, playAudio, speechSupported, loadBehavior, saveBehavior, setQuiet, quiet, claimManual, releaseManual } from './speech.js';
 import { syncNotifyKeys, clearNotifyKeys } from './notifyKeys.js';
 import { assertMediaFile, audioMessage, fileMime, hasPreview, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob } from './avatar.js';
+import { typeIn } from './typewriter.js';
+import { transcribingStore, trackTranscription } from './transcribe.js';
+import { useP2P, P2PPanel } from './p2p.jsx';
 
 const EMOJIS = [...'😀😃😄😁😆😅😂🤣🙂😉😊😇🥰😍🤩😘😋😛😜🤪🤔🤨😐😑😶🙄😏😒😞😔😟😕🙁😮😲😳🥺😢😭😤😠😡🤬🤯😱😨😰😥😓🤗🤭🤫😴🤤😷🤒🤕🤢🤮🥳😎🤓🧐👍👎👌✌️🤞🤟🤘👏🙌🙏💪👋🤝👀🧠❤️🧡💛💚💙💜🖤💔💕💖🔥✨🎉🎂🎁💯✅❌⚠️❓❗💤💩👻💀🤖🐶🐱🐭🐸🐵🍕🍔🍟🍺☕⚽🎮🎵🚀🌈☀️🌙⭐'.matchAll(/\p{Extended_Pictographic}(?:\uFE0F)?(?:\u200D\p{Extended_Pictographic}\uFE0F?)*/gu)].map((m) => m[0]);
 
@@ -384,7 +389,6 @@ function Linkified({ text }) {
     : part.text);
 }
 
-let playingAudio = null; // só um áudio toca por vez
 const AUDIO_SPEEDS = [1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4];
 const loadSpeed = () => {
   try { const v = Number(localStorage.getItem('am:audioSpeed')); return AUDIO_SPEEDS.includes(v) ? v : 1; } catch { return 1; }
@@ -498,19 +502,22 @@ function VoiceMessage({ media, pending }) {
   // ao terminar, toca automaticamente o próximo áudio da conversa
   const playNext = () => {
     setOn(false);
+    // segue com o próximo áudio da mesma pessoa; só quando acabarem os dela passa para o de outra
     const all = [...document.querySelectorAll('.voice audio')];
-    const next = all[all.indexOf(audio.current) + 1];
-    if (!next) return;
+    const author = (el) => el.closest('.msg')?.dataset.from;
+    const rest = all.slice(all.indexOf(audio.current) + 1);
+    const next = rest.find((el) => author(el) === author(audio.current)) || rest[0];
+    if (!next || quiet.on) return;
     next.playbackRate = next.closest('.voice')?.dataset.sound ? 1 : loadSpeed();
     next.preservesPitch = true;
-    playingAudio = next;
+    claimManual(next);
     next.play().catch(() => {});
   };
   const toggle = () => {
     const a = audio.current;
     if (!a.paused) return a.pause();
-    if (playingAudio && playingAudio !== a) playingAudio.pause();
-    playingAudio = a;
+    if (quiet.on) return; // gravando: nada toca
+    claimManual(a); // só um áudio por vez: para o que estiver tocando
     applySpeed(a, media.sound ? 1 : speed);
     a.play().catch(() => {});
   };
@@ -537,9 +544,9 @@ function VoiceMessage({ media, pending }) {
         ref={audio}
         src={media.src}
         preload="metadata"
-        onPlay={() => setOn(true)}
-        onPause={() => setOn(false)}
-        onEnded={() => { paintSegs(Infinity); playNext(); }}
+        onPlay={() => { setOn(true); claimManual(audio.current); }}
+        onPause={() => { setOn(false); releaseManual(audio.current); }}
+        onEnded={() => { paintSegs(Infinity); playNext(); releaseManual(audio.current); }}
         onLoadedMetadata={(e) => {
           const d = e.target.duration; // gravações do navegador podem não informar (Infinity)
           if (!media.duration && Number.isFinite(d)) setDuration(Math.round(d));
@@ -549,6 +556,8 @@ function VoiceMessage({ media, pending }) {
   );
 }
 
+// chave usada quando a conversa não tem chave definida (ou ela está vazia)
+const DEFAULT_SECRET = 'aleatoria123';
 const secretsKey = (me) => `am:secrets:${me}`;
 function loadSecrets(me) {
   try {
@@ -565,7 +574,7 @@ function saveSecrets(me, secrets) {
   } catch {}
 }
 
-const MAX_RECORDING_SECONDS = 60; // o Whisper na CPU leva ~1x a duração do áudio para transcrever
+const MAX_RECORDING_SECONDS = 300; // o Whisper na CPU leva ~1x a duração do áudio para transcrever
 const DEFAULT_CHANNELS = [{ id: 'main', name: 'geral' }];
 
 // Emoji do seletor: clique escolhe; segurar (toque) ou botão direito favorita/desfavorita.
@@ -620,6 +629,44 @@ function EmojiBtn({ emoji, fav, onPick, onFav }) {
 // Caixa de texto da mensagem. O texto digitado fica aqui dentro: a cada tecla só este componente
 // renderiza, não o chat inteiro. O Chat fala com ele pelo ref (get/clear/insert/append/focus) e só é
 // avisado quando a caixa passa de vazia para preenchida (onHasText).
+// Controles touch do Sonic: cada botão dispara os mesmos eventos de teclado que o mascote já escuta.
+const PAD_KEYS = { left: ['ArrowLeft', 'ArrowLeft'], right: ['ArrowRight', 'ArrowRight'], up: ['ArrowUp', 'ArrowUp'], down: ['ArrowDown', 'ArrowDown'], jump: [' ', 'Space'] };
+function TouchPad({ onClose }) {
+  const held = useRef(new Set());
+  const fire = (name, down) => {
+    const [key, code] = PAD_KEYS[name];
+    window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { key, code, bubbles: true }));
+  };
+  const press = (name) => { if (!held.current.has(name)) { held.current.add(name); fire(name, true); } };
+  const release = (name) => { if (held.current.delete(name)) fire(name, false); };
+  useEffect(() => () => { [...held.current].forEach((n) => release(n)); }, []);
+  const btn = (name, label, title, cls = '') => (
+    <button
+      type="button"
+      className={`pad-btn ${cls}`}
+      title={title}
+      aria-label={title}
+      onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); press(name); }}
+      onPointerUp={() => release(name)}
+      onPointerCancel={() => release(name)}
+      onLostPointerCapture={() => release(name)}
+      onContextMenu={(e) => e.preventDefault()}
+    >{label}</button>
+  );
+  return (
+    <div className="touchpad">
+      <button type="button" className="pad-close" title="Fechar controles" aria-label="Fechar controles" onClick={onClose}>✕</button>
+      <div className="pad-dir">
+        {btn('left', '◀', 'Esquerda', 'l')}
+        {btn('up', '▲', 'Olhar para cima', 'u')}
+        {btn('down', '▼', 'Agachar', 'd')}
+        {btn('right', '▶', 'Direita', 'r')}
+      </div>
+      <div className="pad-act">{btn('jump', '⤒', 'Pular', 'jump')}</div>
+    </div>
+  );
+}
+
 const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, hidden, onHasText, onTyping, onFocusChange, onEscape, onPaste }, ref) {
   const [text, setText] = useState('');
   const el = useRef(null);
@@ -672,7 +719,7 @@ const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, h
 
 function Chat({
   me, friend, server, canManage, memberCount, channel, channels, unreadCh, onChannel, onCreateChannel, onDeleteChannel,
-  secret, onSecretChange, incoming, reactionEv, editEv, deleteEv, online, pendingShare, onShareDone, readEv, typingEv, behavior, onBehavior, idle, cleared, onBack, onRemove, onBlock, onCall, callBusy,
+  secret, secretInput, onSecretChange, incoming, reactionEv, editEv, bgEv, deleteEv, online, pendingShare, onShareDone, readEv, typingEv, behavior, onBehavior, idle, cleared, onBack, onRemove, onBlock, onCall, onP2P, callBusy,
 }) {
   const [raw, setRaw] = useState([]);
   const [plain, setPlain] = useState({});
@@ -696,6 +743,46 @@ function Chat({
   const [rec, setRec] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [behaviorOpen, setBehaviorOpen] = useState(false);
+  const p2pInput = useRef(null);
+  // imagem de fundo da conversa (cifrada com a chave; vale para todos da conversa)
+  const bgInput = useRef(null);
+  const [bg, setBg] = useState(null); // data URL da imagem
+  const [dim, setDim] = useState(35); // escuridão (%) sobre a imagem, vale para todos da conversa
+  const [bgOpen, setBgOpen] = useState(false);
+  const dimTimer = useRef(null);
+  const packBg = (img, d) => encrypt(JSON.stringify({ i: img, d }));
+  useEffect(() => {
+    let off = false;
+    conv.background()
+      .then(async (r) => {
+        const raw = r.data ? await decryptText(r.data, secret, saltA, saltB) : null;
+        let img = null, d = 35;
+        if (raw) {
+          if (raw.startsWith('data:image/')) img = raw; // formato antigo: só a imagem
+          else { try { const o = JSON.parse(raw); img = o.i; d = Number(o.d); } catch {} }
+        }
+        if (off) return;
+        setBg(img && img.startsWith('data:image/') ? img : null);
+        setDim(Number.isFinite(d) ? Math.min(90, Math.max(0, d)) : 35);
+      })
+      .catch(() => { if (!off) setBg(null); });
+    return () => { off = true; };
+  }, [secret, bgEv?.n]);
+  const changeDim = (v) => { // prévia na hora; o envio (reenvia a imagem cifrada) espera o dedo parar
+    setDim(v);
+    clearTimeout(dimTimer.current);
+    if (!bg) return;
+    dimTimer.current = setTimeout(guard(async () => { await conv.setBackground(await packBg(bg, v)); }), 700);
+  };
+  const pickBg = (e) => guard(async () => { // guard e conv ficam definidos mais abaixo: só são usados quando o evento dispara
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    assertMediaFile(file);
+    const url = await imageToDataUrl(file);
+    await conv.setBackground(await packBg(url, dim));
+  })();
+  const self = !server && friend === me; // "Minhas notas": conversa consigo mesmo
   const [inputFocused, setInputFocused] = useState(false); // com o cursor na caixa de texto o microfone some
   // quem está digitando/gravando nesta conversa: { login: 'typing' | 'recording' } (expira sozinho)
   const [typers, setTypers] = useState({});
@@ -724,8 +811,9 @@ function Chat({
   useEffect(() => {
     if (!rec || rec === 'sending') return;
     sendTyping('recording');
+    setQuiet(true);
     const t = setInterval(() => sendTyping('recording'), 3000);
-    return () => { clearInterval(t); sendTyping(''); };
+    return () => { clearInterval(t); sendTyping(''); setQuiet(false); };
   }, [!!rec && rec !== 'sending']);
   const typingLabel = (() => {
     const names = Object.keys(typers);
@@ -735,11 +823,17 @@ function Chat({
     const who = names.length > 2 ? `${names.length} pessoas` : names.join(' e ');
     return `${who} ${rec ? 'gravando áudio...' : 'digitando...'}`;
   })();
-  const [transcribing, setTranscribing] = useState(() => new Set()); // ids dos áudios aguardando transcrição
+  const transcribing = useSyncExternalStore(transcribingStore.subscribe, transcribingStore.get); // ids dos áudios aguardando transcrição (sobrevive a sair do chat)
+  const lateEdits = useRef({}); // edições que chegaram antes de a lista carregar
   const recorder = useRef(null);
   useEffect(() => { blockUpdate('rec', !!rec); return () => blockUpdate('rec', false); }, [rec]);
-  const hold = useRef(null); // { startY } enquanto o dedo/ponteiro está sobre o microfone
+  const hold = useRef(null); // { startX, startY } enquanto o dedo/ponteiro está sobre o microfone
   const [willCancel, setWillCancel] = useState(false);
+  const [willLock, setWillLock] = useState(false);
+  const [recLocked, setRecLocked] = useState(false); // gravação fixa (swipe para cima): grava até enviar/cancelar no painel
+  const lockedRef = useRef(false);
+  const [touchControls, setTouchControls] = useState(() => { try { return localStorage.getItem('am:touch') === '1'; } catch { return false; } });
+  const setTouch = (on) => { setTouchControls(on); try { localStorage.setItem('am:touch', on ? '1' : '0'); } catch {} };
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const [pickerTab, setPickerTab] = useState('gif');
@@ -754,6 +848,8 @@ function Chat({
   const input = useRef(null);
   const bottom = useRef(null);
   const list = useRef(null);
+  const typeIds = useRef(new Set()); // mensagens que chegaram ao vivo (só elas "digitam")
+  const glowIds = useRef(new Set()); // mensagens recém-chegadas que brilham uma vez
   const stageRef = useRef(null);
   const [hasMore, setHasMore] = useState(false); // há mensagens mais antigas no servidor
   const [friendRead, setFriendRead] = useState(0); // até que seq o amigo já leu
@@ -792,7 +888,7 @@ function Chat({
     conv.messages(channel)
       .then((r) => {
         if (cancelled) return;
-        setRaw(r.messages);
+        setRaw(r.messages.map((m) => (lateEdits.current[m.id] ? { ...m, data: lateEdits.current[m.id].data } : m)));
         setHasMore(r.hasMore);
         setFriendRead(r.read);
         pinToBottom();
@@ -812,19 +908,21 @@ function Chat({
     const mine = server ? incoming.server === server.id : (from === friend && to === me) || (from === me && to === friend);
     if (mine) {
       if (from === me) stick.current = true; // ao enviar, vai para o fim
+      typeIds.current.add(incoming.id); // chegou agora, ao vivo: o texto aparece digitado
       setRaw((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
     }
   }, [incoming, friend, server?.id, me, channel]);
 
   useEffect(() => {
     if (!editEv || editEv.channel !== channel) return;
-    if (!raw.some((m) => m.id === editEv.id)) return;
+    if (!raw.some((m) => m.id === editEv.id)) { lateEdits.current[editEv.id] = editEv; return; }
     delete cache.current.map[editEv.id]; // decifra de novo com o conteúdo atualizado
     setRaw((prev) => prev.map((m) => (m.id === editEv.id ? { ...m, data: editEv.data, ...(editEv.edited && { edited: editEv.edited }) } : m)));
   }, [editEv]);
 
   useEffect(() => {
     if (!deleteEv || deleteEv.channel !== channel) return;
+    shatter(document.getElementById(`msg-${deleteEv.id}`)); // quem apagou foi a outra pessoa (ou o mascote dela): quebra antes de sumir
     delete cache.current.map[deleteEv.id];
     setRaw((prev) => prev.filter((m) => m.id !== deleteEv.id));
     setReplyTo((r) => (r?.id === deleteEv.id ? null : r));
@@ -854,6 +952,10 @@ function Chat({
   };
 
   useEffect(() => { decryptMissing(raw); }, [raw, secret, saltA, saltB]);
+  // mensagens recém-chegadas de texto aparecem "digitadas" (uma vez só por balão)
+  useLayoutEffect(() => {
+    list.current?.querySelectorAll('.msg-body[data-type]:not([data-typed])').forEach((el) => { el.dataset.typed = '1'; typeIn(el); });
+  }, [raw, plain]);
 
   useEffect(() => {
     if (readEv && readEv.with === friend && readEv.channel === channel) setFriendRead((r) => Math.max(r, readEv.seq));
@@ -975,7 +1077,10 @@ function Chat({
   });
   const remove = guard(async (m) => {
     setSelected(null);
-    if (window.confirm('Apagar esta mensagem? Não pode ser desfeito.')) await conv.deleteMessage(m.id);
+    if (!window.confirm('Apagar esta mensagem? Não pode ser desfeito.')) return;
+    const node = document.getElementById(`msg-${m.id}`);
+    shatter(node);
+    try { await conv.deleteMessage(m.id); } catch (err) { unshatter(node); throw err; }
   });
   const jumpTo = (id) => {
     const el = document.getElementById(`msg-${id}`);
@@ -1003,14 +1108,13 @@ function Chat({
   });
 
   // chama a atenção do amigo: ele recebe uma mensagem cifrada minúscula que balança a tela dele
-  const lastNudgeSent = useRef(0);
   const sendNudge = guard(async () => {
     if (!secret) return setError('Informe a chave da conversa para enviar');
-    if (Date.now() - lastNudgeSent.current < 10_000) return setError('Aguarde alguns segundos para chamar a atenção de novo');
-    lastNudgeSent.current = Date.now();
     await conv.send(channel, await encrypt('{"k":"nudge"}'));
     shakeScreen(); // feedback para quem mandou também
   });
+
+  // a TV do mascote foi destruída: chama a atenção da conversa (sem erro na tela se ainda não pode)
 
   const pickEmoji = (emoji) => {
     if (picker === 'compose') return addEmoji(emoji);
@@ -1066,7 +1170,7 @@ function Chat({
     } catch (err) {
       throw new Error(err?.name === 'NotAllowedError' ? 'Permissão do microfone negada' : 'Não foi possível acessar o microfone');
     }
-    if (!hold.current) { // soltou antes de o microfone ficar pronto (ex.: prompt de permissão)
+    if (!hold.current && !lockedRef.current) { // soltou antes de o microfone ficar pronto (ex.: prompt de permissão)
       stream.getTracks().forEach((t) => t.stop());
       return;
     }
@@ -1079,6 +1183,7 @@ function Chat({
       clearInterval(r.timer);
       stream.getTracks().forEach((t) => t.stop());
       recorder.current = null;
+      lockedRef.current = false; setRecLocked(false);
       if (r.cancelled) return setRec(null);
       const duration = (Date.now() - r.started) / 1000;
       finishRecording(new Blob(r.chunks, { type: mr.mimeType || mimeType || 'audio/webm' }), duration);
@@ -1099,23 +1204,34 @@ function Chat({
     r.mr.stop();
   };
 
-  const CANCEL_DRAG = 60; // px arrastados para cima até a lixeira
+  const SWIPE = 60; // px arrastados até cancelar (esquerda) ou fixar (cima)
   const micDown = (e) => {
     if (!secret || recorder.current || e.button > 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    hold.current = { startY: e.clientY };
-    setWillCancel(false);
+    hold.current = { startX: e.clientX, startY: e.clientY };
+    lockedRef.current = false;
+    setWillCancel(false); setWillLock(false);
     startRecording();
   };
   const micMove = (e) => {
-    if (hold.current) setWillCancel(hold.current.startY - e.clientY > CANCEL_DRAG);
+    const h = hold.current;
+    if (!h || lockedRef.current) return;
+    const dx = h.startX - e.clientX, dy = h.startY - e.clientY;
+    if (dy > SWIPE && dy > dx) { // swipe para cima: a gravação fica fixa
+      lockedRef.current = true; setRecLocked(true); setWillCancel(false); setWillLock(false);
+      return;
+    }
+    setWillCancel(dx > SWIPE);
+    setWillLock(dy > SWIPE / 2 && dy > dx);
   };
   const micUp = (e, aborted) => {
     const h = hold.current;
     if (!h) return;
     hold.current = null;
-    setWillCancel(false);
-    stopRecording(aborted || h.startY - e.clientY > CANCEL_DRAG);
+    setWillCancel(false); setWillLock(false);
+    if (lockedRef.current && !aborted) return; // fixada: continua gravando até o painel
+    lockedRef.current = false;
+    stopRecording(aborted || h.startX - e.clientX > SWIPE);
   };
 
   // O áudio é enviado na hora; a transcrição roda depois e, quando termina, a mensagem é atualizada.
@@ -1132,18 +1248,15 @@ function Chat({
     transcribeLater(sent.id, blob, duration, replyTo);
   });
 
-  const transcribeLater = async (id, blob, duration, reply) => {
-    setTranscribing((s) => new Set(s).add(id));
+  const transcribeLater = (id, blob, duration, reply) => trackTranscription(id, async () => {
     try {
       const r = await api.transcribe(blob);
       const text = r.text.trim();
       if (text) await conv.editMessage(id, await encrypt(withReply(await audioMessage(blob, text, duration, r.segments), reply)));
     } catch {
       // sem transcrição (serviço fora do ar, fila cheia...): o áudio já foi enviado
-    } finally {
-      setTranscribing((s) => { const n = new Set(s); n.delete(id); return n; });
     }
-  };
+  });
 
   // sair do chat durante a gravação descarta o áudio e libera o microfone
   useEffect(() => () => {
@@ -1195,7 +1308,7 @@ function Chat({
 
   const clear = async () => {
     const name = channels.find((c) => c.id === channel)?.name ?? 'geral';
-    const where = server ? `no servidor ${server.name}? Isso apaga para todos os membros` : `com ${friend}? Isso apaga para os dois lados`;
+    const where = server ? `no servidor ${server.name}? Isso apaga para todos os membros` : (self ? "em Minhas notas?" : `com ${friend}? Isso apaga para os dois lados`);
     if (!window.confirm(`Apagar permanentemente todas as mensagens de #${name} ${where} e não pode ser desfeito.`)) return;
     setError('');
     try {
@@ -1228,15 +1341,17 @@ function Chat({
 
   return (
     <section className="chat" {...dnd}>
+      <input ref={bgInput} type="file" accept="image/*" hidden onChange={pickBg} />
+      <input ref={p2pInput} type="file" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) onP2P(f); }} />
       {dragging && <div className="drop-overlay">Solte para enviar (imagens, vídeos e arquivos)</div>}
       <header>
         <button type="button" className="link back" onClick={onBack}>←</button>
         {server ? (
           <strong># {channels.find((c) => c.id === channel)?.name ?? 'geral'}<small className={typingLabel ? 'status on' : undefined}>{typingLabel || `${server.name} · ${memberCount ?? '…'} membros`}</small></strong>
         ) : (
-          <strong>{friend}<small className={`status${typingLabel || (online && !idle) ? ' on' : online ? ' away' : ''}`}>{typingLabel || (online ? (idle ? 'ausente' : 'online') : 'offline')}</small></strong>
+          <strong>{self ? 'Minhas notas' : friend}<small className={self ? undefined : `status${typingLabel || (online && !idle) ? ' on' : online ? ' away' : ''}`}>{self ? 'só você vê' : typingLabel || (online ? (idle ? 'ausente' : 'online') : 'offline')}</small></strong>
         )}
-        {!server && <button type="button" className="link" title="Chamada de áudio" disabled={callBusy} onClick={onCall}>📞</button>}
+         {!server && !self && <button type="button" className="link" title="Chamada de áudio" disabled={callBusy} onClick={onCall}>📞</button>}
         {(
           <div className="more-menu">
             <button type="button" className="link" title="Mais opções" aria-label="Mais opções" onClick={() => setMenuOpen((o) => !o)}>⋮</button>
@@ -1244,7 +1359,7 @@ function Chat({
               <>
                 <div className="more-backdrop" onClick={() => setMenuOpen(false)} />
                 <div className="more-list" onClick={() => setMenuOpen(false)}>
-                  {!server && (
+                  {!server && !self && (
                     <button type="button" className="with-icon" disabled={!secret} title={secret ? 'Balança a tela do contato' : 'Defina a chave da conversa primeiro'} onClick={sendNudge}>
                       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                         <rect x="8" y="3" width="8" height="18" rx="2" />
@@ -1254,11 +1369,14 @@ function Chat({
                       Chamar a atenção
                     </button>
                   )}
+                  {!server && <button type="button" title={self ? 'Envia direto para outro aparelho seu, sem passar pelo servidor' : 'Envia direto para o amigo (ele precisa estar online), sem passar pelo servidor'} onClick={() => p2pInput.current?.click()}>Enviar arquivo direto (P2P)</button>}
+                  {(!server || canManage) && <button type="button" onClick={() => setBgOpen(true)}>Fundo do chat</button>}
                   <button type="button" onClick={() => setBehaviorOpen(true)}>Comportamento</button>
-                  {!server && <button type="button" className="danger" onClick={onRemove}>Desfazer amizade</button>}
+                  <button type="button" onClick={() => setTouch(!touchControls)}>{touchControls ? 'Desativar controles touch' : 'Ativar controles touch'}</button>
+                  {!server && !self && <button type="button" className="danger" onClick={onRemove}>Desfazer amizade</button>}
                   {server && canManage && channel !== 'main' && <button type="button" className="danger" onClick={delChannel}>Apagar canal</button>}
                   {canManage && <button type="button" className="danger" onClick={clear}>Limpar chat</button>}
-                  {!server && <button type="button" className="danger" onClick={onBlock}>Bloquear</button>}
+                  {!server && !self && <button type="button" className="danger" onClick={onBlock}>Bloquear</button>}
                 </div>
               </>
             )}
@@ -1274,8 +1392,8 @@ function Chat({
           spellCheck={false}
           data-lpignore="true"
           data-1p-ignore="true"
-          placeholder={server ? 'Chave do servidor' : 'Chave da conversa'}
-          value={secret}
+          placeholder={server ? 'Chave do servidor (vazio = padrão)' : 'Chave da conversa (vazio = padrão)'}
+          value={secretInput}
           onChange={(e) => onSecretChange(e.target.value)}
         />
       </header>
@@ -1291,6 +1409,24 @@ function Chat({
           <button type="button" className="link" title="Fechar" onClick={hideNotice}>✕</button>
         </div>
       )}
+      {bgOpen && (
+        <div className="share-overlay" onClick={() => setBgOpen(false)}>
+          <div className="share-box behavior" onClick={(e) => e.stopPropagation()}>
+            <h3>Fundo do chat · {server ? server.name : self ? 'Minhas notas' : friend}</h3>
+            <div className="bg-preview" style={bg ? { backgroundImage: `linear-gradient(rgba(0,0,0,${dim / 100}), rgba(0,0,0,${dim / 100})), url("${bg}")` } : undefined}>
+              {!bg && <span>Sem imagem</span>}
+            </div>
+            <button type="button" onClick={() => bgInput.current?.click()}>{bg ? 'Trocar imagem' : 'Escolher imagem'}</button>
+            <label className="bg-dim">
+              <span>Escuridão · {dim}%</span>
+              <input type="range" min="0" max="90" step="5" value={dim} disabled={!bg} onChange={(e) => changeDim(Number(e.target.value))} />
+            </label>
+            {bg && <button type="button" className="danger" onClick={guard(() => conv.clearBackground())}>Remover imagem</button>}
+            <p className="hint">Vale para todos desta conversa. {error && <b>{error}</b>}</p>
+            <button type="button" onClick={() => setBgOpen(false)}>Fechar</button>
+          </div>
+        </div>
+      )}
       {behaviorOpen && (
         <div className="share-overlay" onClick={() => setBehaviorOpen(false)}>
           <div className="share-box behavior" onClick={(e) => e.stopPropagation()}>
@@ -1303,17 +1439,29 @@ function Chat({
               <input type="checkbox" checked={!!behavior.audio} onChange={(e) => onBehavior({ audio: e.target.checked })} />
               <span>Ler mensagens de áudio automaticamente</span>
             </label>
+            <label className="opt">
+              <input type="checkbox" checked={!!behavior.noSonic} onChange={(e) => onBehavior({ noSonic: e.target.checked })} />
+              <span>Desativar o Sonic (mascote, TV e raio)</span>
+            </label>
+            <label className="opt">
+              <input type="checkbox" checked={!!behavior.noTv} disabled={!!behavior.noSonic} onChange={(e) => onBehavior({ noTv: e.target.checked })} />
+              <span>Desativar a TV</span>
+            </label>
+            <label className="opt">
+              <input type="checkbox" checked={!!behavior.noLightning} disabled={!!behavior.noSonic} onChange={(e) => onBehavior({ noLightning: e.target.checked })} />
+              <span>Desativar o raio</span>
+            </label>
             <p className="hint">Vale só para esta conversa e só com o app aberto (o áudio, só com a tela ligada).</p>
             <button type="button" onClick={() => setBehaviorOpen(false)}>Fechar</button>
           </div>
         </div>
       )}
-      <div className="stage" ref={stageRef}>
-        <Sonic stageRef={stageRef} onSmash={(node) => {
+      <div className="stage" ref={stageRef} style={bg ? { backgroundImage: `linear-gradient(rgba(0,0,0,${dim / 100}), rgba(0,0,0,${dim / 100})), url("${bg}")`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}>
+        {!behavior.noSonic && <Sonic noTv={!!behavior.noTv} noLightning={!!behavior.noLightning} stageRef={stageRef} me={me} conv={server ? { server: server.id } : { friend }} channel={channel} onSmash={(node) => {
           // o mascote bateu num texto: apaga a mensagem (só se eu puder) e devolve true para ele quebrar a div
           const m = raw.find((x) => `msg-${x.id}` === node.id);
           if (!m || !canDelete(m)) return false;
-          conv.deleteMessage(m.id).catch(() => { node.style.visibility = ''; });
+          conv.deleteMessage(m.id).catch(() => unshatter(node));
           return true;
         }} onLookUp={() => {
           // o mascote olhou para cima: abre a edição da última mensagem enviada por mim
@@ -1322,7 +1470,7 @@ function Chat({
           if (!last) return;
           startEdit(last);
           setTimeout(() => document.getElementById(`msg-${last.id}`)?.scrollIntoView({ block: 'nearest' }), 0);
-        }} />
+        }} />}
       <div className="messages" ref={list} onScroll={onScroll} onWheel={stopPin} onTouchStart={stopPin} onPointerDown={stopPin}>
         {hasMore && <p className="older">Carregando mensagens anteriores…</p>}
         {raw.map((m, i) => {
@@ -1331,11 +1479,14 @@ function Chat({
           const prev = raw[i - 1];
           const head = !prev || prev.from !== m.from || m.ts - prev.ts > GROUP_MS || !!reply;
           const isEditing = editing?.id === m.id;
+          if (!glowIds.current.has(m.id) && Date.now() - m.ts < 6000) glowIds.current.add(m.id);
+          const glow = glowIds.current.has(m.id);
           return (
             <div
               key={m.id}
               id={`msg-${m.id}`}
-              className={`msg${head ? ' head' : ''}${m.from === me ? ' mine' : ''}${selected === m.id ? ' selected' : ''}`}
+              data-from={m.from}
+              className={`msg${head ? ' head' : ''}${m.from === me ? ' mine' : ''}${selected === m.id ? ' selected' : ''}${glow ? ' glow' : ''}`}
               onClick={(e) => {
                 if (e.target.closest('a,button,img,video,audio,textarea,iframe')) return;
                 setSelected(selected === m.id ? null : m.id);
@@ -1378,7 +1529,7 @@ function Chat({
                     </div>
                   </div>
                 ) : (
-                  <div className="msg-body">
+                  <div className="msg-body" data-type={typeIds.current.has(m.id) && plain[m.id] != null && !mediaOf(messageOf(plain[m.id]).body) ? '1' : undefined}>
                     {show(m)}
                     {m.edited && <small className="edited" title={stamp(m.edited)}>(editado)</small>}
                     {m.from === me && !server && (
@@ -1451,7 +1602,7 @@ function Chat({
           <button type="button" className="link" title="Cancelar resposta" aria-label="Cancelar resposta" onClick={() => setReplyTo(null)}><Icon name="close" /></button>
         </div>
       )}
-      <form className="composer" onSubmit={(e) => { setPicker(null); send(e); }}>
+      <form className="composer" style={touchControls ? { display: 'none' } : undefined} onSubmit={(e) => { setPicker(null); send(e); }} onMouseDown={(e) => { if (e.target.tagName === 'TEXTAREA') setSelected(null); }}>
         <button type="button" className="link emoji-toggle" title="GIFs e emojis" aria-label="GIFs e emojis" disabled={!secret} onClick={() => setPicker((p) => (p === 'compose' ? null : 'compose'))}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z" /></svg>
         </button>
@@ -1474,7 +1625,16 @@ function Chat({
               <>
                 <span className="rec-dot">●</span>
                 <span>{fmtTime(rec.seconds)}</span>
-                <span className="rec-hint">{willCancel ? 'Solte para cancelar' : 'Solte para enviar · arraste ↑ para cancelar'}</span>
+                {recLocked ? (
+                  <>
+                    <button type="button" className="round rec-cancel" title="Cancelar gravação" aria-label="Cancelar gravação" onClick={() => stopRecording(true)}>🗑️</button>
+                    <button type="button" className="round" title="Enviar gravação" aria-label="Enviar gravação" onClick={() => stopRecording(false)}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h12.17l-5.58-5.59L12 4l8 8-8 8-1.41-1.41L16.17 13H4z" /></svg>
+                    </button>
+                  </>
+                ) : (
+                  <span className="rec-hint">{willCancel ? 'Solte para cancelar' : willLock ? 'Solte para fixar' : 'Solte para enviar · ← cancelar · ↑ fixar'}</span>
+                )}
               </>
             )}
           </div>
@@ -1487,9 +1647,10 @@ function Chat({
           <button type="submit" className="round" title="Enviar" aria-label="Enviar" disabled={!secret}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h12.17l-5.58-5.59L12 4l8 8-8 8-1.41-1.41L16.17 13H4z" /></svg>
           </button>
-        ) : inputFocused && !rec ? null : (
+        ) : recLocked ? null : inputFocused && !rec ? null : (
           <div className="mic-wrap">
             {rec && rec !== 'sending' && <div className={`trash${willCancel ? ' active' : ''}`}>🗑️</div>}
+            {rec && rec !== 'sending' && <div className={`lockhint${willLock ? ' active' : ''}`}>🔒</div>}
             <button
               type="button"
               className={`round mic${rec && rec !== 'sending' ? ' held' : ''}`}
@@ -1507,6 +1668,7 @@ function Chat({
           </div>
         )}
       </form>
+      {touchControls && <TouchPad onClose={() => setTouch(false)} />}
     </section>
   );
 }
@@ -1609,6 +1771,7 @@ function Messenger({ me, onLogout }) {
   const [readEv, setReadEv] = useState(null);
   const [typingEv, setTypingEv] = useState(null);
   const [editEv, setEditEv] = useState(null);
+  const [bgEv, setBgEv] = useState(null);
   const [deleteEv, setDeleteEv] = useState(null);
   const [avatars, setAvatars] = useState({});
   const [online, setOnline] = useState(() => new Set());
@@ -1623,6 +1786,9 @@ function Messenger({ me, onLogout }) {
   const [unread, setUnread] = useState({}); // conversa -> canal -> não lidas
   const { call, audio, canShare, start: startCall, accept: acceptCall, hangup, toggleMute, startShare, stopShare, handle: handleCall } = useCall();
   useEffect(() => { blockUpdate('call', call.status !== 'idle'); }, [call.status]);
+  const p2p = useP2P(me);
+  const handleP2PRef = useRef(p2p.handle);
+  handleP2PRef.current = p2p.handle;
   const handleCallRef = useRef(handleCall);
   handleCallRef.current = handleCall;
   const [pushIssue, setPushIssue] = useState('');
@@ -1749,16 +1915,13 @@ function Messenger({ me, onLogout }) {
   }, []);
 
   // "Chamar atenção" (como o MSN): chegou um nudge ao vivo, então a tela balança e toca um zumbido
-  const lastNudge = useRef(0);
   const nudgeIfAny = useCallback(async (m) => {
     const key = m.server ? serverKey(m.server) : m.from;
-    const secret = secretsRef.current[key];
+    const secret = (secretsRef.current[key] || DEFAULT_SECRET);
     if (!secret || m.data.length > 200) return; // o nudge é uma mensagem minúscula
     const salt = `server:${m.server}`;
     const plain = await (m.server ? decryptText(m.data, secret, salt, salt) : decryptText(m.data, secret, me, m.from));
     if (!plain || mediaOf(messageOf(plain).body)?.kind !== 'nudge') return;
-    if (Date.now() - lastNudge.current < 5000) return; // anti-spam
-    lastNudge.current = Date.now();
     shakeScreen();
   }, [me]);
   const nudgeRef = useRef(nudgeIfAny);
@@ -1777,7 +1940,7 @@ function Messenger({ me, onLogout }) {
       if (!replay) pendingSpeak.current = [...pendingSpeak.current, m].slice(-50);
       return;
     }
-    const secret = secretsRef.current[key];
+    const secret = (secretsRef.current[key] || DEFAULT_SECRET);
     if (!secret) return;
     const salt = `server:${m.server}`;
     const plain = await (m.server ? decryptText(m.data, secret, salt, salt) : decryptText(m.data, secret, me, m.from));
@@ -1785,7 +1948,7 @@ function Messenger({ me, onLogout }) {
     const inner = messageOf(plain).body;
     const media = mediaOf(inner);
     // áudio recebido toca sozinho enquanto a tela está ligada (com ela apagada o navegador não deixa)
-    if (media?.kind === 'audio' && beh.audio && document.visibilityState === 'visible') return playAudio(media.src);
+    if (media?.kind === 'audio' && beh.audio && document.visibilityState === 'visible') return playAudio(media.src, m.from);
     if (!beh.speak || media?.kind === 'nudge') return;
     const said = media ? (media.kind === 'audio' ? (media.transcript || 'enviou um áudio') : media.kind === 'video' ? 'enviou um vídeo' : media.kind === 'file' ? 'enviou um arquivo' : 'enviou uma imagem') : inner;
     speak(me, m.from, said);
@@ -1802,7 +1965,7 @@ function Messenger({ me, onLogout }) {
     if (document.hasFocus() && activeRef.current === key && openCh === m.channel) return;
     setUnread((u) => ({ ...u, [key]: { ...u[key], [m.channel]: (u[key]?.[m.channel] || 0) + 1 } }));
     if (permRef.current !== 'granted') return;
-    const secret = secretsRef.current[key];
+    const secret = (secretsRef.current[key] || DEFAULT_SECRET);
     const salt = `server:${m.server}`;
     const plain = secret && (await (m.server ? decryptText(m.data, secret, salt, salt) : decryptText(m.data, secret, me, m.from)));
     const inner = plain && messageOf(plain).body;
@@ -1958,11 +2121,13 @@ function Messenger({ me, onLogout }) {
       wsRef.current = ws;
       ws.onopen = () => {
         delay = 1000;
+        mascotBus.send = (o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
         if (idleRef.current) ws.send(JSON.stringify({ type: 'idle', idle: true }));
         refresh().catch(() => {});
       }; // ao reconectar, ressincroniza (inclui quem está online)
       ws.onmessage = (e) => {
         const ev = JSON.parse(e.data);
+        if (ev.type === 'mascot') return mascotBus.emit(ev); // mascote dos outros: ~15x/s, fora do estado do React
         if (ev.type === 'message') {
           setIncoming(ev.message);
           if (ev.message.from !== me) {
@@ -1972,6 +2137,7 @@ function Messenger({ me, onLogout }) {
             speakMessageRef.current(ev.message);
           }
         }
+        if (ev.type === 'p2p') handleP2PRef.current(ev);
         if (ev.type === 'call') {
           handleCallRef.current(ev);
           if (ev.signal.type === 'invite' && permRef.current === 'granted' && !document.hasFocus()) {
@@ -1984,6 +2150,7 @@ function Messenger({ me, onLogout }) {
         }
         if (ev.type === 'reactions') setReactionEv(ev);
         if (ev.type === 'edited') setEditEv(ev);
+        if (ev.type === 'background') setBgEv({ key, n: Date.now() });
         if (ev.type === 'deleted') setDeleteEv(ev);
         if (ev.type === 'avatar') {
           setAvatars((a) => {
@@ -2015,6 +2182,7 @@ function Messenger({ me, onLogout }) {
         }
       };
       ws.onclose = () => {
+        mascotBus.send = null;
         if (closed) return;
         setTimeout(connect, delay);
         delay = Math.min(delay * 2, 30000);
@@ -2103,11 +2271,11 @@ function Messenger({ me, onLogout }) {
 
   const addMember = async (e) => {
     e.preventDefault();
-    const login = newMember.trim();
-    if (!login) return;
+    const email = newMember.trim();
+    if (!email) return;
     try {
-      await api.addServerMember(view.id, login);
-      say(`${login} entrou no servidor`);
+      await api.addServerMember(view.id, email);
+      say('Amigo adicionado ao servidor');
       setNewMember('');
       await refresh();
     } catch (err) {
@@ -2138,6 +2306,7 @@ function Messenger({ me, onLogout }) {
     <AvatarsCtx.Provider value={avatars}>
     <div className={`app ${active ? 'in-chat' : ''}`}>
       <audio ref={audio} autoPlay />
+      <P2PPanel me={me} transfers={p2p.transfers} onAccept={p2p.accept} onReject={p2p.reject} onCancel={p2p.cancel} />
       {(call.status !== 'idle' || call.error) && (
         <div className="call">
           {call.status === 'idle' ? (
@@ -2264,16 +2433,16 @@ function Messenger({ me, onLogout }) {
               ))}
             </ul>
             {isOwner && (
-              <form onSubmit={addMember}>
+              <form className="add-row" onSubmit={addMember}>
                 <input
-                  list="addable-friends"
-                  placeholder="Adicionar amigo ao servidor"
+                  type="email"
+                  inputMode="email"
+                  autoCapitalize="none"
+                  placeholder="Convidar amigo (e-mail dele)"
                   value={newMember}
                   onChange={(e) => setNewMember(e.target.value)}
                 />
-                <datalist id="addable-friends">
-                  {friends.filter((f) => !members.includes(f)).map((f) => <option key={f} value={f} />)}
-                </datalist>
+                <button type="submit" disabled={!newMember.trim()}>Adicionar</button>
               </form>
             )}
             <button type="button" className="secondary danger" onClick={isOwner ? deleteServer : leaveServer}>
@@ -2282,8 +2451,9 @@ function Messenger({ me, onLogout }) {
           </>
         ) : (
           <>
-        <form onSubmit={addFriend}>
-          <input type="email" placeholder="Adicionar amigo (e-mail dele)" value={newFriend} onChange={(e) => setNewFriend(e.target.value)} />
+        <form className="add-row" onSubmit={addFriend}>
+          <input type="email" inputMode="email" autoCapitalize="none" placeholder="Adicionar amigo (e-mail dele)" value={newFriend} onChange={(e) => setNewFriend(e.target.value)} />
+          <button type="submit" disabled={!newFriend.trim()}>Adicionar</button>
         </form>
         {info.text && <p className={info.error ? 'error' : 'ok'}>{info.text}</p>}
         {requests.length > 0 && (
@@ -2299,6 +2469,9 @@ function Messenger({ me, onLogout }) {
           </div>
         )}
         <ul>
+          <li className={me === active ? 'active' : ''} onClick={() => openChat(me)}>
+            <span>📝 Minhas notas</span>
+          </li>
           {friends.map((f) => (
             <li key={f} className={f === active ? 'active' : ''} onClick={() => openChat(f)}>
               <span><i className={`presence${online.has(f) ? (idle.has(f) ? ' away' : ' on') : ''}`} title={online.has(f) ? (idle.has(f) ? 'ausente' : 'online') : 'offline'} />{f}</span>{friendUnread(f) > 0 && <span className="badge">{friendUnread(f)}</span>}
@@ -2347,16 +2520,19 @@ function Messenger({ me, onLogout }) {
           pendingShare={sharePick?.friend === active ? sharePick : null}
           onShareDone={() => setSharePick(null)}
           editEv={editEv}
+          bgEv={bgEv}
           deleteEv={deleteEv}
           readEv={readEv}
           typingEv={typingEv}
           behavior={behaviors[active] ?? {}}
           onBehavior={(patch) => setBehavior(active, patch)}
-          secret={secrets[active] || ''}
+          secret={secrets[active] || DEFAULT_SECRET}
+          secretInput={secrets[active] || ''}
           onSecretChange={(v) => setSecret(active, v)}
           incoming={incoming}
           cleared={cleared[active]?.[activeChannel] || 0}
           onCall={() => startCall(active)}
+          onP2P={(file) => p2p.sendFile(active, file)}
           callBusy={call.status !== 'idle'}
           onBack={() => setActive(null)}
           onRemove={() => window.confirm(`Desfazer a amizade com ${active}? Todas as mensagens e arquivos da conversa serão apagados para os dois lados e não dá para recuperar.`) && act(() => api.removeFriend(active))}

@@ -90,6 +90,12 @@ db.exec(`
     created_by INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS channels_conv ON channels (conv);
+  CREATE TABLE IF NOT EXISTS conv_bg (
+    conv TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    by_id INTEGER NOT NULL,
+    ts INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS reactions (
     message_id TEXT NOT NULL,
     user_id INTEGER NOT NULL,
@@ -262,6 +268,9 @@ const q = {
      ON CONFLICT (conv, channel, user_id) DO UPDATE SET seq = MAX(seq, excluded.seq)`
   ),
   deleteReadsConv: db.prepare('DELETE FROM reads WHERE conv = ?'),
+  getBg: db.prepare('SELECT data, ts FROM conv_bg WHERE conv = ?'),
+  setBg: db.prepare('INSERT INTO conv_bg (conv, data, by_id, ts) VALUES (?, ?, ?, ?) ON CONFLICT (conv) DO UPDATE SET data = excluded.data, by_id = excluded.by_id, ts = excluded.ts'),
+  delBg: db.prepare('DELETE FROM conv_bg WHERE conv = ?'),
   deleteReadsChannel: db.prepare('DELETE FROM reads WHERE conv = ? AND channel = ?'),
   deleteReadsOfUser: db.prepare('DELETE FROM reads WHERE conv = ? AND user_id = ?'),
   deleteMessages: db.prepare('DELETE FROM messages WHERE conv = ?'),
@@ -459,6 +468,7 @@ const wipeConversation = (conv) => {
     q.deleteMessages.run(conv);
     q.deleteChannels.run(conv);
     q.deleteReadsConv.run(conv);
+    q.delBg.run(conv);
   });
 };
 const wipeChannelMessages = (conv, channel) => {
@@ -896,7 +906,8 @@ app.delete('/api/blocks/:login', auth, (req, res) => {
 
 function friendOf(req, res) {
   const friend = q.userByLogin.get(req.params.friend);
-  if (!friend || !q.areFriends.get(req.user.id, friend.id)) {
+  // "Minhas notas": a conversa consigo mesmo (o próprio usuário vale como amigo)
+  if (!friend || (friend.id !== req.user.id && !q.areFriends.get(req.user.id, friend.id))) {
     res.status(404).json({ error: 'Amigo não encontrado' });
     return null;
   }
@@ -916,7 +927,7 @@ function dmCtx(req, res, next) {
     canManage: true,
     emit(event) {
       push(req.user.login, { ...event, with: friend.login });
-      push(friend.login, { ...event, with: req.user.login });
+      if (friend.id !== req.user.id) push(friend.login, { ...event, with: req.user.login });
     },
   };
   next();
@@ -988,6 +999,32 @@ for (const [base, scope] of CHANNEL_SCOPES) {
   });
 }
 
+
+// ---------- imagem de fundo da conversa ----------
+// Vale para todos da conversa (os dois amigos; num servidor só o dono troca). A imagem chega cifrada com a
+// chave da conversa, então o servidor guarda e repassa sem poder ver. Quem muda avisa os outros pelo WebSocket.
+const MAX_BG_CHARS = 4 * 1024 * 1024;
+const BG_SCOPES = [['/api/background/:friend', dmCtx], ['/api/servers/:sid/background', serverCtx]];
+for (const [base, scope] of BG_SCOPES) {
+  app.get(base, auth, scope, (req, res) => {
+    const row = q.getBg.get(req.ctx.conv);
+    res.json({ data: row?.data ?? null, ts: row?.ts ?? 0 });
+  });
+  app.put(base, auth, scope, ownerOnly, limitSend, (req, res) => {
+    const { data } = req.body ?? {};
+    if (typeof data !== 'string' || data === '' || data.length > MAX_BG_CHARS) {
+      return res.status(400).json({ error: 'Imagem de fundo inválida (ou grande demais)' });
+    }
+    q.setBg.run(req.ctx.conv, data, req.user.id, Date.now());
+    req.ctx.emit({ type: 'background' });
+    res.json({});
+  });
+  app.delete(base, auth, scope, ownerOnly, limitSend, (req, res) => {
+    q.delBg.run(req.ctx.conv);
+    req.ctx.emit({ type: 'background' });
+    res.json({});
+  });
+}
 
 // ---------- arquivos cifrados (vídeo/GIF) ----------
 // O navegador cifra em blocos e envia em partes sequenciais (PUT ?offset=&final=); cada parte é
@@ -1102,7 +1139,7 @@ for (const [base, scope] of MESSAGE_SCOPES) {
     const seq = Math.min(asked, q.maxSeq.get(conv, channel).n ?? 0);
     if (seq > (q.readOf.get(conv, channel, req.user.id)?.seq ?? 0)) {
       q.upsertRead.run(conv, channel, req.user.id, seq);
-      if (friend) push(friend.login, { type: 'read', with: req.user.login, channel, seq });
+      if (friend && friend.id !== req.user.id) push(friend.login, { type: 'read', with: req.user.login, channel, seq });
     }
     res.json({});
   });
@@ -1149,7 +1186,7 @@ for (const [base, scope] of MESSAGE_SCOPES) {
     req.ctx.emit({ type: 'message', message: msg });
     // o push leva o texto ainda cifrado (se couber no limite de ~4 KB do Web Push); o aparelho decifra
     const sealed = data.length <= 2800 ? { data } : {};
-    if (friend) pushNotify(friend.id, { type: 'message', from: msg.from, channel, ...sealed });
+    if (friend) { if (friend.id !== req.user.id) pushNotify(friend.id, { type: 'message', from: msg.from, channel, ...sealed }); }
     else {
       for (const m of q.membersOf.all(server.id)) {
         if (m.id !== req.user.id) pushNotify(m.id, { type: 'message', from: msg.from, channel, server: server.id, serverName: server.name, ...sealed });
@@ -1205,7 +1242,7 @@ app.post('/api/transcribe', auth, limitTranscribe, express.raw({ type: () => tru
 // O autor troca o conteúdo cifrado da própria mensagem. Sem `edited` é o ajuste automático do áudio
 // (a transcrição chega depois do envio), só por pouco tempo; com `edited` é uma edição do autor, que
 // vale a qualquer momento e marca a mensagem como editada.
-const MAX_EDIT_AGE_MS = 10 * 60 * 1000;
+const MAX_EDIT_AGE_MS = 30 * 60 * 1000; // só vale para edições automáticas (transcrição); a fila do Whisper pode demorar
 
 for (const [base, scope] of MESSAGE_SCOPES) {
   app.patch(`${base}/:id`, auth, scope, limitSend, (req, res) => {
@@ -1315,10 +1352,12 @@ app.get('/api/servers/:sid', auth, serverCtx, (req, res) => {
 // Só o dono adiciona, e só amigos dele (quem bloqueou o dono não é amigo, então fica de fora).
 app.post('/api/servers/:sid/members', auth, serverCtx, ownerOnly, limitMembers, (req, res) => {
   const { server } = req.ctx;
-  const target = typeof req.body?.login === 'string' && q.userByLogin.get(req.body.login);
-  if (!target) return res.status(404).json({ error: 'Usuário não encontrado' });
-  if (!q.areFriends.get(req.user.id, target.id)) {
-    return res.status(400).json({ error: 'Só é possível adicionar amigos ao servidor' });
+  // convite por e-mail (ou, por compatibilidade, pelo login). Só amigos entram, e a resposta é a mesma para
+  // "e-mail sem conta" e "conta que não é amiga", para não revelar quem tem cadastro.
+  const email = normEmail(req.body?.email);
+  const target = email ? q.userByEmail.get(email) : typeof req.body?.login === 'string' && q.userByLogin.get(req.body.login);
+  if (!target || !q.areFriends.get(req.user.id, target.id)) {
+    return res.status(400).json({ error: 'Só é possível adicionar amigos ao servidor (informe o e-mail de um amigo seu)' });
   }
   if (q.isMember.get(server.id, target.id)) return res.status(409).json({ error: 'Já está no servidor' });
   if (q.countMembers.get(server.id).n >= MAX_SERVER_MEMBERS) {
@@ -1431,6 +1470,23 @@ app.post('/api/call/:friend', auth, limitCall, (req, res) => {
   res.json({});
 });
 
+// Sinalização das transferências de arquivo P2P (WebRTC DataChannel). O servidor só repassa a oferta,
+// o aceite, o SDP e os candidatos ICE; o arquivo vai direto entre os navegadores e nunca passa por aqui.
+// Para "Minhas notas" (friend = você) o sinal chega a todos os seus outros aparelhos/abas.
+const P2P_SIGNALS = new Set(['offer', 'accept', 'reject', 'cancel', 'sdp', 'ice']);
+app.post('/api/p2p/:friend', auth, limitCall, (req, res) => {
+  const friend = friendOf(req, res);
+  if (!friend) return;
+  const { type, id, dev, to, data } = req.body ?? {};
+  const okStr = (v, n) => typeof v === 'string' && v.length > 0 && v.length <= n;
+  if (!P2P_SIGNALS.has(type) || !okStr(id, 64) || !okStr(dev, 64) || (to !== undefined && !okStr(to, 64))
+      || (data !== undefined && JSON.stringify(data).length > MAX_SIGNAL)) {
+    return res.status(400).json({ error: 'Sinal inválido' });
+  }
+  push(friend.login, { type: 'p2p', from: req.user.login, signal: { type, id, dev, ...(to && { to }), ...(data !== undefined && { data }) } });
+  res.json({});
+});
+
 // Só serviços de push conhecidos: o servidor faz requisições ao endpoint informado.
 const PUSH_HOSTS = /^(fcm\.googleapis\.com|jmt17\.google\.com|([\w-]+\.)*push\.services\.mozilla\.com|([\w-]+\.)*push\.apple\.com|([\w-]+\.)*notify\.windows\.com)$/;
 const MAX_PUSH_SUBS = 10;
@@ -1468,6 +1524,77 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Erro interno' });
 });
 
+// ---------- mascote sincronizado ----------
+// Cada pessoa controla o próprio mascote e o navegador manda o estado dele ~15x/s; aqui só validamos
+// (amizade/participação no servidor), limpamos os campos e repassamos aos outros. Nada é guardado.
+const MASCOT_MODES = new Set(['i', 'r', 'a', 'c', 'd', 'u', 'h', 'x']);
+const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null);
+const shortStr = (v) => (typeof v === 'string' && v.length > 0 && v.length <= 64 ? v : null);
+
+function cleanMascot(s) {
+  if (!s || typeof s !== 'object') return undefined;
+  const x = num(s.x, 0, 1), h = num(s.h, -5000, 5000);
+  if (x === null || h === null || !MASCOT_MODES.has(s.m)) return undefined;
+  let a = null;
+  if (Array.isArray(s.a)) {
+    const id = shortStr(s.a[0]), off = num(s.a[1], -5000, 5000);
+    if (id && off !== null) a = [id, off];
+  }
+  return { x, h, m: s.m, v: s.v ? 1 : 0, d: s.d === -1 ? -1 : 1, a };
+}
+
+function relayMascot(user, ws, m) {
+  const now = Date.now();
+  const channel = shortStr(m.channel);
+  if (!channel) return;
+  const ev = { type: 'mascot', from: user.login, channel };
+  if (m.s === null) ev.s = null; // saiu da conversa
+  else if (m.s !== undefined) {
+    const s = cleanMascot(m.s);
+    if (!s) return;
+    ev.s = s;
+  }
+  const smash = shortStr(m.smash);
+  if (smash) ev.smash = smash;
+  const r = m.rs; // rings soltas: ids sequenciais, quantidade, posição e semente (todos geram as mesmas rings)
+  if (r && typeof r === 'object') {
+    const n = num(r.n, 0, 1e9), c = num(r.c, 1, 60), x = num(r.x, 0, 1), y = num(r.y, -3000, 3000), z = num(r.z, 0, 2 ** 31);
+    if ([n, c, x, y, z].every((v) => v !== null)) ev.rs = { n: Math.floor(n), c: Math.floor(c), x, y, z: Math.floor(z) };
+  }
+  if (Array.isArray(m.rt)) { // rings recolhidas (n*100+i)
+    const ids = m.rt.slice(0, 20).map((v) => num(v, 0, 1e11)).filter((v) => v !== null).map(Math.floor);
+    if (ids.length) ev.rt = ids;
+    const ro = shortStr(m.ro); // dono das rings (quem as soltou); sem isso, são de quem enviou
+    if (ro) ev.ro = ro;
+  }
+  const tvm = m.tv; // a TV do palco: id e posição (fração da largura)
+  if (tvm && typeof tvm === 'object') { const i = shortStr(tvm.i), x = num(tvm.x, 0, 1); if (i && x !== null) ev.tv = { i, x }; }
+  const lt = m.lt; // raio: posição (fração da largura) e semente do desenho
+  if (lt && typeof lt === 'object') { const x = num(lt.x, 0, 1), z = num(lt.z, 0, 2 ** 31); if (x !== null && z !== null) ev.lt = { x, z: Math.floor(z) }; }
+  const tvd = shortStr(m.tvd); // id da TV destruída
+  if (tvd) ev.tvd = tvd;
+  const hit = shortStr(m.hit); // login de quem levou a pisada na cabeça (as rings saem dele)
+  if (hit) ev.hit = hit;
+  if (ev.s === undefined && !ev.smash && !ev.hit && !ev.rs && !ev.rt && !ev.tv && !ev.tvd && !ev.lt) return;
+  // Dois limites separados: posição (~40/s) e eventos pontuais (pisada, quebra, saída; ~10/s). Assim uma pisada
+  // enviada logo depois de uma posição não é descartada.
+  const pontual = ev.s === null || ev.smash || ev.hit || ev.rs || ev.rt || ev.tv || ev.tvd || ev.lt;
+  if (pontual) {
+    if (now - (ws.mascotEventAt ?? 0) < 100) return;
+    ws.mascotEventAt = now;
+  } else {
+    if (now - (ws.mascotAt ?? 0) < 25) return;
+    ws.mascotAt = now;
+  }
+  if (typeof m.friend === 'string') {
+    const f = q.userByLogin.get(m.friend);
+    if (f && f.id !== user.id && q.areFriends.get(user.id, f.id)) push(f.login, { ...ev, with: user.login });
+  } else if (typeof m.server === 'string') {
+    if (!q.isMember.get(m.server, user.id)) return;
+    for (const mem of q.membersOf.all(m.server)) if (mem.login !== user.login) push(mem.login, { ...ev, server: m.server });
+  }
+}
+
 // ---------- WebSocket (autenticado pelo cookie da sessão, sem token na URL) ----------
 const server = createServer(app);
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
@@ -1492,11 +1619,12 @@ server.on('upgrade', (req, socket, head) => {
     if (offlineTimers.has(login)) { clearTimeout(offlineTimers.get(login)); offlineTimers.delete(login); }
     else if (!wasOnline) announcePresence(session.user, true);
     ws.on('pong', () => { ws.alive = true; });
-    ws.on('message', (raw) => { // o cliente só informa se está ausente
-      if (raw.length > 100) return;
+    ws.on('message', (raw) => { // o cliente informa se está ausente e o estado do mascote (efêmero)
+      if (raw.length > 400) return;
       try {
         const m = JSON.parse(raw);
         if (m?.type === 'idle' && typeof m.idle === 'boolean') { ws.idle = m.idle; updateIdle(session.user); }
+        else if (m?.type === 'mascot') relayMascot(session.user, ws, m);
       } catch {}
     });
     ws.on('close', () => {
