@@ -2212,7 +2212,13 @@ function Messenger({ me, guest, onLogout }) {
     return () => { closed = true; ws.close(); };
   }, [me, refresh, loadChannels]);
 
-  useEffect(() => { syncNotifyKeys(me, secrets); }, [me, secrets]);
+  // conversas sem senha própria usam a padrão: o service worker também precisa dessa chave para decifrar os avisos
+  useEffect(() => {
+    const all = { ...secrets };
+    friends.forEach((f) => { if (!all[f]) all[f] = DEFAULT_SECRET; });
+    servers.forEach((sv) => { const k = serverKey(sv.id); if (!all[k]) all[k] = DEFAULT_SECRET; });
+    syncNotifyKeys(me, all);
+  }, [me, secrets, friends, servers]);
   // convidado: cai direto na conversa de quem o convidou
   useEffect(() => { if (guest && !active && friends.length === 1) openChat(friends[0]); }, [guest, friends]);
 
