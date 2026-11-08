@@ -44,7 +44,7 @@ const KLIPY_KEY = process.env.KLIPY_API_KEY || ''; // busca de GIFs; vazio = rec
 const MAX_GIF_BYTES = 4 * 1024 * 1024;
 const MAX_SEND_GIF_BYTES = 2.5 * 1024 * 1024; // cabe no limite de mídia da mensagem (~3 MB) com folga
 const MAX_AUDIO_BYTES = 6 * 1024 * 1024;
-const MAX_CONCURRENT_TRANSCRIPTIONS = 4; // o serviço processa uma por vez; o resto espera na fila
+const MAX_CONCURRENT_TRANSCRIPTIONS = 20; // o serviço processa uma por vez; o resto espera na fila
 
 // ---------- usuários, amizades, bloqueios e sessões (SQLite) ----------
 const db = new DatabaseSync(DB_PATH);
@@ -501,6 +501,7 @@ function pushNotify(userId, payload, { ttl = 86400, urgency = 'normal' } = {}) {
       .sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, body, { TTL: ttl, urgency, timeout: 10_000 })
       .catch((err) => {
         if (err.statusCode === 404 || err.statusCode === 410) q.deletePushSubAny.run(s.endpoint); // inscrição expirada
+        else console.error('push falhou:', err.statusCode ?? err.code ?? err.message, new URL(s.endpoint).host);
       });
   }
 }
@@ -510,6 +511,16 @@ function pushNotify(userId, payload, { ttl = 86400, urgency = 'normal' } = {}) {
 const offlineTimers = new Map();
 // Quem vê a presença de alguém: os amigos e os membros dos servidores em comum.
 const watchersOf = (userId) => new Set([...q.friendsOf.all(userId), ...q.coMembersOf.all(userId)].map((r) => r.login));
+// "Ausente" (idle): cada aparelho conectado diz se a pessoa parou de mexer; ela só aparece ausente
+// quando todos os aparelhos estão ausentes.
+const idleNow = new Set();
+function updateIdle(user) {
+  const set = sockets.get(user.login);
+  const idle = !!set?.size && [...set].every((w) => w.idle);
+  if (idle === idleNow.has(user.login)) return;
+  if (idle) idleNow.add(user.login); else idleNow.delete(user.login);
+  for (const login of watchersOf(user.id)) push(login, { type: 'idle', login: user.login, idle });
+}
 function announcePresence(user, online) {
   for (const login of watchersOf(user.id)) push(login, { type: 'presence', login: user.login, online });
 }
@@ -779,6 +790,7 @@ app.delete('/api/avatar', auth, limitAvatar, (req, res) => {
 });
 
 app.get('/api/presence', auth, (req, res) => res.json([...watchersOf(req.user.id)].filter((l) => sockets.has(l))));
+app.get('/api/presence/idle', auth, (req, res) => res.json([...watchersOf(req.user.id)].filter((l) => idleNow.has(l))));
 app.get('/api/friends', auth, (req, res) => res.json(q.friendsOf.all(req.user.id).map((r) => r.login)));
 app.get('/api/requests', auth, (req, res) => res.json(q.incomingRequests.all(req.user.id).map((r) => r.login)));
 app.get('/api/blocks', auth, (req, res) => res.json(q.blocksOf.all(req.user.id).map((r) => r.login)));
@@ -1095,6 +1107,15 @@ for (const [base, scope] of MESSAGE_SCOPES) {
     res.json({});
   });
 
+  // "digitando" / "gravando áudio": só repassa aos outros em tempo real, nada é guardado.
+  app.post(`${base}/typing`, auth, scope, limitRead, (req, res) => {
+    const channel = channelOf(req, res);
+    if (!channel) return;
+    const state = ['typing', 'recording'].includes(req.body?.state) ? req.body.state : '';
+    req.ctx.emit({ type: 'typing', from: req.user.login, channel, state });
+    res.json({});
+  });
+
   // `data` já chega criptografado (AES-GCM) pelo navegador; o servidor nunca vê o texto.
   app.post(base, auth, scope, limitSend, (req, res) => {
     const { conv, friend, server } = req.ctx;
@@ -1126,10 +1147,12 @@ for (const [base, scope] of MESSAGE_SCOPES) {
       if (fileRow) q.linkFile.run(msg.id, fileRow.id);
     });
     req.ctx.emit({ type: 'message', message: msg });
-    if (friend) pushNotify(friend.id, { type: 'message', from: msg.from, channel });
+    // o push leva o texto ainda cifrado (se couber no limite de ~4 KB do Web Push); o aparelho decifra
+    const sealed = data.length <= 2800 ? { data } : {};
+    if (friend) pushNotify(friend.id, { type: 'message', from: msg.from, channel, ...sealed });
     else {
       for (const m of q.membersOf.all(server.id)) {
-        if (m.id !== req.user.id) pushNotify(m.id, { type: 'message', from: msg.from, channel, server: server.id, serverName: server.name });
+        if (m.id !== req.user.id) pushNotify(m.id, { type: 'message', from: msg.from, channel, server: server.id, serverName: server.name, ...sealed });
       }
     }
     res.json(msg);
@@ -1161,12 +1184,16 @@ app.post('/api/transcribe', auth, limitTranscribe, express.raw({ type: () => tru
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
       body: req.body,
-      signal: AbortSignal.timeout(130_000),
+      signal: AbortSignal.timeout(300_000),
     });
     if (r.status === 400) return res.status(400).json({ error: 'Áudio inválido' });
     if (!r.ok) throw new Error(`transcriber ${r.status}`);
-    const { text, language } = await r.json();
-    res.json({ text: typeof text === 'string' ? text.slice(0, 5000) : '', language });
+    const { text, language, segments } = await r.json();
+    const segs = Array.isArray(segments)
+      ? segments.slice(0, 500).filter((s) => Array.isArray(s) && Number.isFinite(s[0]) && Number.isFinite(s[1]) && typeof s[2] === 'string')
+          .map((s) => [s[0], s[1], s[2].slice(0, 1000)])
+      : [];
+    res.json({ text: typeof text === 'string' ? text.slice(0, 5000) : '', segments: segs, language });
   } catch (err) {
     console.error('transcrição falhou:', err.message);
     res.status(502).json({ error: 'Falha na transcrição' });
@@ -1465,12 +1492,19 @@ server.on('upgrade', (req, socket, head) => {
     if (offlineTimers.has(login)) { clearTimeout(offlineTimers.get(login)); offlineTimers.delete(login); }
     else if (!wasOnline) announcePresence(session.user, true);
     ws.on('pong', () => { ws.alive = true; });
-    ws.on('message', () => {}); // o cliente não envia nada
+    ws.on('message', (raw) => { // o cliente só informa se está ausente
+      if (raw.length > 100) return;
+      try {
+        const m = JSON.parse(raw);
+        if (m?.type === 'idle' && typeof m.idle === 'boolean') { ws.idle = m.idle; updateIdle(session.user); }
+      } catch {}
+    });
     ws.on('close', () => {
       const set = sockets.get(login);
       set.delete(ws);
-      if (set.size > 0) return;
+      if (set.size > 0) return updateIdle(session.user);
       sockets.delete(login);
+      idleNow.delete(login);
       offlineTimers.set(login, setTimeout(() => {
         offlineTimers.delete(login);
         if (!sockets.has(login)) announcePresence(session.user, false);

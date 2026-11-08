@@ -30,6 +30,14 @@ const MAX_THUMB_CHARS = 80_000;
 export const MAX_FILE = 2 * 1024 * 1024 * 1024; // acima disto não envia
 export const PLAY_LIMIT = 200 * 1024 * 1024; // até aqui o vídeo/GIF toca no app; acima vira arquivo para baixar
 
+// Trechos da transcrição com tempo: [[início, fim, texto], ...] (em segundos do áudio).
+function cleanSegments(s) {
+  if (!Array.isArray(s)) return null;
+  const out = s.slice(0, 500).filter((x) => Array.isArray(x) && Number.isFinite(x[0]) && Number.isFinite(x[1]) && typeof x[2] === 'string')
+    .map((x) => [x[0], x[1], x[2].slice(0, 1000)]);
+  return out.length ? out : null;
+}
+
 // Diz como renderizar o texto decifrado: { kind: 'image' | 'video', src } ou null.
 export function mediaOf(text) {
   if (typeof text !== 'string') return null;
@@ -37,11 +45,12 @@ export function mediaOf(text) {
     try {
       const o = JSON.parse(text);
       if (o.k === 'audio' && typeof o.src === 'string' && AUDIO_RE.test(o.src)) {
-        return { kind: 'audio', src: o.src, transcript: typeof o.t === 'string' ? o.t.slice(0, 5000) : '', duration: Number(o.d) || 0 };
+        return { kind: 'audio', src: o.src, transcript: typeof o.t === 'string' ? o.t.slice(0, 5000) : '', segments: cleanSegments(o.s), sound: o.n === 1, duration: Number(o.d) || 0 };
       }
     } catch {}
     return null;
   }
+  if (text === '{"k":"nudge"}') return { kind: 'nudge' }; // "chamar atenção" (balança a tela de quem recebe)
   if (text.startsWith('{"k":"file"')) {
     try {
       const o = JSON.parse(text);
@@ -79,11 +88,11 @@ export async function gifToDataUrl(file) {
 }
 
 // Gravação do microfone -> texto da mensagem (a ser cifrado). `transcript` pode ser vazio.
-export async function audioMessage(blob, transcript, duration) {
+export async function audioMessage(blob, transcript, duration, segments, sound) {
   const src = `data:${blob.type.replace(/\s/g, '')};base64,${toB64(await blob.arrayBuffer())}`;
   if (!AUDIO_RE.test(src)) throw new Error('Formato de áudio não suportado');
   if (src.length > 9 * 1024 * 1024) throw new Error('Áudio grande demais');
-  return JSON.stringify({ k: 'audio', src, t: transcript, d: Math.round(duration) });
+  return JSON.stringify({ k: 'audio', src, t: transcript, d: Math.round(duration), ...(segments?.length && { s: segments }), ...(sound && { n: 1 }) });
 }
 
 // Reduz e recodifica (também remove metadados) até caber no limite.
@@ -165,7 +174,7 @@ export const withReply = (body, reply) => (reply ? JSON.stringify({ k: 'reply', 
 // Trecho curto do corpo, para mostrar na resposta.
 export function previewOf(body) {
   const media = mediaOf(body);
-  if (media) return media.kind === 'audio' ? 'Mensagem de áudio' : media.kind === 'video' ? 'Vídeo' : media.kind === 'file' ? `Arquivo: ${media.file.name}` : 'Imagem';
+  if (media) return media.kind === 'nudge' ? 'Chamou a atenção' : media.kind === 'audio' ? 'Mensagem de áudio' : media.kind === 'video' ? 'Vídeo' : media.kind === 'file' ? `Arquivo: ${media.file.name}` : 'Imagem';
   return body.replace(/\s+/g, ' ').trim().slice(0, 100);
 }
 

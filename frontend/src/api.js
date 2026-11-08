@@ -43,17 +43,38 @@ async function putPart(path, blob) {
 }
 
 // O áudio vai cru (não JSON) para o backend repassar ao Whisper; ele não é guardado lá.
-async function transcribe(blob) {
+async function transcribeOnce(blob) {
   const res = await fetch(`${basePath}/api/transcribe`, {
     method: 'POST',
     headers: { 'Content-Type': blob.type || 'application/octet-stream' },
     body: blob,
-    signal: AbortSignal.timeout(110_000),
+    signal: AbortSignal.timeout(320_000),
   });
   if (res.status === 401) onUnauthorized();
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error || 'Falha na transcrição');
+  if (!res.ok) throw Object.assign(new Error(json.error || 'Falha na transcrição'), { status: res.status });
   return json;
+}
+
+// Fila: os áudios deste aparelho são transcritos um por vez, na ordem; se o serviço estiver ocupado
+// ou falhar, tenta de novo (até 3 vezes) em vez de desistir.
+let transcribeQueue = Promise.resolve();
+function transcribe(blob) {
+  const job = transcribeQueue.then(async () => {
+    let lastErr;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await transcribeOnce(blob);
+      } catch (err) {
+        lastErr = err;
+        if (err.status && ![502, 503].includes(err.status)) break; // erro definitivo (áudio inválido, sem login...)
+        await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+      }
+    }
+    throw lastErr;
+  });
+  transcribeQueue = job.catch(() => {});
+  return job;
 }
 
 const gifMediaUrl = (u) => `${basePath}/api/gifs/media?u=${enc(u)}`;
@@ -86,6 +107,7 @@ export const api = {
   login: (login, password) => request('POST', '/login', { login, password }),
   logout: () => request('POST', '/logout'),
   presence: () => request('GET', '/presence'),
+  idle: () => request('GET', '/presence/idle'),
   friends: () => request('GET', '/friends'),
   requests: () => request('GET', '/requests'),
   blocks: () => request('GET', '/blocks'),
@@ -121,6 +143,7 @@ export function convApi(target) {
     deleteChannel: (id) => request('DELETE', `${chans}/${enc(id)}`),
     messages: (channel, before) => request('GET', `${msgs}?channel=${enc(channel)}${before ? `&before=${before}` : ''}`),
     markRead: (channel, seq) => request('POST', `${msgs}/read`, { channel, seq }),
+    typing: (channel, state) => request('POST', `${msgs}/typing`, { channel, state }),
     clearMessages: (channel) => request('DELETE', `${msgs}?channel=${enc(channel)}`),
     react: (id, emoji) => request('POST', `${msgs}/${enc(id)}/reactions`, { emoji }),
     editMessage: (id, data, edited) => request('PATCH', `${msgs}/${enc(id)}`, { data, edited }),

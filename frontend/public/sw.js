@@ -1,6 +1,6 @@
 // Cache só do "casco" do app, para ele abrir como app instalado.
 // Nada de /api nem /ws passa por aqui: mensagens e chaves nunca são cacheadas.
-const CACHE = 'shell-v7';
+const CACHE = 'shell-v9';
 const SHARE_CACHE = 'share-inbox'; // o que chegou pelo menu Compartilhar, até a página buscar
 const APP_BASE = new URL('./', self.location.href).pathname;
 
@@ -142,7 +142,40 @@ self.addEventListener('fetch', (e) => {
 });
 
 // ---------- Web Push ----------
-// O servidor não lê as mensagens (são cifradas): o aviso só diz quem escreveu.
+// O servidor não lê as mensagens (são cifradas): o push traz o texto ainda cifrado (quando cabe) e aqui,
+// no aparelho, ele é decifrado com a chave guardada pelo app (src/notifyKeys.js). Sem chave, aviso genérico.
+const openKeys = () => new Promise((resolve, reject) => {
+  const r = indexedDB.open('am-keys', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('keys');
+  r.onsuccess = () => resolve(r.result);
+  r.onerror = () => reject(r.error);
+});
+
+async function previewOfPush(p) {
+  if (typeof p.data !== 'string') return null;
+  try {
+    const db = await openKeys();
+    const key = await new Promise((resolve, reject) => {
+      const req = db.transaction('keys').objectStore('keys').get(p.server ? `server:${p.server}` : `dm:${p.from}`);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    if (!key) return null;
+    const raw = Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0));
+    let text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12) }, key, raw.slice(12)));
+    if (text.startsWith('{"k":"reply"')) {
+      try { const o = JSON.parse(text); if (o.k === 'reply' && typeof o.b === 'string') text = o.b; } catch {}
+    }
+    if (text === '{"k":"nudge"}') return '📳 Chamou sua atenção';
+    if (text.startsWith('{"k":"audio"')) return '🎤 Áudio';
+    if (text.startsWith('{"k":"file"')) return /"m":"video\//.test(text) ? '🎬 Vídeo' : /"m":"image\//.test(text) ? '📷 Imagem' : '📎 Arquivo';
+    if (/^data:image\//.test(text)) return '📷 Imagem';
+    return text.length > 300 ? `${text.slice(0, 300)}…` : text;
+  } catch {
+    return null;
+  }
+}
 self.addEventListener('push', (e) => {
   let p = {};
   try { p = e.data.json(); } catch {}
@@ -156,8 +189,9 @@ self.addEventListener('push', (e) => {
       call: ['está ligando 📞', `call:${from}`],
       request: ['quer ser seu amigo', `req:${from}`],
     }[p.type] || ['Nova atividade', 'misc'];
+    const preview = p.type === 'message' ? await previewOfPush(p) : null;
     await self.registration.showNotification(p.server ? `${p.serverName || 'Servidor'} · ${from}` : from, {
-      body: text[0],
+      body: preview ? (p.server ? `${from}: ${preview}` : preview) : text[0],
       tag: text[1],
       renotify: true,
       icon: `${APP_BASE}icon-192.png`,

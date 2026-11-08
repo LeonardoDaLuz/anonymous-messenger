@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 
 // Busca de GIFs (Klipy, via backend). Sem texto mostra os GIFs em alta.
-export default function GifPicker({ onPick }) {
+export default function GifPicker({ onPick, favs, onToggleFav }) {
+  const [onlyFavs, setOnlyFavs] = useState(false);
   const [query, setQuery] = useState('');
   const [items, setItems] = useState([]);
   const [page, setPage] = useState(1);
@@ -36,21 +37,32 @@ export default function GifPicker({ onPick }) {
 
   return (
     <div className="gif-picker">
-      <input
-        type="search"
-        placeholder="Buscar GIFs"
-        value={query}
-        onChange={(e) => { setQuery(e.target.value); setPage(1); }}
-      />
-      <div className="gif-grid" onScroll={onScroll}>
-        {items.map((g) => (
-          <button key={g.id} type="button" className="gif-item" title={g.title} onClick={() => onPick(g.src)}>
-            <img src={api.gifMediaUrl(g.preview)} alt={g.title} loading="lazy" style={{ aspectRatio: `${g.w} / ${g.h}` }} />
-          </button>
-        ))}
-        {!items.length && !loading && !error && <p className="gif-note">Nenhum GIF encontrado</p>}
-        {error && <p className="gif-note error">{error}</p>}
-        {loading && <p className="gif-note">Carregando…</p>}
+      <div className="gif-search">
+        <input
+          type="search"
+          placeholder="Buscar GIFs"
+          value={query}
+          disabled={onlyFavs}
+          onChange={(e) => { setQuery(e.target.value); setPage(1); }}
+        />
+        <button type="button" className={`chip${onlyFavs ? ' active' : ''}`} title="Meus GIFs favoritos" onClick={() => setOnlyFavs((o) => !o)}>★ Favoritos</button>
+      </div>
+      <div className="gif-grid" onScroll={onlyFavs ? undefined : onScroll}>
+        {(onlyFavs ? favs.gifs : items).map((g) => {
+          const fav = favs.gifs.some((f) => f.id === g.id);
+          return (
+            <div key={g.id} className="gif-item">
+              <button type="button" className="gif-pick" title={g.title} onClick={() => onPick(g.src)}>
+                <img src={api.gifMediaUrl(g.preview)} alt={g.title} loading="lazy" style={{ aspectRatio: `${g.w} / ${g.h}` }} />
+              </button>
+              <button type="button" className={`fav-star${fav ? ' on' : ''}`} title={fav ? 'Tirar dos favoritos' : 'Favoritar'} aria-label={fav ? 'Tirar dos favoritos' : 'Favoritar'} onClick={() => onToggleFav(g)}>{fav ? '★' : '☆'}</button>
+            </div>
+          );
+        })}
+        {onlyFavs && !favs.gifs.length && <p className="gif-note">Nenhum favorito ainda. Toque na ☆ de um GIF para favoritar.</p>}
+        {!onlyFavs && !items.length && !loading && !error && <p className="gif-note">Nenhum GIF encontrado</p>}
+        {!onlyFavs && error && <p className="gif-note error">{error}</p>}
+        {!onlyFavs && loading && <p className="gif-note">Carregando…</p>}
       </div>
     </div>
   );

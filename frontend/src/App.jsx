@@ -1,12 +1,18 @@
-import { createContext, forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, createContext, forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, convApi, setUnauthorizedHandler } from './api.js';
 import { takeShare } from './share.js';
 import GifPicker from './GifPicker.jsx';
+import SoundPicker from './SoundPicker.jsx';
+import { loadFavs, saveFavs } from './favorites.js';
 import ErrorBoundary from './ErrorBoundary.jsx';
 import { useCall } from './useCall.js';
 import { blockUpdate } from './updater.js';
 import { disablePush, enablePush, notify, syncPush } from './push.js';
 import { embedOf, splitLinks } from './embeds.js';
+import { shakeScreen } from './nudge.js';
+import { loadEmojis, searchEmojis } from './emojiData.js';
+import { speak, playAudio, speechSupported, loadBehavior, saveBehavior } from './speech.js';
+import { syncNotifyKeys, clearNotifyKeys } from './notifyKeys.js';
 import { assertMediaFile, audioMessage, fileMime, hasPreview, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, previewOf, saveFileStreaming, uploadFile, withReply } from './crypto.js';
 import { avatarBlob } from './avatar.js';
 
@@ -355,6 +361,10 @@ function Linkified({ text }) {
 }
 
 let playingAudio = null; // só um áudio toca por vez
+const AUDIO_SPEEDS = [1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4];
+const loadSpeed = () => {
+  try { const v = Number(localStorage.getItem('am:audioSpeed')); return AUDIO_SPEEDS.includes(v) ? v : 1; } catch { return 1; }
+};
 const fmtDuration = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
 // Mensagem de voz: ícone de play à esquerda (com a duração embaixo) e o texto transcrito ao lado.
@@ -362,23 +372,142 @@ function VoiceMessage({ media, pending }) {
   const audio = useRef(null);
   const [on, setOn] = useState(false);
   const [duration, setDuration] = useState(media.duration);
+  const [speed, setSpeed] = useState(loadSpeed);
+  const segRefs = useRef([]);
+  // preenche cada trecho do texto conforme o ponto atual do áudio
+  // cada trecho é dividido em palavras; o tempo é distribuído pelo nº de caracteres, então só as
+  // palavras (e portanto a linha) que estão sendo ditas se preenchem
+  const words = useMemo(() => {
+    let prevEnd = 0; // garante tempos em ordem, sem sobreposição entre trechos
+    return (media.segments || []).flatMap(([a0, b0, t]) => {
+      const a = Math.max(a0, prevEnd);
+      const b = Math.max(b0, a + 0.05);
+      prevEnd = b;
+      const ws = t.match(/\S+\s*/g) || [];
+      const total = ws.reduce((n, w) => n + w.length, 0) || 1;
+      let c = 0;
+      return ws.map((w) => {
+        const start = a + ((b - a) * c) / total;
+        c += w.length;
+        return { w, start, end: a + ((b - a) * c) / total };
+      });
+    });
+  }, [media.segments]);
+  // Agrupa as palavras por linha visual (medindo o layout) e preenche UMA linha por vez: linhas
+  // anteriores ficam cheias, a atual enche da esquerda para a direita, as seguintes ficam vazias.
+  const lines = useRef(null);
+  const measure = useCallback(() => {
+    const out = [];
+    let top = null;
+    words.forEach((w, i) => {
+      const el = segRefs.current[i];
+      if (!el) return;
+      if (top === null || Math.abs(el.offsetTop - top) > 4) { out.push({ idx: [], start: w.start }); top = el.offsetTop; }
+      const l = out[out.length - 1];
+      l.idx.push(i);
+      l.end = w.end;
+    });
+    out.forEach((l) => {
+      const first = segRefs.current[l.idx[0]];
+      const last = segRefs.current[l.idx[l.idx.length - 1]];
+      l.left = first.offsetLeft;
+      l.width = Math.max(1, last.offsetLeft + last.offsetWidth - first.offsetLeft);
+    });
+    lines.current = out;
+  }, [words]);
+  useEffect(() => {
+    lines.current = null;
+    const el = segRefs.current[0]?.parentElement;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => { lines.current = null; });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [words]);
+  const paintSegs = useCallback((t) => {
+    if (!words.length) return;
+    if (!lines.current) measure();
+    for (const l of lines.current) {
+      const p = t >= l.end ? 1 : t <= l.start ? 0 : (t - l.start) / (l.end - l.start);
+      const px = p * l.width;
+      for (const i of l.idx) {
+        const el = segRefs.current[i];
+        if (!el) continue;
+        const f = p >= 1 ? 1 : Math.min(1, Math.max(0, (px - (el.offsetLeft - l.left)) / Math.max(1, el.offsetWidth)));
+        el.style.setProperty('--p', `${f * 100}%`);
+      }
+    }
+  }, [words, measure]);
+  // clicar numa palavra leva o áudio ao começo dela (e toca, se estiver pausado)
+  const seekTo = (i) => {
+    const a = audio.current;
+    if (!lines.current) measure();
+    const l = lines.current.find((x) => x.idx.includes(i));
+    let t = words[i].start;
+    if (l) {
+      const f = Math.min(1, Math.max(0, (segRefs.current[i].offsetLeft - l.left) / l.width)); // começo da palavra
+      t = l.start + f * (l.end - l.start);
+    }
+    a.currentTime = Math.min(t, Number.isFinite(a.duration) ? a.duration - 0.05 : t);
+    paintSegs(a.currentTime);
+    if (a.paused) toggle();
+  };
+  useEffect(() => {
+    if (!on || !media.segments) return;
+    let raf;
+    const tick = () => { paintSegs(audio.current.currentTime); raf = requestAnimationFrame(tick); };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [on, words, paintSegs]);
+  const applySpeed = (a, v) => { if (a) { a.playbackRate = v; a.preservesPitch = true; } };
+  const cycleSpeed = () => {
+    const v = AUDIO_SPEEDS[(AUDIO_SPEEDS.indexOf(speed) + 1) % AUDIO_SPEEDS.length];
+    setSpeed(v);
+    applySpeed(audio.current, v);
+    try { localStorage.setItem('am:audioSpeed', String(v)); } catch {}
+    window.dispatchEvent(new CustomEvent('am:speed', { detail: v }));
+  };
+  useEffect(() => {
+    const h = (e) => { setSpeed(e.detail); if (!media.sound) applySpeed(audio.current, e.detail); };
+    window.addEventListener('am:speed', h);
+    return () => window.removeEventListener('am:speed', h);
+  }, []);
+  // ao terminar, toca automaticamente o próximo áudio da conversa
+  const playNext = () => {
+    setOn(false);
+    const all = [...document.querySelectorAll('.voice audio')];
+    const next = all[all.indexOf(audio.current) + 1];
+    if (!next) return;
+    next.playbackRate = next.closest('.voice')?.dataset.sound ? 1 : loadSpeed();
+    next.preservesPitch = true;
+    playingAudio = next;
+    next.play().catch(() => {});
+  };
   const toggle = () => {
     const a = audio.current;
     if (!a.paused) return a.pause();
     if (playingAudio && playingAudio !== a) playingAudio.pause();
     playingAudio = a;
+    applySpeed(a, media.sound ? 1 : speed);
     a.play().catch(() => {});
   };
   return (
-    <div className="voice">
+    <div className="voice" data-sound={media.sound ? 1 : undefined}>
       <div className="voice-play">
         <button type="button" className="play" onClick={toggle} aria-label={on ? 'Pausar áudio' : 'Tocar áudio'}>
           {on ? '⏸' : '▶'}
         </button>
         <span className="dur">{fmtDuration(duration)}</span>
+        {!media.sound && <button type="button" className="speed" onClick={cycleSpeed} aria-label="Velocidade do áudio" title="Velocidade">{speed}x</button>}
       </div>
       <p className={`voice-text ${media.transcript ? '' : 'none'}`}>
-        {media.transcript ? <Linkified text={media.transcript} /> : pending ? 'Transcrevendo…' : 'Mensagem de áudio'}
+        {media.segments ? words.map(({ w, start }, i) => (
+          <span
+            key={i}
+            ref={(el) => { segRefs.current[i] = el; }}
+            className="seg"
+            onClick={() => seekTo(i)}
+          >{w}</span>
+        )) : media.transcript ? <Linkified text={media.transcript} /> : pending ? 'Transcrevendo…' : 'Mensagem de áudio'}
       </p>
       <audio
         ref={audio}
@@ -386,7 +515,7 @@ function VoiceMessage({ media, pending }) {
         preload="metadata"
         onPlay={() => setOn(true)}
         onPause={() => setOn(false)}
-        onEnded={() => setOn(false)}
+        onEnded={() => { paintSegs(Infinity); playNext(); }}
         onLoadedMetadata={(e) => {
           const d = e.target.duration; // gravações do navegador podem não informar (Infinity)
           if (!media.duration && Number.isFinite(d)) setDuration(Math.round(d));
@@ -415,10 +544,59 @@ function saveSecrets(me, secrets) {
 const MAX_RECORDING_SECONDS = 60; // o Whisper na CPU leva ~1x a duração do áudio para transcrever
 const DEFAULT_CHANNELS = [{ id: 'main', name: 'geral' }];
 
+// Emoji do seletor: clique escolhe; segurar (toque) ou botão direito favorita/desfavorita.
+// Painel de emojis: busca por nome/palavra-chave (pt) e a lista completa por categoria.
+function EmojiPanel({ favs, onPick, onFav }) {
+  const [data, setData] = useState(null);
+  const [q, setQ] = useState('');
+  useEffect(() => { loadEmojis().then(setData).catch(() => setData(false)); }, []);
+  const btn = (e, key = e) => <EmojiBtn key={key} emoji={e} fav={favs.emojis.includes(e)} onPick={onPick} onFav={onFav} />;
+  const results = data && q.trim() ? searchEmojis(data, q) : null;
+  return (
+    <div className="emoji-picker">
+      <input className="emoji-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar emoji (ex.: coração, rindo, pizza)" aria-label="Buscar emoji" />
+      {!results && favs.emojis.length > 0 && (
+        <>
+          {favs.emojis.map((e) => <EmojiBtn key={`f${e}`} emoji={e} fav onPick={onPick} onFav={onFav} />)}
+          <hr className="emoji-sep" />
+        </>
+      )}
+      {results ? (
+        results.length ? results.map((x) => btn(x.e)) : <p className="emoji-hint">Nenhum emoji encontrado</p>
+      ) : data ? data.groups.map((g) => (
+        <Fragment key={g.name}>
+          <p className="emoji-group">{g.name}</p>
+          {g.items.map((x) => btn(x.e))}
+        </Fragment>
+      )) : data === false ? EMOJIS.map((e) => btn(e)) : <p className="emoji-hint">Carregando…</p>}
+      <p className="emoji-hint">Segure um emoji (ou clique com o botão direito) para favoritar ★</p>
+    </div>
+  );
+}
+
+function EmojiBtn({ emoji, fav, onPick, onFav }) {
+  const timer = useRef(0);
+  const held = useRef(false);
+  const start = () => { held.current = false; timer.current = setTimeout(() => { held.current = true; onFav(emoji); }, 500); };
+  const cancel = () => clearTimeout(timer.current);
+  return (
+    <button
+      type="button"
+      className={`emoji${fav ? ' fav' : ''}`}
+      onPointerDown={start}
+      onPointerUp={cancel}
+      onPointerLeave={cancel}
+      onPointerCancel={cancel}
+      onContextMenu={(e) => { e.preventDefault(); cancel(); if (!held.current) onFav(emoji); held.current = false; }}
+      onClick={() => { if (held.current) { held.current = false; return; } onPick(emoji); }}
+    >{emoji}</button>
+  );
+}
+
 // Caixa de texto da mensagem. O texto digitado fica aqui dentro: a cada tecla só este componente
 // renderiza, não o chat inteiro. O Chat fala com ele pelo ref (get/clear/insert/append/focus) e só é
 // avisado quando a caixa passa de vazia para preenchida (onHasText).
-const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, hidden, onHasText, onEscape, onPaste }, ref) {
+const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, hidden, onHasText, onTyping, onFocusChange, onEscape, onPaste }, ref) {
   const [text, setText] = useState('');
   const el = useRef(null);
   useImperativeHandle(ref, () => ({
@@ -437,7 +615,7 @@ const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, h
       });
     },
   }), [text]);
-  useEffect(() => { onHasText(text.trim() !== ''); }, [text]);
+  useEffect(() => { onHasText(text.trim() !== ''); onTyping(text.trim() !== ''); }, [text]);
   // a caixa cresce com as linhas (até um limite) e volta ao tamanho de uma linha ao esvaziar
   useLayoutEffect(() => {
     const node = el.current;
@@ -461,6 +639,8 @@ const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, h
         e.preventDefault();
         e.currentTarget.form.requestSubmit();
       }}
+      onFocus={() => onFocusChange(true)}
+      onBlur={() => onFocusChange(false)}
       onPaste={onPaste}
     />
   );
@@ -468,7 +648,7 @@ const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, h
 
 function Chat({
   me, friend, server, canManage, memberCount, channel, channels, unreadCh, onChannel, onCreateChannel, onDeleteChannel,
-  secret, onSecretChange, incoming, reactionEv, editEv, deleteEv, online, pendingShare, onShareDone, readEv, cleared, onBack, onRemove, onBlock, onCall, callBusy,
+  secret, onSecretChange, incoming, reactionEv, editEv, deleteEv, online, pendingShare, onShareDone, readEv, typingEv, behavior, onBehavior, idle, cleared, onBack, onRemove, onBlock, onCall, callBusy,
 }) {
   const [raw, setRaw] = useState([]);
   const [plain, setPlain] = useState({});
@@ -490,6 +670,47 @@ function Chat({
   const [replyTo, setReplyTo] = useState(null); // { id, from, p } da mensagem que está sendo respondida
   const [editing, setEditing] = useState(null); // { id, text }
   const [rec, setRec] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [behaviorOpen, setBehaviorOpen] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false); // com o cursor na caixa de texto o microfone some
+  // quem está digitando/gravando nesta conversa: { login: 'typing' | 'recording' } (expira sozinho)
+  const [typers, setTypers] = useState({});
+  const typerTimers = useRef({});
+  useEffect(() => {
+    const ev = typingEv;
+    if (!ev || ev.channel !== channel || (friend ? ev.with !== friend : ev.server !== server?.id)) return;
+    clearTimeout(typerTimers.current[ev.from]);
+    setTypers((t) => {
+      const n = { ...t };
+      if (ev.state) n[ev.from] = ev.state; else delete n[ev.from];
+      return n;
+    });
+    if (ev.state) typerTimers.current[ev.from] = setTimeout(() => setTypers((t) => { const n = { ...t }; delete n[ev.from]; return n; }), 6000);
+  }, [typingEv]);
+  useEffect(() => { setTypers({}); }, [friend, server?.id, channel]);
+  useEffect(() => () => Object.values(typerTimers.current).forEach(clearTimeout), []);
+  // avisa os outros (no máximo a cada 3s enquanto continua digitando/gravando; '' ao parar)
+  const lastTyping = useRef({ state: '', at: 0 });
+  const sendTyping = (state) => {
+    const l = lastTyping.current;
+    if (state === l.state && (!state || Date.now() - l.at < 3000)) return;
+    lastTyping.current = { state, at: Date.now() };
+    convApi(server ? { server: server.id } : { friend }).typing(channel, state).catch(() => {});
+  };
+  useEffect(() => {
+    if (!rec || rec === 'sending') return;
+    sendTyping('recording');
+    const t = setInterval(() => sendTyping('recording'), 3000);
+    return () => { clearInterval(t); sendTyping(''); };
+  }, [!!rec && rec !== 'sending']);
+  const typingLabel = (() => {
+    const names = Object.keys(typers);
+    if (!names.length) return '';
+    const rec = names.every((n) => typers[n] === 'recording');
+    if (friend) return rec ? 'Gravando áudio...' : 'digitando...';
+    const who = names.length > 2 ? `${names.length} pessoas` : names.join(' e ');
+    return `${who} ${rec ? 'gravando áudio...' : 'digitando...'}`;
+  })();
   const [transcribing, setTranscribing] = useState(() => new Set()); // ids dos áudios aguardando transcrição
   const recorder = useRef(null);
   useEffect(() => { blockUpdate('rec', !!rec); return () => blockUpdate('rec', false); }, [rec]);
@@ -498,6 +719,13 @@ function Chat({
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const [pickerTab, setPickerTab] = useState('gif');
+  const [favs, setFavs] = useState(() => loadFavs(me));
+  const updateFavs = (fn) => setFavs((f) => { const n = fn(f); saveFavs(me, n); return n; });
+  const toggleEmojiFav = (e) => updateFavs((f) => ({ ...f, emojis: f.emojis.includes(e) ? f.emojis.filter((x) => x !== e) : [e, ...f.emojis] }));
+  const toggleGifFav = (g) => updateFavs((f) => ({
+    ...f,
+    gifs: f.gifs.some((x) => x.id === g.id) ? f.gifs.filter((x) => x.id !== g.id) : [{ id: g.id, src: g.src, preview: g.preview, w: g.w, h: g.h, title: g.title }, ...f.gifs],
+  }));
   const [picker, setPicker] = useState(null); // null | 'compose' | id da mensagem que vai receber a reação
   const input = useRef(null);
   const bottom = useRef(null);
@@ -510,6 +738,23 @@ function Chat({
   const readSent = useRef(0);
   const cache = useRef({ secret: null, map: {} }); // mensagens já decifradas com a chave atual
   // Num servidor a chave é do servidor inteiro: o "par" do salt da criptografia é o próprio servidor.
+  // Ao abrir o chat a altura da lista ainda muda (decifragem, imagens carregando, aviso de "carregando
+  // anteriores"), o que empurraria a rolagem para cima. Por ~3s, ou até a pessoa mexer na lista, ela
+  // é mantida no fim; nesse período o "carregar anteriores" fica de fora.
+  const pin = useRef({ raf: 0, until: 0 });
+  const stopPin = () => { cancelAnimationFrame(pin.current.raf); pin.current = { raf: 0, until: 0 }; };
+  const pinToBottom = () => {
+    cancelAnimationFrame(pin.current.raf);
+    pin.current.until = Date.now() + 3000;
+    const tick = () => {
+      const el = list.current;
+      if (!el || Date.now() > pin.current.until) { pin.current.until = 0; return; }
+      el.scrollTop = el.scrollHeight;
+      pin.current.raf = requestAnimationFrame(tick);
+    };
+    pin.current.raf = requestAnimationFrame(tick);
+  };
+
   const conv = convApi(server ? { server: server.id } : { friend });
   const [saltA, saltB] = server ? [`server:${server.id}`, `server:${server.id}`] : [me, friend];
   const encrypt = (text) => encryptText(text, secret, saltA, saltB);
@@ -525,9 +770,10 @@ function Chat({
         setRaw(r.messages);
         setHasMore(r.hasMore);
         setFriendRead(r.read);
+        pinToBottom();
       })
       .catch((e) => setError(e.message));
-    return () => { cancelled = true; };
+    return () => { cancelled = true; stopPin(); };
   }, [friend, channel]);
 
   useEffect(() => {
@@ -637,6 +883,7 @@ function Chat({
 
   const onScroll = () => {
     const el = list.current;
+    if (pin.current.until) return; // ainda assentando a rolagem inicial
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 150;
     if (el.scrollTop < 120) loadOlder();
     if (stick.current) markRead();
@@ -721,6 +968,24 @@ function Chat({
       setError(err.message);
     }
   };
+
+  // som pronto: vai como mensagem de áudio comum (o nome do som faz as vezes de transcrição)
+  const sendSound = guard(async (s) => {
+    if (!secret) return setError('Informe a chave da conversa para enviar');
+    setPicker(null);
+    await conv.send(channel, await encrypt(withReply(await audioMessage(s.blob, s.name, s.duration, null, true), replyTo)));
+    setReplyTo(null);
+  });
+
+  // chama a atenção do amigo: ele recebe uma mensagem cifrada minúscula que balança a tela dele
+  const lastNudgeSent = useRef(0);
+  const sendNudge = guard(async () => {
+    if (!secret) return setError('Informe a chave da conversa para enviar');
+    if (Date.now() - lastNudgeSent.current < 10_000) return setError('Aguarde alguns segundos para chamar a atenção de novo');
+    lastNudgeSent.current = Date.now();
+    await conv.send(channel, await encrypt('{"k":"nudge"}'));
+    shakeScreen(); // feedback para quem mandou também
+  });
 
   const pickEmoji = (emoji) => {
     if (picker === 'compose') return addEmoji(emoji);
@@ -845,8 +1110,9 @@ function Chat({
   const transcribeLater = async (id, blob, duration, reply) => {
     setTranscribing((s) => new Set(s).add(id));
     try {
-      const text = (await api.transcribe(blob)).text.trim();
-      if (text) await conv.editMessage(id, await encrypt(withReply(await audioMessage(blob, text, duration), reply)));
+      const r = await api.transcribe(blob);
+      const text = r.text.trim();
+      if (text) await conv.editMessage(id, await encrypt(withReply(await audioMessage(blob, text, duration, r.segments), reply)));
     } catch {
       // sem transcrição (serviço fora do ar, fila cheia...): o áudio já foi enviado
     } finally {
@@ -920,6 +1186,7 @@ function Chat({
     if (plain[m.id] == null) return <em className="locked">🔒 chave incorreta</em>;
     const p = messageOf(plain[m.id]).body;
     const media = mediaOf(p);
+    if (media?.kind === 'nudge') return <em className="nudge-line">📳 {m.from === me ? 'Você chamou' : `${m.from} chamou`} a atenção!</em>;
     if (media?.kind === 'audio') return <VoiceMessage media={media} pending={transcribing.has(m.id)} />;
     if (!media) {
       const embed = embedOf(p);
@@ -940,15 +1207,38 @@ function Chat({
       <header>
         <button type="button" className="link back" onClick={onBack}>←</button>
         {server ? (
-          <strong># {channels.find((c) => c.id === channel)?.name ?? 'geral'}<small>{server.name} · {memberCount ?? '…'} membros</small></strong>
+          <strong># {channels.find((c) => c.id === channel)?.name ?? 'geral'}<small className={typingLabel ? 'status on' : undefined}>{typingLabel || `${server.name} · ${memberCount ?? '…'} membros`}</small></strong>
         ) : (
-          <strong>{friend}<small className={`status${online ? ' on' : ''}`}>{online ? 'online' : 'offline'}</small></strong>
+          <strong>{friend}<small className={`status${typingLabel || (online && !idle) ? ' on' : online ? ' away' : ''}`}>{typingLabel || (online ? (idle ? 'ausente' : 'online') : 'offline')}</small></strong>
         )}
         {!server && <button type="button" className="link" title="Chamada de áudio" disabled={callBusy} onClick={onCall}>📞</button>}
-        {!server && <button type="button" className="link danger" onClick={onRemove}>Desfazer amizade</button>}
-        {server && canManage && channel !== 'main' && <button type="button" className="link danger" onClick={delChannel}>Apagar canal</button>}
-        {canManage && <button type="button" className="link danger" onClick={clear}>Limpar chat</button>}
-        {!server && <button type="button" className="link danger" onClick={onBlock}>Bloquear</button>}
+        {(
+          <div className="more-menu">
+            <button type="button" className="link" title="Mais opções" aria-label="Mais opções" onClick={() => setMenuOpen((o) => !o)}>⋮</button>
+            {menuOpen && (
+              <>
+                <div className="more-backdrop" onClick={() => setMenuOpen(false)} />
+                <div className="more-list" onClick={() => setMenuOpen(false)}>
+                  {!server && (
+                    <button type="button" className="with-icon" disabled={!secret} title={secret ? 'Balança a tela do contato' : 'Defina a chave da conversa primeiro'} onClick={sendNudge}>
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <rect x="8" y="3" width="8" height="18" rx="2" />
+                        <path d="M11 18h2" />
+                        <path d="M4 8c-1 2.5-1 5.5 0 8M20 8c1 2.5 1 5.5 0 8" />
+                      </svg>
+                      Chamar a atenção
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setBehaviorOpen(true)}>Comportamento</button>
+                  {!server && <button type="button" className="danger" onClick={onRemove}>Desfazer amizade</button>}
+                  {server && canManage && channel !== 'main' && <button type="button" className="danger" onClick={delChannel}>Apagar canal</button>}
+                  {canManage && <button type="button" className="danger" onClick={clear}>Limpar chat</button>}
+                  {!server && <button type="button" className="danger" onClick={onBlock}>Bloquear</button>}
+                </div>
+              </>
+            )}
+          </div>
+        )}
         <input
           type="text"
           className="secret-input"
@@ -964,20 +1254,6 @@ function Chat({
           onChange={(e) => onSecretChange(e.target.value)}
         />
       </header>
-      {!server && <nav className="channels">
-        {channels.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            className={`chip ${c.id === channel ? 'active' : ''}`}
-            onClick={() => c.id !== channel && onChannel(c.id)}
-          >
-            # {c.name}{unreadCh[c.id] > 0 && <span className="badge">{unreadCh[c.id]}</span>}
-          </button>
-        ))}
-        <button type="button" className="chip" title="Novo canal" onClick={newChannel}><PlusIcon /></button>
-        {channel !== 'main' && <button type="button" className="chip" title="Apagar este canal" onClick={delChannel}>🗑</button>}
-      </nav>}
       {!noticeHidden && (
         <div className="notice info-notice">
           <span className={`notice-text${noticeOpen ? ' open' : ''}`}>
@@ -990,7 +1266,24 @@ function Chat({
           <button type="button" className="link" title="Fechar" onClick={hideNotice}>✕</button>
         </div>
       )}
-      <div className="messages" ref={list} onScroll={onScroll}>
+      {behaviorOpen && (
+        <div className="share-overlay" onClick={() => setBehaviorOpen(false)}>
+          <div className="share-box behavior" onClick={(e) => e.stopPropagation()}>
+            <h3>Comportamento · {server ? server.name : friend}</h3>
+            <label className="opt">
+              <input type="checkbox" checked={!!behavior.speak} disabled={!speechSupported} onChange={(e) => onBehavior({ speak: e.target.checked })} />
+              <span>Ler mensagens com falador{!speechSupported && ' (indisponível neste navegador)'}</span>
+            </label>
+            <label className="opt">
+              <input type="checkbox" checked={!!behavior.audio} onChange={(e) => onBehavior({ audio: e.target.checked })} />
+              <span>Ler mensagens de áudio automaticamente</span>
+            </label>
+            <p className="hint">Vale só para esta conversa e só com o app aberto (o áudio, só com a tela ligada).</p>
+            <button type="button" onClick={() => setBehaviorOpen(false)}>Fechar</button>
+          </div>
+        </div>
+      )}
+      <div className="messages" ref={list} onScroll={onScroll} onWheel={stopPin} onTouchStart={stopPin} onPointerDown={stopPin}>
         {hasMore && <p className="older">Carregando mensagens anteriores…</p>}
         {raw.map((m, i) => {
           const parts = partsOf(m);
@@ -1095,15 +1388,13 @@ function Chat({
         <div className="picker-tabs">
           <button type="button" className={`chip${pickerTab === 'gif' ? ' active' : ''}`} onClick={() => setPickerTab('gif')}>GIF</button>
           <button type="button" className={`chip${pickerTab === 'emoji' ? ' active' : ''}`} onClick={() => setPickerTab('emoji')}>Emoji</button>
+          <button type="button" className={`chip${pickerTab === 'sound' ? ' active' : ''}`} onClick={() => setPickerTab('sound')}>Sons</button>
         </div>
       )}
-      {picker === 'compose' && pickerTab === 'gif' && <GifPicker onPick={sendGif} />}
-      {picker && !(picker === 'compose' && pickerTab === 'gif') && (
-        <div className="emoji-picker">
-          {EMOJIS.map((e) => (
-            <button key={e} type="button" className="emoji" onClick={() => pickEmoji(e)}>{e}</button>
-          ))}
-        </div>
+      {picker === 'compose' && pickerTab === 'gif' && <GifPicker onPick={sendGif} favs={favs} onToggleFav={toggleGifFav} />}
+      {picker === 'compose' && pickerTab === 'sound' && <SoundPicker me={me} onSend={sendSound} />}
+      {picker && !(picker === 'compose' && (pickerTab === 'gif' || pickerTab === 'sound')) && (
+        <EmojiPanel favs={favs} onPick={pickEmoji} onFav={toggleEmojiFav} />
       )}
       {rec && rec !== 'sending' && (
         <p className="notice rec-notice">
@@ -1129,6 +1420,8 @@ function Chat({
           hidden={!!rec}
           disabled={!secret}
           onHasText={setHasText}
+          onFocusChange={setInputFocused}
+          onTyping={(on) => sendTyping(on ? 'typing' : '')}
           onEscape={() => replyTo && setReplyTo(null)}
           onPaste={paste}
         />
@@ -1153,7 +1446,7 @@ function Chat({
           <button type="submit" className="round" title="Enviar" aria-label="Enviar" disabled={!secret}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h12.17l-5.58-5.59L12 4l8 8-8 8-1.41-1.41L16.17 13H4z" /></svg>
           </button>
-        ) : (
+        ) : inputFocused && !rec ? null : (
           <div className="mic-wrap">
             {rec && rec !== 'sending' && <div className={`trash${willCancel ? ' active' : ''}`}>🗑️</div>}
             <button
@@ -1273,10 +1566,14 @@ function Messenger({ me, onLogout }) {
   const [channelOf, setChannelOf] = useState(() => { const r = routeFromHash(); return r ? { [r.key]: r.channel } : {}; }); // conversa -> canal aberto
   const [reactionEv, setReactionEv] = useState(null);
   const [readEv, setReadEv] = useState(null);
+  const [typingEv, setTypingEv] = useState(null);
   const [editEv, setEditEv] = useState(null);
   const [deleteEv, setDeleteEv] = useState(null);
   const [avatars, setAvatars] = useState({});
   const [online, setOnline] = useState(() => new Set());
+  const [idle, setIdle] = useState(() => new Set()); // online mas parado (ausente)
+  const wsRef = useRef(null);
+  const idleRef = useRef(false); // este aparelho está ausente?
   const [share, setShare] = useState(null); // algo recebido pelo menu Compartilhar, aguardando escolher o amigo
   const [sharePick, setSharePick] = useState(null); // ... e depois de escolhido, entregue ao chat aberto
   useEffect(() => { takeShare().then((s) => s && setShare(s)); }, []);
@@ -1288,6 +1585,15 @@ function Messenger({ me, onLogout }) {
   const handleCallRef = useRef(handleCall);
   handleCallRef.current = handleCall;
   const [pushIssue, setPushIssue] = useState('');
+  // "Comportamento" de cada conversa (falador e áudio automático), desligado por padrão
+  const [behaviors, setBehaviors] = useState(() => loadBehavior(me));
+  const behaviorsRef = useRef(behaviors);
+  behaviorsRef.current = behaviors;
+  const setBehavior = (key, patch) => setBehaviors((all) => {
+    const next = { ...all, [key]: { ...all[key], ...patch } };
+    saveBehavior(me, next);
+    return next;
+  });
   const [perm, setPerm] = useState(() => ('Notification' in window ? Notification.permission : 'denied'));
   // refs para o handler do WebSocket enxergar sempre o estado atual
   const activeRef = useRef(null);
@@ -1305,12 +1611,76 @@ function Messenger({ me, onLogout }) {
   secretsRef.current = secrets;
   permRef.current = perm;
 
+  // Ausente: o navegador não enxerga o resto do computador, então vale só o que acontece no app. Sem
+  // mexer (mouse, teclado, toque, rolagem) por 2 min, ou com a aba escondida por 2 min, a pessoa fica ausente.
+  useEffect(() => {
+    const IDLE_MS = 2 * 60 * 1000;
+    let timer;
+    const set = (idle) => {
+      if (idleRef.current === idle) return;
+      idleRef.current = idle;
+      const ws = wsRef.current;
+      if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'idle', idle }));
+    };
+    // Chrome/Edge: Idle Detection API enxerga o computador todo (precisa de permissão, pedida no primeiro
+    // clique). Quando está ativa ela manda; sem ela vale só a atividade dentro do app.
+    let detecting = false;
+    let detector = null;
+    const startDetector = async () => {
+      if (detector || !('IdleDetector' in window)) return;
+      try {
+        if ((await IdleDetector.requestPermission()) !== 'granted') return;
+        detector = new IdleDetector();
+        detector.addEventListener('change', () => set(detector.userState === 'idle' || detector.screenState === 'locked'));
+        await detector.start({ threshold: IDLE_MS });
+        detecting = true;
+        clearTimeout(timer);
+      } catch { detector = null; detecting = false; }
+    };
+    if ('IdleDetector' in window) {
+      navigator.permissions?.query({ name: 'idle-detection' }).then((st) => {
+        if (st.state === 'granted') startDetector();
+        else if (st.state === 'prompt') {
+          // o pedido de permissão exige um gesto do usuário: usa o primeiro clique/toque, uma vez só
+          const ask = () => { window.removeEventListener('pointerdown', ask, true); startDetector(); };
+          window.addEventListener('pointerdown', ask, true);
+          cleanupAsk = () => window.removeEventListener('pointerdown', ask, true);
+        }
+      }).catch(() => {});
+    }
+    let cleanupAsk = () => {};
+    const arm = () => { clearTimeout(timer); if (!detecting) timer = setTimeout(() => set(true), IDLE_MS); };
+    let last = 0;
+    const activity = () => {
+      if (detecting) return;
+      const now = Date.now();
+      if (now - last < 1000 && !idleRef.current) return;
+      last = now;
+      set(false);
+      arm();
+    };
+    const events = ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart', 'pointerdown', 'scroll'];
+    events.forEach((e) => window.addEventListener(e, activity, { passive: true, capture: true }));
+    const vis = () => { if (document.visibilityState === 'visible') activity(); };
+    document.addEventListener('visibilitychange', vis);
+    window.addEventListener('focus', activity);
+    arm();
+    return () => {
+      clearTimeout(timer);
+      cleanupAsk();
+      events.forEach((e) => window.removeEventListener(e, activity, { capture: true }));
+      document.removeEventListener('visibilitychange', vis);
+      window.removeEventListener('focus', activity);
+    };
+  }, []);
+
   const say = (text, error = false) => setInfo({ text, error });
 
   const refresh = useCallback(async () => {
-    const [f, r, b, on, sv, av] = await Promise.all([api.friends(), api.requests(), api.blocks(), api.presence().catch(() => []), api.servers().catch(() => null), api.avatars().catch(() => null)]);
+    const [f, r, b, on, sv, av, idl] = await Promise.all([api.friends(), api.requests(), api.blocks(), api.presence().catch(() => []), api.servers().catch(() => null), api.avatars().catch(() => null), api.idle().catch(() => [])]);
     if (av) setAvatars(av);
     setOnline(new Set(on));
+    setIdle(new Set(idl));
     setFriends(f);
     setRequests(r);
     setBlocked(b);
@@ -1337,6 +1707,54 @@ function Messenger({ me, onLogout }) {
     setChannelOf((c) => (c[key] && !list.some((ch) => ch.id === c[key]) ? { ...c, [key]: 'main' } : c));
   }, []);
 
+  // "Chamar atenção" (como o MSN): chegou um nudge ao vivo, então a tela balança e toca um zumbido
+  const lastNudge = useRef(0);
+  const nudgeIfAny = useCallback(async (m) => {
+    const key = m.server ? serverKey(m.server) : m.from;
+    const secret = secretsRef.current[key];
+    if (!secret || m.data.length > 200) return; // o nudge é uma mensagem minúscula
+    const salt = `server:${m.server}`;
+    const plain = await (m.server ? decryptText(m.data, secret, salt, salt) : decryptText(m.data, secret, me, m.from));
+    if (!plain || mediaOf(messageOf(plain).body)?.kind !== 'nudge') return;
+    if (Date.now() - lastNudge.current < 5000) return; // anti-spam
+    lastNudge.current = Date.now();
+    shakeScreen();
+  }, [me]);
+  const nudgeRef = useRef(nudgeIfAny);
+  nudgeRef.current = nudgeIfAny;
+
+  // lê em voz alta a mensagem que acabou de chegar (decifrada aqui; o servidor nunca vê o texto)
+  const pendingSpeak = useRef([]);
+  const mountedAt = useRef(Date.now());
+  const seenIds = useRef(new Set()); // mensagens já tratadas pelo ws, para o catch-up não repetir
+  const speakNow = useCallback(async (m, replay = false) => {
+    const key = m.server ? serverKey(m.server) : m.from;
+    const beh = behaviorsRef.current[key] ?? {};
+    if (!beh.speak && !beh.audio) return;
+    // ausente ou tela apagada: não fala nem toca agora; fica na fila e toca quando a pessoa voltar
+    if (idleRef.current || document.visibilityState !== 'visible') {
+      if (!replay) pendingSpeak.current = [...pendingSpeak.current, m].slice(-50);
+      return;
+    }
+    const secret = secretsRef.current[key];
+    if (!secret) return;
+    const salt = `server:${m.server}`;
+    const plain = await (m.server ? decryptText(m.data, secret, salt, salt) : decryptText(m.data, secret, me, m.from));
+    if (!plain) return;
+    const inner = messageOf(plain).body;
+    const media = mediaOf(inner);
+    // áudio recebido toca sozinho enquanto a tela está ligada (com ela apagada o navegador não deixa)
+    if (media?.kind === 'audio' && beh.audio && document.visibilityState === 'visible') return playAudio(media.src);
+    if (!beh.speak || media?.kind === 'nudge') return;
+    const said = media ? (media.kind === 'audio' ? (media.transcript || 'enviou um áudio') : media.kind === 'video' ? 'enviou um vídeo' : media.kind === 'file' ? 'enviou um arquivo' : 'enviou uma imagem') : inner;
+    speak(me, m.from, said);
+  }, [me]);
+  // mensagens são decifradas e enfileiradas uma de cada vez, para falar na ordem em que chegaram
+  const speakChain = useRef(Promise.resolve());
+  const speakMessage = useCallback((m, replay = false) => {
+    speakChain.current = speakChain.current.then(() => speakNow(m, replay)).catch(() => {});
+  }, [speakNow]);
+
   const notifyMessage = useCallback(async (m) => {
     const key = m.server ? serverKey(m.server) : m.from;
     const openCh = channelOfRef.current[key] ?? 'main';
@@ -1347,7 +1765,7 @@ function Messenger({ me, onLogout }) {
     const salt = `server:${m.server}`;
     const plain = secret && (await (m.server ? decryptText(m.data, secret, salt, salt) : decryptText(m.data, secret, me, m.from)));
     const inner = plain && messageOf(plain).body;
-    const text = !inner ? 'Nova mensagem 🔒' : mediaOf(inner)?.kind === 'video' ? '🎬 Vídeo' : mediaOf(inner)?.kind === 'audio' ? '🎤 Áudio' : mediaOf(inner)?.kind === 'file' ? '📎 Arquivo' : mediaOf(inner) ? '📷 Imagem' : inner;
+    const text = !inner ? 'Nova mensagem 🔒' : mediaOf(inner)?.kind === 'nudge' ? '📳 Chamou sua atenção' : mediaOf(inner)?.kind === 'video' ? '🎬 Vídeo' : mediaOf(inner)?.kind === 'audio' ? '🎤 Áudio' : mediaOf(inner)?.kind === 'file' ? '📎 Arquivo' : mediaOf(inner) ? '📷 Imagem' : inner;
     const chName = (m.server || m.channel !== 'main') && channelsByRef.current[key]?.find((c) => c.id === m.channel)?.name;
     const place = m.server ? serversRef.current.find((s) => s.id === m.server)?.name ?? 'Servidor' : m.from;
     notify(chName ? `${place} · #${chName}` : place, {
@@ -1375,6 +1793,49 @@ function Messenger({ me, onLogout }) {
     navigator.serviceWorker?.addEventListener('message', onMsg);
     return () => navigator.serviceWorker?.removeEventListener('message', onMsg);
   }, []);
+  const speakMessageRef = useRef(speakMessage);
+  speakMessageRef.current = speakMessage;
+  // ao ligar a tela / voltar ao app, toca o que chegou enquanto estava apagada ou ausente
+  useEffect(() => {
+    let t;
+    const flush = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        if (document.visibilityState !== 'visible' || idleRef.current) return;
+        const list = pendingSpeak.current;
+        pendingSpeak.current = [];
+        list.forEach((m) => speakMessageRef.current(m, true));
+      }, 400);
+    };
+    // Com a tela apagada o Android costuma derrubar o WebSocket: o que chegou nesse meio tempo não passa
+    // pelo ws. Ao voltar, busca a conversa aberta e trata como nova toda mensagem de fora posterior ao
+    // momento em que a tela apagou.
+    const catchUp = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const key = activeRef.current;
+      if (!key) return;
+      try {
+        const conv = convApi(isServerKey(key) ? { server: serverIdOf(key) } : { friend: key });
+        const r = await conv.messages(channelOfRef.current[key] ?? 'main');
+        for (const m of r.messages) {
+          if (m.ts < mountedAt.current || m.from === me || seenIds.current.has(m.id)) continue;
+          seenIds.current.add(m.id);
+          setIncoming(m);
+          speakMessageRef.current(m, true);
+        }
+      } catch {}
+    };
+    const back = () => { if (document.visibilityState === 'visible') { flush(); setTimeout(catchUp, 500); } };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    window.addEventListener('pageshow', back);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('focus', back);
+      window.removeEventListener('pageshow', back);
+    };
+  }, [me]);
   const notifyMessageRef = useRef(notifyMessage);
   notifyMessageRef.current = notifyMessage;
 
@@ -1453,12 +1914,22 @@ function Messenger({ me, onLogout }) {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
       ws = new WebSocket(`${proto}://${location.host}${basePath}/ws`);
-      ws.onopen = () => { delay = 1000; refresh().catch(() => {}); }; // ao reconectar, ressincroniza (inclui quem está online)
+      wsRef.current = ws;
+      ws.onopen = () => {
+        delay = 1000;
+        if (idleRef.current) ws.send(JSON.stringify({ type: 'idle', idle: true }));
+        refresh().catch(() => {});
+      }; // ao reconectar, ressincroniza (inclui quem está online)
       ws.onmessage = (e) => {
         const ev = JSON.parse(e.data);
         if (ev.type === 'message') {
           setIncoming(ev.message);
-          if (ev.message.from !== me) notifyMessageRef.current(ev.message);
+          if (ev.message.from !== me) {
+            notifyMessageRef.current(ev.message);
+            nudgeRef.current(ev.message).catch(() => {});
+            seenIds.current.add(ev.message.id);
+            speakMessageRef.current(ev.message);
+          }
         }
         if (ev.type === 'call') {
           handleCallRef.current(ev);
@@ -1480,6 +1951,13 @@ function Messenger({ me, onLogout }) {
             return n;
           });
         }
+        if (ev.type === 'idle') {
+          setIdle((s) => {
+            const n = new Set(s);
+            if (ev.idle) n.add(ev.login); else n.delete(ev.login);
+            return n;
+          });
+        }
         if (ev.type === 'presence') {
           setOnline((s) => {
             const n = new Set(s);
@@ -1488,6 +1966,7 @@ function Messenger({ me, onLogout }) {
           });
         }
         if (ev.type === 'read') setReadEv(ev);
+        if (ev.type === 'typing' && ev.from !== me) setTypingEv(ev);
         if (ev.type === 'channels' && (key === activeRef.current || key === viewKeyRef.current)) loadChannels(key).catch(() => {});
         if (ev.type === 'friend' || ev.type === 'request' || ev.type === 'servers') refresh().catch(() => {});
         if (ev.type === 'request' && permRef.current === 'granted' && !document.hasFocus()) {
@@ -1503,6 +1982,8 @@ function Messenger({ me, onLogout }) {
     connect();
     return () => { closed = true; ws.close(); };
   }, [me, refresh, loadChannels]);
+
+  useEffect(() => { syncNotifyKeys(me, secrets); }, [me, secrets]);
 
   const setSecret = (friend, value) => setSecrets((s) => {
     const next = { ...s, [friend]: value };
@@ -1666,7 +2147,7 @@ function Messenger({ me, onLogout }) {
             <ul>
               {friends.map((f) => (
                 <li key={f} onClick={() => { setSharePick({ friend: f, ...share }); setShare(null); openChat(f); }}>
-                  <span><i className={`presence${online.has(f) ? ' on' : ''}`} />{f}</span>
+                  <span><i className={`presence${online.has(f) ? (idle.has(f) ? ' away' : ' on') : ''}`} />{f}</span>
                 </li>
               ))}
             </ul>
@@ -1734,7 +2215,7 @@ function Messenger({ me, onLogout }) {
             <ul>
               {members.map((m) => (
                 <li key={m} className="member">
-                  <span><i className={`presence${m === me || online.has(m) ? ' on' : ''}`} />{m}{m === view.owner && ' 👑'}</span>
+                  <span><i className={`presence${m === me ? ' on' : online.has(m) ? (idle.has(m) ? ' away' : ' on') : ''}`} />{m}{m === view.owner && ' 👑'}</span>
                   {isOwner && m !== me && (
                     <button type="button" className="link danger" title="Remover do servidor" onClick={() => removeMember(m)}>✕</button>
                   )}
@@ -1779,7 +2260,7 @@ function Messenger({ me, onLogout }) {
         <ul>
           {friends.map((f) => (
             <li key={f} className={f === active ? 'active' : ''} onClick={() => openChat(f)}>
-              <span><i className={`presence${online.has(f) ? ' on' : ''}`} title={online.has(f) ? 'online' : 'offline'} />{f}</span>{friendUnread(f) > 0 && <span className="badge">{friendUnread(f)}</span>}
+              <span><i className={`presence${online.has(f) ? (idle.has(f) ? ' away' : ' on') : ''}`} title={online.has(f) ? (idle.has(f) ? 'ausente' : 'online') : 'offline'} />{f}</span>{friendUnread(f) > 0 && <span className="badge">{friendUnread(f)}</span>}
             </li>
           ))}
         </ul>
@@ -1821,11 +2302,15 @@ function Messenger({ me, onLogout }) {
           }}
           reactionEv={reactionEv}
           online={online.has(active)}
+          idle={idle.has(active)}
           pendingShare={sharePick?.friend === active ? sharePick : null}
           onShareDone={() => setSharePick(null)}
           editEv={editEv}
           deleteEv={deleteEv}
           readEv={readEv}
+          typingEv={typingEv}
+          behavior={behaviors[active] ?? {}}
+          onBehavior={(patch) => setBehavior(active, patch)}
           secret={secrets[active] || ''}
           onSecretChange={(v) => setSecret(active, v)}
           incoming={incoming}
@@ -1871,6 +2356,7 @@ export default function App() {
 
   const logout = async () => {
     await disablePush();
+    await clearNotifyKeys();
     saveSecrets(me, {});
     await api.logout().catch(() => {});
     setMe(null);

@@ -50,10 +50,12 @@ class Handler(BaseHTTPRequestHandler):
                     vad_filter=True,  # ignora silêncio: evita o Whisper "alucinar" texto
                     condition_on_previous_text=False,
                 )
-                text = " ".join(s.text.strip() for s in segments).strip()
+                segs = [s for s in segments if s.text.strip()]
+                text = " ".join(s.text.strip() for s in segs).strip()
+                parts = [[round(s.start, 2), round(s.end, 2), s.text.strip()] for s in segs]
         except Exception:
             return self.reply(400, {"error": "invalid audio"})
-        self.reply(200, {"text": text, "language": info.language, "duration": info.duration})
+        self.reply(200, {"text": text, "segments": parts, "language": info.language, "duration": info.duration})
 
     def log_message(self, *args):  # sem logs de requisição
         pass
