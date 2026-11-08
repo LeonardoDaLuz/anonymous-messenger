@@ -10,10 +10,11 @@ import { blockUpdate } from './updater.js';
 import { disablePush, enablePush, notify, syncPush } from './push.js';
 import { embedOf, splitLinks } from './embeds.js';
 import { shakeScreen } from './nudge.js';
+import Sonic from './Sonic.jsx';
 import { loadEmojis, searchEmojis } from './emojiData.js';
 import { speak, playAudio, speechSupported, loadBehavior, saveBehavior } from './speech.js';
 import { syncNotifyKeys, clearNotifyKeys } from './notifyKeys.js';
-import { assertMediaFile, audioMessage, fileMime, hasPreview, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, previewOf, saveFileStreaming, uploadFile, withReply } from './crypto.js';
+import { assertMediaFile, audioMessage, fileMime, hasPreview, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob } from './avatar.js';
 
 const EMOJIS = [...'😀😃😄😁😆😅😂🤣🙂😉😊😇🥰😍🤩😘😋😛😜🤪🤔🤨😐😑😶🙄😏😒😞😔😟😕🙁😮😲😳🥺😢😭😤😠😡🤬🤯😱😨😰😥😓🤗🤭🤫😴🤤😷🤒🤕🤢🤮🥳😎🤓🧐👍👎👌✌️🤞🤟🤘👏🙌🙏💪👋🤝👀🧠❤️🧡💛💚💙💜🖤💔💕💖🔥✨🎉🎂🎁💯✅❌⚠️❓❗💤💩👻💀🤖🐶🐱🐭🐸🐵🍕🍔🍟🍺☕⚽🎮🎵🚀🌈☀️🌙⭐'.matchAll(/\p{Extended_Pictographic}(?:\uFE0F)?(?:\u200D\p{Extended_Pictographic}\uFE0F?)*/gu)].map((m) => m[0]);
@@ -198,13 +199,36 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom }) {
   const save = async () => {
     setError('');
     try {
+      // Chrome/Edge no computador: pergunta onde salvar e grava o arquivo decifrado direto no disco, bloco a bloco
+      // (sem service worker e sem juntar tudo na memória). Precisa ser chamado já no clique.
+      let out = null;
+      if (window.showSaveFilePicker) {
+        try {
+          const handle = await window.showSaveFilePicker({ suggestedName: f.name });
+          out = await handle.createWritable();
+        } catch (err) {
+          if (err.name === 'AbortError') return;
+          out = null;
+        }
+      }
+      setBusy(true);
       const key = await deriveKey(secret, saltA, saltB);
-      try {
-        await saveFileStreaming({ url: conv.fileUrl(f.id), fid: f.id, key, size: f.size, name: f.name });
-      } catch (err) {
-        // sem service worker: até 200 MB dá para decifrar na memória e baixar de uma vez
-        if (f.size > 200 * 1024 * 1024) throw err;
-        setBusy(true);
+      if (out) {
+        try {
+          const res = await fetch(conv.fileUrl(f.id));
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Não foi possível baixar o arquivo');
+          await decryptStream(res.body, {
+            fid: f.id, key, size: f.size,
+            onPlain: (p) => out.write(p),
+            onProgress: (b) => alive.current && setLoaded(b),
+          });
+          await out.close();
+        } catch (err) {
+          await out.abort().catch(() => {});
+          throw err;
+        }
+      } else {
+        // sem acesso direto ao disco (celular, Firefox, Safari): decifra na memória e baixa de uma vez
         const blob = await fetchDecryptedBlob({
           url: conv.fileUrl(f.id), fid: f.id, key, size: f.size, mime: 'application/octet-stream',
           onProgress: (b) => alive.current && setLoaded(b),
@@ -730,6 +754,7 @@ function Chat({
   const input = useRef(null);
   const bottom = useRef(null);
   const list = useRef(null);
+  const stageRef = useRef(null);
   const [hasMore, setHasMore] = useState(false); // há mensagens mais antigas no servidor
   const [friendRead, setFriendRead] = useState(0); // até que seq o amigo já leu
   const stick = useRef(true); // a lista está perto do fim: novas mensagens rolam para baixo
@@ -1283,6 +1308,21 @@ function Chat({
           </div>
         </div>
       )}
+      <div className="stage" ref={stageRef}>
+        <Sonic stageRef={stageRef} onSmash={(node) => {
+          // o mascote bateu num texto: apaga a mensagem (só se eu puder) e devolve true para ele quebrar a div
+          const m = raw.find((x) => `msg-${x.id}` === node.id);
+          if (!m || !canDelete(m)) return false;
+          conv.deleteMessage(m.id).catch(() => { node.style.visibility = ''; });
+          return true;
+        }} onLookUp={() => {
+          // o mascote olhou para cima: abre a edição da última mensagem enviada por mim
+          if (editing) return;
+          const last = [...raw].reverse().find(canEdit);
+          if (!last) return;
+          startEdit(last);
+          setTimeout(() => document.getElementById(`msg-${last.id}`)?.scrollIntoView({ block: 'nearest' }), 0);
+        }} />
       <div className="messages" ref={list} onScroll={onScroll} onWheel={stopPin} onTouchStart={stopPin} onPointerDown={stopPin}>
         {hasMore && <p className="older">Carregando mensagens anteriores…</p>}
         {raw.map((m, i) => {
@@ -1376,6 +1416,7 @@ function Chat({
           );
         })}
         <div ref={bottom} />
+      </div>
       </div>
       {mediaJobs.map((j) => <p key={j.id} className="media-status"><span className="spinner" /> {j.text}</p>)}
       {error && <p className="error">{error}</p>}
