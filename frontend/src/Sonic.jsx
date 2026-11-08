@@ -541,7 +541,11 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
           }
           let land = null;
           if (s.vy < 0) plats.forEach((p) => { if (cx >= p.l && cx <= p.r && prev <= p.top + 0.5 && s.fy >= p.top && (!land || p.top < land.top)) land = p; });
-          if (land) { s.fy = land.top; s.ground = { el: land.el, off: land.off }; s.air = false; s.vy = 0; }
+          if (land && s.crouch && land.el.id && smashCb.current?.(land.el)) { // caindo com a seta para baixo apertada: quebra a mensagem e continua caindo
+            const t = target.current;
+            mascotBus.send?.({ type: 'mascot', ...t.conv, channel: t.channel, smash: land.el.id.slice(4) });
+            shatter(land.el, cx, s.dir);
+          } else if (land) { s.fy = land.top; s.ground = { el: land.el, off: land.off }; s.air = false; s.vy = 0; }
           else if (s.fy >= floor) { s.fy = floor; s.air = false; s.vy = 0; }
           else if (s.vy < 0) { // caindo: pisou na cabeça de outro mascote? (cruzou a linha da cabeça vindo de cima)
             states.current.forEach((st, who) => {
@@ -587,15 +591,6 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
               shatter(hit.el, s.dir > 0 ? hit.l : hit.r, s.dir);
             }
           } else if (s.x <= 0 || s.x >= maxX || s.dashT > DASH_MAX_TIME) s.dash = false;
-        }
-        if (s.crouch && !s.charging && !s.dash && s.ground?.el.isConnected && s.ground.el.id) { // em cima de uma mensagem + seta para baixo: quebra ela
-          const gel = s.ground.el;
-          if (smashCb.current?.(gel)) {
-            const t = target.current;
-            mascotBus.send?.({ type: 'mascot', ...t.conv, channel: t.channel, smash: gel.id.slice(4) });
-            shatter(gel, cx, s.dir);
-            s.ground = null; s.air = true; s.vy = 0; s.t = 0; s.crouch = false;
-          }
         }
         if (s.air || move || s.charging || s.dash) s.up = false;
         s.rt = move ? s.rt + dt : 0;
