@@ -439,7 +439,7 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
         }
         if (e.repeat || s.air || s.charging) return; // em investida (no chão) dá para pular
         if (s.crouch && !inField) { s.charging = true; s.charge = 0; }
-        else { s.vy = JUMP_VY; s.air = true; s.ground = null; s.t = 0; }
+        else { s.smashed = false; s.vy = JUMP_VY; s.air = true; s.ground = null; s.t = 0; }
       } else if (inField && !composer) return;
       else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         if (!inField || !e.target.value) e.preventDefault();
@@ -541,12 +541,13 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
           }
           let land = null;
           if (s.vy < 0) plats.forEach((p) => { if (cx >= p.l && cx <= p.r && prev <= p.top + 0.5 && s.fy >= p.top && (!land || p.top < land.top)) land = p; });
-          if (land && s.crouch && land.el.id && smashCb.current?.(land.el)) { // caindo com a seta para baixo apertada: quebra a mensagem e continua caindo
+          if (land && s.crouch && !s.smashed && land.el.id && smashCb.current?.(land.el)) { // caindo com a seta para baixo apertada: quebra a mensagem e continua caindo
             const t = target.current;
             mascotBus.send?.({ type: 'mascot', ...t.conv, channel: t.channel, smash: land.el.id.slice(4) });
             shatter(land.el, cx, s.dir);
-          } else if (land) { s.fy = land.top; s.ground = { el: land.el, off: land.off }; s.air = false; s.vy = 0; }
-          else if (s.fy >= floor) { s.fy = floor; s.air = false; s.vy = 0; }
+            s.smashed = true; // uma mensagem por queda: só volta a quebrar depois de pousar
+          } else if (land) { s.smashed = false; s.fy = land.top; s.ground = { el: land.el, off: land.off }; s.air = false; s.vy = 0; }
+          else if (s.fy >= floor) { s.smashed = false; s.fy = floor; s.air = false; s.vy = 0; }
           else if (s.vy < 0) { // caindo: pisou na cabeça de outro mascote? (cruzou a linha da cabeça vindo de cima)
             states.current.forEach((st, who) => {
               if (s.vy >= 0 || st.px === undefined || st.fy === undefined || st.v || st.m === 'x' || now < (st.hitUntil ?? 0)) return;
