@@ -2,7 +2,7 @@
 // Mexe só no texto do balão (nós de texto), sem recriar o DOM do React; o tamanho final é reservado antes,
 // então o balão não cresce nem empurra a rolagem enquanto digita.
 const SKIP = '.ticks, .edited, .embed, .voice, button, .reply-ref';
-const PER_TICK = 6, TICK_MS = 40;
+const PER_TICK = 6, TICK_MS = 40, MAX_TYPED = 1000; // acima de MAX_TYPED letras a mensagem aparece direto
 
 export function typeIn(el) {
   const nodes = [];
@@ -12,7 +12,7 @@ export function typeIn(el) {
   }
   const full = nodes.map((n) => [...n.nodeValue]); // por caractere (emoji não é cortado ao meio)
   const total = full.reduce((a, l) => a + l.length, 0);
-  if (total < 2) return;
+  if (total < 2 || total > MAX_TYPED) return; // mensagem longa: sem animação
   const box = el.getBoundingClientRect();
   el.style.minWidth = `${box.width}px`;
   el.style.minHeight = `${box.height}px`;
