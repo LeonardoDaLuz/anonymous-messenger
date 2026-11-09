@@ -317,7 +317,7 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom }) {
 // Arquivo .html recebido: é decifrado no navegador e mostrado dentro do balão, num iframe isolado (veja
 // public/sandbox.js e o CSP de /sandbox.html no nginx.conf): sem scripts, sem rede e sem acesso ao app; o CSS do
 // arquivo fica preso no iframe. Acima de 1 MB vira arquivo comum para baixar.
-const HTML_PREVIEW_MAX = 50 * 1024 * 1024, HTML_MAX_HEIGHT = 1600; // altura máxima do quadro (além disso rola por dentro; também segura páginas com 100vh, que crescem a cada medida) // acima de AUTO_LOAD_BYTES (8 MB) só carrega ao clicar
+const HTML_PREVIEW_MAX = 50 * 1024 * 1024, HTML_MAX_HEIGHT = 60000; // o quadro cresce até mostrar tudo, sem rolagem; este teto só evita altura absurda // acima de AUTO_LOAD_BYTES (8 MB) só carrega ao clicar
 const isHtmlFile = (f) => f.generic && f.size <= HTML_PREVIEW_MAX && (f.mime === 'text/html' || /\.html?$/i.test(f.name));
 
 function HtmlPreview({ media, conv, secret, saltA, saltB }) {
