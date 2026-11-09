@@ -734,15 +734,6 @@ button.chess-card.chip.mine { border-color: var(--md-green); animation: chessPul
 .cl-list { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; background-color: #05051a; background-image: conic-gradient(#0b0b30 25%, transparent 0 50%, #0b0b30 0 75%, transparent 0); background-size: 32px 32px; }
 .cl-notice { margin: 0; padding: 8px 16px; background: var(--md-panel2); border-bottom: 2px solid var(--md-line); color: var(--md-silver); font-size: 13px; line-height: 1.4; }
 .cl-notice small { display: block; opacity: .75; font-size: 11px; }
-.frog-track { position: relative; height: 34px; flex-shrink: 0; overflow: hidden; background: #0b0b30; border-bottom: 2px solid var(--md-line); }
-.frog-x, .frog-flip, .frog-hop { display: block; }
-.frog-x { position: absolute; bottom: 2px; left: 0; animation: frogX 7s linear infinite; }
-.frog-flip { font-size: 24px; line-height: 1; animation: frogFlip 7s steps(1) infinite; }
-.frog-hop { animation: frogHop .5s ease-out infinite; }
-@keyframes frogX { 0%, 100% { left: 0; } 50% { left: calc(100% - 30px); } }
-@keyframes frogFlip { 0% { transform: scaleX(-1); } 50% { transform: scaleX(1); } }
-@keyframes frogHop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
-@media (prefers-reduced-motion: reduce) { .frog-x, .frog-flip, .frog-hop { animation: none; } }
 .cl-hint { margin: auto; max-width: 440px; text-align: center; color: var(--md-silver); line-height: 1.6; background: var(--md-panel); border: 2px solid var(--md-line); padding: 14px; }
 .cl-msg { display: flex; gap: 8px; max-width: min(760px, 92%); }
 .cl-msg.user { align-self: flex-end; }
