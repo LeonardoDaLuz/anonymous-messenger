@@ -317,7 +317,7 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom }) {
 // Arquivo .html recebido: é decifrado no navegador e mostrado dentro do balão, num iframe isolado (veja
 // public/sandbox.js e o CSP de /sandbox.html no nginx.conf): sem scripts, sem rede e sem acesso ao app; o CSS do
 // arquivo fica preso no iframe. Acima de 1 MB vira arquivo comum para baixar.
-const HTML_PREVIEW_MAX = 50 * 1024 * 1024, HTML_COLLAPSED = 420; // acima de AUTO_LOAD_BYTES (8 MB) só carrega ao clicar
+const HTML_PREVIEW_MAX = 50 * 1024 * 1024, HTML_MAX_HEIGHT = 1600; // altura máxima do quadro (além disso rola por dentro; também segura páginas com 100vh, que crescem a cada medida) // acima de AUTO_LOAD_BYTES (8 MB) só carrega ao clicar
 const isHtmlFile = (f) => f.generic && f.size <= HTML_PREVIEW_MAX && (f.mime === 'text/html' || /\.html?$/i.test(f.name));
 
 function HtmlPreview({ media, conv, secret, saltA, saltB }) {
@@ -325,7 +325,6 @@ function HtmlPreview({ media, conv, secret, saltA, saltB }) {
   const frame = useRef(null), blobRef = useRef(null);
   const [html, setHtml] = useState(null);
   const [height, setHeight] = useState(120);
-  const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState('');
   const [go, setGo] = useState(f.size <= AUTO_LOAD_BYTES); // arquivos grandes esperam o clique
 
@@ -364,21 +363,19 @@ function HtmlPreview({ media, conv, secret, saltA, saltB }) {
     setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
   };
 
-  const limit = expanded ? Math.round(window.innerHeight * 0.8) : HTML_COLLAPSED;
   return (
     <div className="html-preview">
       {html !== null && (
         <iframe
           ref={frame} title={f.name} sandbox="allow-scripts" referrerPolicy="no-referrer"
           src={`${import.meta.env.BASE_URL}sandbox.html`}
-          style={{ height: Math.min(height, limit) }}
+          style={{ height: Math.min(height, HTML_MAX_HEIGHT) }}
           onLoad={() => frame.current?.contentWindow?.postMessage({ html }, '*')}
         />
       )}
       <div className="bar">
         <span>📄 {f.name}</span>
         {html === null && !error && (go ? <small>Carregando…</small> : <button type="button" className="link" onClick={() => setGo(true)}>▶ Mostrar HTML ({fmtSize(f.size)})</button>)}
-        {height > HTML_COLLAPSED && <button type="button" className="link" onClick={() => setExpanded((x) => !x)}>{expanded ? 'Recolher' : 'Expandir'}</button>}
         {html !== null && <button type="button" className="link" onClick={download}>⬇ Baixar</button>}
       </div>
       {error && <small className="error">{error}</small>}
