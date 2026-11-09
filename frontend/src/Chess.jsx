@@ -28,7 +28,8 @@ export const chessStore = {
     set({ games, ...(g.status === 'active' && prev?.status === 'invited' && { openId: g.id }) });
   },
   open: (id) => set({ openId: id }),
-  close: () => set({ openId: null }),
+  // fechar a janela some com os avisos dessa partida (chip "sua vez" e "terminou"); o 🕹️ do chat reabre a partida
+  close: () => set({ openId: null, ...(snap.openId && { dismissed: new Set([...snap.dismissed, snap.openId]) }) }),
   dismiss: (id) => set({ dismissed: new Set([...snap.dismissed, id]) }),
   // convida (ou, se já existe partida com a pessoa, só abre)
   async invite(login, game = 'chess') { // game: 'chess' | 'checkers' (damas)
@@ -362,7 +363,7 @@ export function ChessLayer({ me }) {
 
   const incoming = games.filter((g) => g.status === 'invited' && g.inviter !== me);
   const outgoing = games.filter((g) => g.status === 'invited' && g.inviter === me);
-  const playing = games.filter((g) => g.status === 'active' && g.id !== openId);
+  const playing = games.filter((g) => g.status === 'active' && g.id !== openId && !dismissed.has(g.id));
   const notices = games.filter((g) => g.id !== openId && !dismissed.has(g.id) && g.ts > startedAt
     && (g.status === 'finished' || (g.status === 'declined' && g.inviter === me)));
 
