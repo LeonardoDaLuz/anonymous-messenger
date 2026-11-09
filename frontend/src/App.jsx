@@ -10,6 +10,7 @@ import { blockUpdate } from './updater.js';
 import { disablePush, enablePush, notify, syncPush } from './push.js';
 import { embedOf, splitLinks } from './embeds.js';
 import { Markdown, hasMarkdown } from './markdown.jsx';
+import { htmlToMarkdown } from './htmlToMd.js';
 import { shakeScreen } from './nudge.js';
 import Sonic from './Sonic.jsx';
 import { mascotBus } from './mascotBus.js';
@@ -713,7 +714,17 @@ const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, h
       }}
       onFocus={() => onFocusChange(true)}
       onBlur={() => onFocusChange(false)}
-      onPaste={onPaste}
+      onPaste={(e) => {
+        onPaste?.(e); // arquivos/imagens: tratado fora
+        if (e.defaultPrevented) return;
+        // texto copiado de um site: converte a formatação (negrito, links, listas...) em markdown
+        const md = htmlToMarkdown(e.clipboardData.getData('text/html'));
+        if (!md || md === e.clipboardData.getData('text/plain').trim()) return;
+        e.preventDefault();
+        const node = e.currentTarget, start = node.selectionStart, end = node.selectionEnd;
+        setText((t) => t.slice(0, start) + md + t.slice(end));
+        requestAnimationFrame(() => { node.focus(); node.setSelectionRange(start + md.length, start + md.length); });
+      }}
     />
   );
 });
