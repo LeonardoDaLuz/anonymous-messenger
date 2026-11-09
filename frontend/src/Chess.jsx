@@ -44,9 +44,23 @@ export const chessWith = (games, login) => games.find((g) => isOpen(g) && (g.whi
 
 // ---------- jogos disponíveis (o xadrez e as damas usam as mesmas partidas, convites e janela) ----------
 export const GAMES = [
-  { id: 'chess', name: 'Xadrez', icon: '♟︎' },
-  { id: 'checkers', name: 'Damas', icon: '⛀︎' },
+  { id: 'chess', name: 'Xadrez' },
+  { id: 'checkers', name: 'Damas' },
 ];
+// Ícones em SVG (não dependem de fonte/emoji do aparelho); pintam com a cor do texto.
+const SVG = { className: 'game-ico', viewBox: '0 0 24 24', 'aria-hidden': true, focusable: 'false' };
+export const GameIcon = ({ id }) => (id === 'checkers' ? (
+  <svg {...SVG}><circle cx="12" cy="12" r="9.5" /><circle cx="12" cy="12" r="5.8" fill="none" stroke="#000" strokeOpacity=".35" strokeWidth="1.6" /></svg>
+) : (
+  <svg {...SVG}><circle cx="12" cy="6.6" r="3.4" /><path d="M9.4 10.6h5.2l-.9 3.4c1.7 1 2.7 2.7 2.7 5H7.6c0-2.3 1-4 2.7-5z" /><rect x="6" y="19" width="12" height="2.4" rx="1" /></svg>
+));
+export const JoystickIcon = () => (
+  <svg {...SVG}><circle cx="12" cy="5.8" r="3.6" /><rect x="10.9" y="8.5" width="2.2" height="7" /><path d="M3 18.2c0-1.6 1.4-2.8 3.2-2.8h11.6c1.8 0 3.2 1.2 3.2 2.8v1.2c0 1.1-.9 2-2 2H5c-1.1 0-2-.9-2-2z" /><circle cx="17.6" cy="18.3" r="1.2" fill="#000" fillOpacity=".4" /></svg>
+);
+const CrownIcon = () => (
+  <svg viewBox="0 0 24 24" className="ck-crown" aria-hidden="true" focusable="false"><path d="M3 18 2 7l5.3 4.4L12 4l4.7 7.4L22 7l-1 11z" /><rect x="3" y="19" width="18" height="2.4" rx="1" /></svg>
+);
+
 const gameOf = (g) => GAMES.find((x) => x.id === g.game) ?? GAMES[0];
 
 // ---------- tabuleiro ----------
@@ -127,7 +141,7 @@ function CheckersBoard({ game, me, busy, onMove }) {
                 className={`cpiece ${p.toLowerCase()}${p !== p.toLowerCase() ? ' king' : ''}${origins.has(sq) ? ' movable' : ''}`}
                 draggable={!!can}
                 onDragStart={(e) => { setPath([sq]); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', sq); }}
-              >{p !== p.toLowerCase() ? '♛︎' : ''}</span>
+              >{p !== p.toLowerCase() && <CrownIcon />}</span>
             )}
             {vf === 0 && <i className="coord rank">{8 - r}</i>}
             {vr === 7 && <i className="coord file">{FILES[f]}</i>}
@@ -256,7 +270,7 @@ function GameWindow({ game, me, onClose }) {
     <div className="chess-modal" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="chess-box">
         <header>
-          <strong><span className="glyph">{gm.id !== 'chess' ? gm.icon : '♟\uFE0E'}</span> {gm.name} · {me} × {peer}</strong>
+          <strong><span className="glyph"><GameIcon id={gm.id} /></span> {gm.name} · {me} × {peer}</strong>
           <button type="button" className="link note-close" title="Fechar (a partida continua)" onClick={onClose}>✕</button>
         </header>
         <div className="chess-body">
@@ -320,12 +334,12 @@ export function GameInviteButton({ friend, onError }) {
         type="button" className={`link chess-btn${cur ? ' on' : ''}`} aria-label="Jogos"
         title={cur ? (cur.status === 'active' ? `Abrir a partida de ${curGame.name.toLowerCase()}` : `Convite de ${curGame.name.toLowerCase()} enviado`) : 'Convidar para um jogo'}
         onClick={() => (cur ? invite(cur.game) : setMenu((o) => !o))}
-      >🕹️</button>
+      ><JoystickIcon /></button>
       {menu && (
         <>
           <div className="more-backdrop" onClick={() => setMenu(false)} />
           <div className="more-list" onClick={() => setMenu(false)}>
-            {GAMES.map((g) => <button type="button" key={g.id} title={`Convida para uma partida de ${g.name.toLowerCase()} online`} onClick={() => invite(g.id)}>{g.icon} Convidar para {g.name.toLowerCase()}</button>)}
+            {GAMES.map((g) => <button type="button" key={g.id} title={`Convida para uma partida de ${g.name.toLowerCase()} online`} onClick={() => invite(g.id)}><GameIcon id={g.id} /> Convidar para {g.name.toLowerCase()}</button>)}
           </div>
         </>
       )}
@@ -352,7 +366,7 @@ export function ChessLayer({ me }) {
         {err && <div className="chess-card error">{err}</div>}
         {incoming.map((g) => (
           <div key={g.id} className="chess-card invite">
-            <span>{gameOf(g).icon} <b>{peerOf(g, me)}</b> te convidou para uma partida de {gameOf(g).name.toLowerCase()}</span>
+            <span><GameIcon id={gameOf(g).id} /> <b>{peerOf(g, me)}</b> te convidou para uma partida de {gameOf(g).name.toLowerCase()}</span>
             <div>
               <button type="button" onClick={() => act(async () => { const r = await api.chessAnswer(g.id, 'accept'); chessStore.open(g.id); return r; })}>Aceitar</button>
               <button type="button" className="secondary" onClick={() => act(() => api.chessAnswer(g.id, 'decline'))}>Recusar</button>
@@ -361,7 +375,7 @@ export function ChessLayer({ me }) {
         ))}
         {outgoing.map((g) => (
           <div key={g.id} className="chess-card">
-            <span>{gameOf(g).icon} Convite de {gameOf(g).name.toLowerCase()} enviado para <b>{peerOf(g, me)}</b>… aguardando</span>
+            <span><GameIcon id={gameOf(g).id} /> Convite de {gameOf(g).name.toLowerCase()} enviado para <b>{peerOf(g, me)}</b>… aguardando</span>
             <button type="button" className="secondary" onClick={() => act(() => api.chessAnswer(g.id, 'cancel'))}>Cancelar</button>
           </div>
         ))}
@@ -369,14 +383,14 @@ export function ChessLayer({ me }) {
           const mine = g.turn === (g.white === me ? 'w' : 'b');
           return (
             <button type="button" key={g.id} className={`chess-card chip${mine ? ' mine' : ''}`} onClick={() => chessStore.open(g.id)}>
-              {gameOf(g).icon} {peerOf(g, me)} · {mine ? 'sua vez!' : 'aguardando o lance'}
+              <GameIcon id={gameOf(g).id} /> {peerOf(g, me)} · {mine ? 'sua vez!' : 'aguardando o lance'}
             </button>
           );
         })}
         {notices.map((g) => (
           <div key={g.id} className="chess-card">
             <button type="button" className="link" onClick={() => { chessStore.dismiss(g.id); chessStore.open(g.id); }}>
-              {gameOf(g).icon} {g.status === 'declined' ?`${peerOf(g, me)} recusou o convite` : `Partida com ${peerOf(g, me)} terminou · ver resultado`}
+              <GameIcon id={gameOf(g).id} /> {g.status === 'declined' ?`${peerOf(g, me)} recusou o convite` : `Partida com ${peerOf(g, me)} terminou · ver resultado`}
             </button>
             <button type="button" className="link" title="Dispensar" onClick={() => chessStore.dismiss(g.id)}>✕</button>
           </div>
