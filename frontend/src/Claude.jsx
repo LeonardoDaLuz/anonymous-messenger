@@ -105,10 +105,9 @@ export const useClaude = () => useSyncExternalStore(claudeStore.subscribe, claud
 export function ClaudeFriend({ active, onOpen }) {
   const c = useClaude();
   if (!c.allowed) return null;
-  const working = c.status.state !== 'idle';
   return (
     <li className={active ? 'active' : ''} onClick={onOpen}>
-      <span><i className={`presence${working ? ' away' : c.connected ? ' on' : ''}`} title={working ? 'trabalhando' : c.connected ? 'online' : 'offline'} />🤖 Anon Builder</span>
+      <span>🤖 Anon Builder</span>
       {c.unread > 0 && <span className="badge">{c.unread}</span>}
     </li>
   );

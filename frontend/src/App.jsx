@@ -2623,10 +2623,10 @@ function Messenger({ me, guest, onLogout }) {
           </div>
         )}
         <ul>
-          <ClaudeFriend active={active === CLAUDE_KEY} onOpen={() => openChat(CLAUDE_KEY)} />
           <li className={me === active ? 'active' : ''} onClick={() => openChat(me)}>
             <span>📝 Minhas notas</span>
           </li>
+          <ClaudeFriend active={active === CLAUDE_KEY} onOpen={() => openChat(CLAUDE_KEY)} />
           {friends.map((f) => (
             <li key={f} className={f === active ? 'active' : ''} onClick={() => openChat(f)}>
               <span><i className={`presence${online.has(f) ? (idle.has(f) ? ' away' : ' on') : ''}`} title={online.has(f) ? (idle.has(f) ? 'ausente' : 'online') : 'offline'} />{invLabels[f] ? `${invLabels[f]} · ${f}` : f}</span>{friendUnread(f) > 0 && <span className="badge">{friendUnread(f)}</span>}
