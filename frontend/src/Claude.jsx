@@ -144,6 +144,7 @@ export function ClaudeChat({ onBack }) {
         {busy && <button type="button" className="secondary danger" onClick={() => run(() => claudeStore.stop())}>⏹ Parar</button>}
         <button type="button" className="secondary" disabled={busy} title="Apaga esta conversa e começa outra" onClick={() => window.confirm('Apagar a conversa e começar do zero? O Claude esquece o que vocês falaram.') && run(() => claudeStore.reset())}>Nova conversa</button>
       </header>
+      <p className="cl-notice">Peça aqui o que você quer que o Claude modifique no Anonymous Messenger. <small>Acesso restrito a leohotluz@gmail.com e sysware@sysware.com.br.</small></p>
       <div
         className="cl-list" ref={list}
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}
