@@ -389,6 +389,28 @@ function Ghost({ stageRef, login, states, onGone }) {
   return <Sprite r={r} tag={login} skin={SKIN_TAILS} />;
 }
 
+// Sapo: vai e volta pulando no chão do palco (a mesma base onde o Sonic nasce). O ponto é função só do relógio, então todos veem o sapo no mesmo lugar.
+const FROG = 28, FROG_SPEED = 80, FROG_HOP = 16, FROG_HOPS_PER_S = 1.6;
+function Frog({ stageRef }) {
+  const el = useRef(null);
+  useEffect(() => {
+    let raf;
+    const tick = () => {
+      const stage = stageRef.current, node = el.current;
+      if (stage && node) {
+        const range = Math.max(1, stage.clientWidth - FROG), cycle = range / FROG_SPEED, t = (Date.now() / 1000) % (2 * cycle);
+        const right = t < cycle, x = (right ? t : 2 * cycle - t) * FROG_SPEED;
+        const hop = Math.abs(Math.sin(Date.now() / 1000 * Math.PI * FROG_HOPS_PER_S)) * FROG_HOP;
+        node.style.transform = `translate(${x}px, ${stage.clientHeight - FLOOR_GAP + FEET_UP - FROG - hop}px) scaleX(${right ? -1 : 1})`;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [stageRef]);
+  return <div className="frog" ref={el} aria-hidden="true">🐸</div>;
+}
+
 // `conv`: { friend } ou { server } (para quem o estado é enviado) e `channel`.
 export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, onSmash, noTv, noLightning, noBall, noTypeJump }) {
   const me = useSpriteRefs();
@@ -711,6 +733,7 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
         <span className="ring-icon" style={{ backgroundImage: `url(${RING_SHEET.src})`, backgroundSize: `${RING_SHEET.w * 2}px ${RING_SHEET.h * 2}px`, backgroundPosition: `-${RING_FRAMES[0].x * 2}px -${RING_FRAMES[0].y * 2}px` }} />
         <b>{ringCount}</b>
       </div>
+      <Frog stageRef={stageRef} />
       <Sprite r={me} />{/* por último: o seu fica na frente dos outros */}
     </>
   );
