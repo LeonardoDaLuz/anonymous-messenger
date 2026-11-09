@@ -1780,14 +1780,16 @@ function relayMascot(user, ws, m) {
   if (tvm && typeof tvm === 'object') { const i = shortStr(tvm.i), x = num(tvm.x, 0, 1); if (i && x !== null) ev.tv = { i, x }; }
   const lt = m.lt; // raio: posição (fração da largura) e semente do desenho
   if (lt && typeof lt === 'object') { const x = num(lt.x, 0, 1), z = num(lt.z, 0, 2 ** 31); if (x !== null && z !== null) ev.lt = { x, z: Math.floor(z) }; }
+  const ab = m.ab; // bolinha quicando: posição de saída (fração da largura) e ângulo
+  if (ab && typeof ab === 'object') { const x = num(ab.x, 0, 1), a = num(ab.a, 0, 7); if (x !== null && a !== null) ev.ab = { x, a }; }
   const tvd = shortStr(m.tvd); // id da TV destruída
   if (tvd) ev.tvd = tvd;
   const hit = shortStr(m.hit); // login de quem levou a pisada na cabeça (as rings saem dele)
   if (hit) ev.hit = hit;
-  if (ev.s === undefined && !ev.smash && !ev.hit && !ev.rs && !ev.rt && !ev.tv && !ev.tvd && !ev.lt) return;
+  if (ev.s === undefined && !ev.smash && !ev.hit && !ev.rs && !ev.rt && !ev.tv && !ev.tvd && !ev.lt && !ev.ab) return;
   // Dois limites separados: posição (~40/s) e eventos pontuais (pisada, quebra, saída; ~10/s). Assim uma pisada
   // enviada logo depois de uma posição não é descartada.
-  const pontual = ev.s === null || ev.smash || ev.hit || ev.rs || ev.rt || ev.tv || ev.tvd || ev.lt;
+  const pontual = ev.s === null || ev.smash || ev.hit || ev.rs || ev.rt || ev.tv || ev.tvd || ev.lt || ev.ab;
   if (pontual) {
     if (now - (ws.mascotEventAt ?? 0) < 100) return;
     ws.mascotEventAt = now;

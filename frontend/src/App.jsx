@@ -1470,7 +1470,7 @@ function Chat({
             </label>
             <label className="opt">
               <input type="checkbox" checked={!!behavior.noSonic} onChange={(e) => onBehavior({ noSonic: e.target.checked })} />
-              <span>Desativar o Sonic (mascote, TV e raio)</span>
+              <span>Desativar o Sonic (mascote, TV, raio e bolinha)</span>
             </label>
             <label className="opt">
               <input type="checkbox" checked={!!behavior.noTv} disabled={!!behavior.noSonic} onChange={(e) => onBehavior({ noTv: e.target.checked })} />
@@ -1479,6 +1479,10 @@ function Chat({
             <label className="opt">
               <input type="checkbox" checked={!!behavior.noLightning} disabled={!!behavior.noSonic} onChange={(e) => onBehavior({ noLightning: e.target.checked })} />
               <span>Desativar o raio</span>
+            </label>
+            <label className="opt">
+              <input type="checkbox" checked={!!behavior.noBall} disabled={!!behavior.noSonic} onChange={(e) => onBehavior({ noBall: e.target.checked })} />
+              <span>Desativar a bolinha</span>
             </label>
             <label className="opt">
               <input type="checkbox" checked={!!behavior.noTypeJump} disabled={!!behavior.noSonic} onChange={(e) => onBehavior({ noTypeJump: e.target.checked })} />
@@ -1490,7 +1494,7 @@ function Chat({
         </div>
       )}
       <div className="stage" ref={stageRef} style={bg ? { backgroundImage: `linear-gradient(rgba(0,0,0,${dim / 100}), rgba(0,0,0,${dim / 100})), url("${bg}")`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}>
-        {!behavior.noSonic && <Sonic noTv={!!behavior.noTv} noLightning={!!behavior.noLightning} noTypeJump={!!behavior.noTypeJump} stageRef={stageRef} me={me} conv={server ? { server: server.id } : { friend }} channel={channel} onSmash={(node) => {
+        {!behavior.noSonic && <Sonic noTv={!!behavior.noTv} noLightning={!!behavior.noLightning} noBall={!!behavior.noBall} noTypeJump={!!behavior.noTypeJump} stageRef={stageRef} me={me} conv={server ? { server: server.id } : { friend }} channel={channel} onSmash={(node) => {
           // o mascote bateu num texto: apaga a mensagem (só se eu puder) e devolve true para ele quebrar a div
           const m = raw.find((x) => `msg-${x.id}` === node.id);
           if (!m || !canDelete(m)) return false;

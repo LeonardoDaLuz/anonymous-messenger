@@ -245,6 +245,42 @@ function strikeAt(stage, fx, seed) {
 }
 let lightningNext = 0;
 
+// ---- bolinha (estilo quebra-tijolos): de vez em quando aparece uma e fica quicando para sempre no chão, nas paredes,
+// no teto e nos balões das mensagens. Velocidade constante, sem gravidade. ----
+const BALL = 12, BALL_SPEED = 330, BALL_MAX = 8, BALL_GAP = LIGHTNING_GAP; // px, px/s, quantas no máximo, ms entre uma e outra
+const balls = [];
+export const clearBalls = () => { balls.splice(0).forEach((b) => b.el.remove()); };
+function ballMake(stage, fx, a) {
+  if (balls.length >= BALL_MAX) balls.shift().el.remove(); // a mais antiga dá lugar à nova
+  const el = document.createElement('div');
+  el.style.cssText = `position:absolute;left:0;top:0;width:${BALL}px;height:${BALL}px;border-radius:50%;pointer-events:none;z-index:3;`
+    + 'background:radial-gradient(circle at 35% 30%,#fff 0 22%,#cfe3ff 23% 45%,#6f8fb8 70%,#3c5274 100%);box-shadow:0 0 6px #9cd0ff;';
+  stage.appendChild(el);
+  balls.push({ el, stage, x: fx * Math.max(0, stage.clientWidth - BALL), y: 4, vx: Math.cos(a) * BALL_SPEED, vy: Math.sin(a) * BALL_SPEED });
+}
+// rects = balões das mensagens. Anda em passos curtos (não atravessa nada) e rebate no eixo em que bateu.
+function ballsUpdate(stage, dt, rects) {
+  const w = stage.clientWidth, bottom = stage.clientHeight - FLOOR_GAP + FEET_UP;
+  const hits = (b, r) => b.x < r.r && b.x + BALL > r.l && b.y < r.bot && b.y + BALL > r.top;
+  for (let i = balls.length - 1; i >= 0; i--) {
+    const b = balls[i];
+    if (!b.el.isConnected || b.stage !== stage) { b.el.remove(); balls.splice(i, 1); continue; }
+    const inside = rects.filter((r) => hits(b, r)); // já estava dentro (a mensagem apareceu/rolou por cima): deixa sair
+    const solid = rects.filter((r) => !inside.includes(r));
+    const steps = Math.max(1, Math.ceil((BALL_SPEED * dt) / 4));
+    for (let k = 0; k < steps; k++) {
+      b.x += (b.vx * dt) / steps;
+      if (b.x < 0) { b.x = 0; b.vx = Math.abs(b.vx); } else if (b.x > w - BALL) { b.x = w - BALL; b.vx = -Math.abs(b.vx); }
+      else if (solid.some((r) => hits(b, r))) { b.x -= (b.vx * dt) / steps; b.vx = -b.vx; }
+      b.y += (b.vy * dt) / steps;
+      if (b.y < 0) { b.y = 0; b.vy = Math.abs(b.vy); } else if (b.y > bottom - BALL) { b.y = bottom - BALL; b.vy = -Math.abs(b.vy); }
+      else if (solid.some((r) => hits(b, r))) { b.y -= (b.vy * dt) / steps; b.vy = -b.vy; }
+    }
+    b.el.style.transform = `translate(${b.x}px, ${b.y}px)`;
+  }
+}
+let ballNext = 0;
+
 const typing = (el) => !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
 const frameStyle = (f, sheet = SHEET) => ({
@@ -325,14 +361,16 @@ function Ghost({ stageRef, login, states, onGone }) {
 }
 
 // `conv`: { friend } ou { server } (para quem o estado é enviado) e `channel`.
-export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, onSmash, noTv, noLightning, noTypeJump }) {
+export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, onSmash, noTv, noLightning, noBall, noTypeJump }) {
   const me = useSpriteRefs();
   const lookCb = useRef(onLookUp);
   lookCb.current = onLookUp;
-  const flags = useRef({ noTv, noLightning, noTypeJump });
-  flags.current = { noTv, noLightning, noTypeJump };
+  const flags = useRef({ noTv, noLightning, noBall, noTypeJump });
+  flags.current = { noTv, noLightning, noBall, noTypeJump };
   useEffect(() => { if (noTv) tvRemove(false); }, [noTv]); // desligou a TV: some a que estava no palco
   useEffect(() => { if (noLightning) clearLightning(); }, [noLightning]);
+  useEffect(() => { if (noBall) clearBalls(); }, [noBall]);
+  useEffect(() => clearBalls, []); // Sonic desligado: as bolinhas somem junto
   const smashCb = useRef(onSmash);
   smashCb.current = onSmash;
   const loginRef = useRef(login);
@@ -359,6 +397,7 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
     setGhosts([]);
     clearRings();
     clearLightning(); lightningNext = tvDelay(15000, 30000);
+    clearBalls(); ballNext = tvDelay(20000, 40000);
     tvRemove(false); tvNext = tvDelay(8000, 20000); // a primeira TV cai alguns segundos depois de entrar
     const t = target.current; // ao sair da conversa/canal avisa que o mascote some
     return () => { mascotBus.send?.({ type: 'mascot', ...t.conv, channel: t.channel, s: null }); };
@@ -368,6 +407,7 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
     const t = target.current;
     if (ev.channel !== t.channel || (t.conv.friend ? ev.with !== t.conv.friend : ev.server !== t.conv.server)) return;
     if (ev.lt) { const stage = stageRef.current; if (stage && !flags.current.noLightning) doStrike(stage, ev.lt.x, ev.lt.z); return; } // raio vindo de outro cliente
+    if (ev.ab) { const stage = stageRef.current; if (stage && !flags.current.noBall) ballMake(stage, ev.ab.x, ev.ab.a); return; } // bolinha vinda de outro cliente
     if (ev.tv) { const stage = stageRef.current; if (stage && !flags.current.noTv) tvMake(stage, ev.tv.i, ev.tv.x); return; } // outro mascote soltou uma TV
     if (ev.tvd) { if (tv && tv.id === ev.tvd) tvRemove(true); return; } // alguém a destruiu
     if (ev.rs) { // outro mascote perdeu as rings: gera as mesmas rings aqui (qualquer um pode recolher)
@@ -526,6 +566,13 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
           doStrike(stage, fx, z);
           mascotBus.send?.({ type: 'mascot', ...t.conv, channel: t.channel, lt: { x: fx, z } });
         }
+        if (!flags.current.noBall && now >= ballNext && document.hasFocus() && [...states.current.keys()].every((l) => l > login)) { // só o menor login solta a bolinha (igual ao raio)
+          const fx = Math.round((0.05 + Math.random() * 0.9) * 1e3) / 1e3, a = Math.round((Math.PI * (0.2 + Math.random() * 0.6)) * 1e3) / 1e3, t = target.current; // sai do teto, para baixo
+          ballNext = tvDelay(...BALL_GAP);
+          ballMake(stage, fx, a);
+          mascotBus.send?.({ type: 'mascot', ...t.conv, channel: t.channel, ab: { x: fx, a } });
+        }
+        ballsUpdate(stage, dt, plats);
         const tvg = tvUpdate(stage, dt, now, floor);
         if (s.fy === null) s.fy = floor;
         if (s.dead) { /* sem chão nem plataformas */ }
