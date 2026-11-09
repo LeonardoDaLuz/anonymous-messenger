@@ -30,7 +30,13 @@ function inline(text, key = 'i') {
   return out;
 }
 
-const BLOCK_HINT = /(^|\n)(#{1,6} |> |[-*+] |\d+[.)] |```|---+\s*($|\n))|\*\*|~~|`|\[[^\]\n]+\]\(https?:|(?<![\w*])\*[^\s*]|(?<![\w_])_[^\s_]/;
+const BLOCK_HINT = /(^|\n)(\|?[ :]*-{3,}[ :]*\|[ :|-]*(\n|$)|#{1,6} |> |[-*+] |\d+[.)] |```|---+\s*($|\n))|\*\*|~~|`|\[[^\]\n]+\]\(https?:|(?<![\w*])\*[^\s*]|(?<![\w_])_[^\s_]/;
+const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+// divide a linha em células, respeitando \| escapado
+const cells = (ln) => {
+  const t = ln.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
+  return t.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+};
 export const hasMarkdown = (t) => BLOCK_HINT.test(t);
 
 export function Markdown({ text }) {
@@ -47,6 +53,18 @@ export function Markdown({ text }) {
       while (i < lines.length && !/^```\s*$/.test(lines[i])) code.push(lines[i++]);
       i++;
       blocks.push(<pre key={`c${blocks.length}`} className="md-code"><code>{code.join('\n')}</code></pre>);
+    } else if (ln.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {
+      flush();
+      const head = cells(ln), align = cells(lines[i + 1]).map((c) => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : c.startsWith(':') ? 'left' : undefined));
+      const body = []; i += 2;
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim() !== '') body.push(cells(lines[i++]));
+      const k = `t${blocks.length}`;
+      blocks.push(
+        <div key={k} className="md-table-wrap"><table className="md-table">
+          <thead><tr>{head.map((c, j) => <th key={j} style={{ textAlign: align[j] }}>{inline(c, `${k}h${j}`)}</th>)}</tr></thead>
+          <tbody>{body.map((r, ri) => <tr key={ri}>{head.map((_, j) => <td key={j} style={{ textAlign: align[j] }}>{inline(r[j] ?? '', `${k}${ri}c${j}`)}</td>)}</tr>)}</tbody>
+        </table></div>
+      );
     } else if ((m = /^(#{1,6}) +(.+)$/.exec(ln))) {
       flush();
       blocks.push(<div key={`h${blocks.length}`} className={`md-h md-h${m[1].length}`}>{inline(m[2], `h${blocks.length}`)}</div>); i++;

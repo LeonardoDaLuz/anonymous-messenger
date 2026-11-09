@@ -1,7 +1,7 @@
 // Converte o HTML da área de transferência (copiado de um site) em markdown.
 // Devolve null quando não há formatação relevante (aí a colagem de texto puro segue normal).
-const BLOCK = new Set(['P', 'DIV', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'ASIDE', 'FIGURE', 'TABLE', 'TR']);
-const FORMAT = /<(strong|b|em|i|del|s|strike|code|pre|a|h[1-6]|ul|ol|li|blockquote|hr)[\s>]/i;
+const BLOCK = new Set(['P', 'DIV', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'ASIDE', 'FIGURE']);
+const FORMAT = /<(strong|b|em|i|del|s|strike|code|pre|a|h[1-6]|ul|ol|li|blockquote|hr|table)[\s>]/i;
 
 export function htmlToMarkdown(html) {
   if (typeof html !== 'string' || !FORMAT.test(html)) return null;
@@ -24,6 +24,20 @@ export function htmlToMarkdown(html) {
     return items.join('\n');
   }
 
+  // tabela -> tabela markdown (a 1ª linha é o cabeçalho); células com quebra de linha viram espaço
+  function table(n) {
+    const rows = [...n.querySelectorAll('tr')].filter((tr) => tr.closest('table') === n)
+      .map((tr) => [...tr.children].filter((c) => c.tagName === 'TD' || c.tagName === 'TH')
+        .flatMap((c) => {
+          const txt = inline(c).replace(/\s*\n+\s*/g, ' ').replace(/\|/g, '\\|').trim();
+          return [txt, ...Array(Math.max(0, (+c.getAttribute('colspan') || 1) - 1)).fill('')];
+        }));
+    const cols = Math.max(0, ...rows.map((r) => r.length));
+    if (!rows.length || !cols) return '';
+    const line = (r) => `| ${Array.from({ length: cols }, (_, i) => r[i] ?? '').join(' | ')} |`;
+    return `\n\n${[line(rows[0]), `| ${Array(cols).fill('---').join(' | ')} |`, ...rows.slice(1).map(line)].join('\n')}\n\n`;
+  }
+
   function walk(n) {
     if (n.nodeType === 3) return n.nodeValue.replace(/\s+/g, ' ');
     if (n.nodeType !== 1) return '';
@@ -44,6 +58,7 @@ export function htmlToMarkdown(html) {
         return `\n\n${'#'.repeat(Math.min(3, +t[1]))} ${inline(n).trim()}\n\n`;
       case 'UL': case 'OL': return `\n\n${list(n, 0)}\n\n`;
       case 'BLOCKQUOTE': return `\n\n${inline(n).trim().split('\n').map((l) => `> ${l}`).join('\n')}\n\n`;
+      case 'TABLE': return table(n);
       case 'IMG': return '';
       default: return BLOCK.has(t) ? `\n\n${inline(n)}\n\n` : inline(n);
     }
