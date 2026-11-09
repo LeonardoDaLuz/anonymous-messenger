@@ -108,7 +108,7 @@ export function ClaudeFriend({ active, onOpen }) {
   const working = c.status.state !== 'idle';
   return (
     <li className={active ? 'active' : ''} onClick={onOpen}>
-      <span><i className={`presence${working ? ' away' : c.connected ? ' on' : ''}`} title={working ? 'trabalhando' : c.connected ? 'online' : 'offline'} />🤖 Claude</span>
+      <span><i className={`presence${working ? ' away' : c.connected ? ' on' : ''}`} title={working ? 'trabalhando' : c.connected ? 'online' : 'offline'} />🤖 Anon Builder</span>
       {c.unread > 0 && <span className="badge">{c.unread}</span>}
     </li>
   );
