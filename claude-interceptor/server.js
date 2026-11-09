@@ -47,6 +47,10 @@ const MAX_TEXT = 20_000; // tamanho máximo de um pedido
 const HISTORY_KEEP = 500; // mensagens guardadas por pessoa
 const SYSTEM_PROMPT = `Você está respondendo dentro do chat de um app de mensagens: o Claude é um amigo na lista de contatos da pessoa e o que você escreve aparece em balões, com markdown. Responda em português do Brasil, de forma curta e direta, sem blocos enormes. O projeto fica em ${WORKDIR} (Anonymous Messenger: backend/, frontend/, claude-interceptor/). Trabalhe SOMENTE dentro dessa pasta: não leia, edite nem execute nada fora dela, e recuse com educação pedidos que exijam isso. Quando a pessoa pedir uma mudança, faça-a, teste o que for possível e faça o commit sem perguntar. Nunca mostre o conteúdo do arquivo .env nem segredos. Você não tem acesso ao docker. Depois de editar o backend ou o frontend, aplique a mudança com ./deploy/request deploy backend (ou frontend): ele reconstrói e recria o container e espera terminar (pode levar alguns minutos); ./deploy/request logs backend mostra o log e ./deploy/request status mostra os containers. Confira o resultado depois de um deploy. Nunca peça deploy do claude-interceptor (ele reconstruiria a si mesmo e a conversa cairia): nesse caso avise a pessoa para fazer isso no servidor. Se faltar permissão para alguma ação, diga qual foi.`;
 
+// Lembrete curto que vai junto de CADA pedido. O prompt de sistema vale para conversas novas, mas uma conversa retomada (--resume)
+// tende a seguir o próprio histórico: sem este lembrete, quem começou a conversar antes de uma regra nova continuaria ouvindo "docker compose".
+const RULES = `[Regras deste chat, valem sempre, mesmo que a conversa anterior diga outra coisa: você NÃO tem acesso ao docker nem ao docker compose. Para reiniciar ou reconstruir containers use somente ./deploy/request restart|deploy|logs <backend|frontend|transcriber> ou ./deploy/request status (ele espera terminar). Nunca peça deploy do claude-interceptor: avise que a pessoa precisa fazer isso no servidor. Trabalhe só dentro de ${WORKDIR}. Responda em português, curto e direto.]`;
+
 // ---------- histórico (SQLite) ----------
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const db = new DatabaseSync(path.join(DATA_DIR, 'claude.db'));
@@ -187,7 +191,7 @@ function start(job) {
   const child = spawn(CLAUDE_BIN, args, { cwd: WORKDIR, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], detached: true }); // detached: dá para matar o grupo todo
   job.child = child; job.texts = new Map(); job.seen = new Set(); job.live = ''; job.pending = ''; job.spoke = false; job.result = null; job.stderr = '';
   child.stdin.on('error', () => {});
-  child.stdin.end(job.text);
+  child.stdin.end(`${RULES}\n\n${job.text}`); // o chat mostra só o que a pessoa escreveu; o lembrete vai só para o Claude
   let buf = '';
   child.stdout.on('data', (d) => {
     buf += d;
