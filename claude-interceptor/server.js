@@ -28,7 +28,7 @@ const PERMISSION_MODE = env.CLAUDE_PERMISSION_MODE || 'acceptEdits';
 // O que o Claude pode fazer sem perguntar (no modo -p não há quem responda a uma pergunta, então o que não estiver aqui
 // e não for leitura é negado). "none" = só o que o modo de permissão já libera.
 // Sem cat/ls/grep/find/curl no shell: para ler e buscar ele usa Read/Glob/Grep, que respeitam o limite da pasta e os bloqueios.
-const DEFAULT_TOOLS = 'Read,Glob,Grep,Edit,Write,Bash(git *),Bash(npm *),Bash(npx *),Bash(node *),Bash(docker compose *),Bash(docker ps *),Bash(docker logs *)';
+const DEFAULT_TOOLS = 'Read,Glob,Grep,Edit,Write,Bash(git *),Bash(npm *),Bash(npx *),Bash(node *),Bash(./deploy/request *)';
 const ALLOWED_TOOLS = env.CLAUDE_ALLOWED_TOOLS === 'none' ? '' : env.CLAUDE_ALLOWED_TOOLS || DEFAULT_TOOLS;
 const MODEL = env.CLAUDE_MODEL || 'sonnet'; // alias: sempre o Sonnet mais recente; troque por 'opus', 'haiku' ou um id completo em CLAUDE_MODEL
 const RUN_TIMEOUT_MS = (Number(env.CLAUDE_RUN_TIMEOUT_MIN) || 30) * 60_000;
@@ -45,7 +45,7 @@ const SETTINGS = JSON.stringify({
 });
 const MAX_TEXT = 20_000; // tamanho máximo de um pedido
 const HISTORY_KEEP = 500; // mensagens guardadas por pessoa
-const SYSTEM_PROMPT = `Você está respondendo dentro do chat de um app de mensagens: o Claude é um amigo na lista de contatos da pessoa e o que você escreve aparece em balões, com markdown. Responda em português do Brasil, de forma curta e direta, sem blocos enormes. O projeto fica em ${WORKDIR} (Anonymous Messenger: backend/, frontend/, claude-interceptor/). Trabalhe SOMENTE dentro dessa pasta: não leia, edite nem execute nada fora dela, e recuse com educação pedidos que exijam isso. Quando a pessoa pedir uma mudança, faça-a, teste o que for possível e faça o commit sem perguntar. Nunca mostre o conteúdo do arquivo .env nem segredos. Se faltar permissão para alguma ação, diga qual foi.`;
+const SYSTEM_PROMPT = `Você está respondendo dentro do chat de um app de mensagens: o Claude é um amigo na lista de contatos da pessoa e o que você escreve aparece em balões, com markdown. Responda em português do Brasil, de forma curta e direta, sem blocos enormes. O projeto fica em ${WORKDIR} (Anonymous Messenger: backend/, frontend/, claude-interceptor/). Trabalhe SOMENTE dentro dessa pasta: não leia, edite nem execute nada fora dela, e recuse com educação pedidos que exijam isso. Quando a pessoa pedir uma mudança, faça-a, teste o que for possível e faça o commit sem perguntar. Nunca mostre o conteúdo do arquivo .env nem segredos. Você não tem acesso ao docker. Depois de editar o backend ou o frontend, aplique a mudança com ./deploy/request deploy backend (ou frontend): ele reconstrói e recria o container e espera terminar (pode levar alguns minutos); ./deploy/request logs backend mostra o log e ./deploy/request status mostra os containers. Confira o resultado depois de um deploy. Nunca peça deploy do claude-interceptor (ele reconstruiria a si mesmo e a conversa cairia): nesse caso avise a pessoa para fazer isso no servidor. Se faltar permissão para alguma ação, diga qual foi.`;
 
 // ---------- histórico (SQLite) ----------
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -181,7 +181,8 @@ function start(job) {
   if (MODEL) args.push('--model', MODEL);
   const sid = q.getSession.get(job.login)?.session_id;
   if (sid && !job.fresh) { args.push('--resume', sid); job.resumed = true; }
-  const childEnv = { ...env, HOME: env.HOME || '/home/claude' };
+  // o deploy espera o build terminar, então o Bash do Claude precisa aguentar vários minutos
+  const childEnv = { ...env, HOME: env.HOME || '/home/claude', BASH_DEFAULT_TIMEOUT_MS: '900000', BASH_MAX_TIMEOUT_MS: '1200000' };
   if (!childEnv.ANTHROPIC_API_KEY) delete childEnv.ANTHROPIC_API_KEY; // vazio atrapalha o login por conta
   const child = spawn(CLAUDE_BIN, args, { cwd: WORKDIR, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], detached: true }); // detached: dá para matar o grupo todo
   job.child = child; job.texts = new Map(); job.seen = new Set(); job.live = ''; job.pending = ''; job.spoke = false; job.result = null; job.stderr = '';

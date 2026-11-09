@@ -55,10 +55,9 @@ services:
       - .:/home/anonymous-messenger
       - claude-home:/home/claude
       - claude-data:/data
-      # Para o Claude conseguir reconstruir e reiniciar os containers (docker compose up -d --build ...), descomente as
-      # duas linhas abaixo. ATENÇÃO: acesso ao socket do docker equivale a ter acesso total (root) ao servidor.
-      # - /var/run/docker.sock:/var/run/docker.sock
-    # group_add: ["${DOCKER_GID:-999}"] # grupo "docker" do servidor (getent group docker), junto com o socket
+      # O Claude NÃO tem acesso ao docker. Para reconstruir/reiniciar os outros containers ele usa ./deploy/request, que fala com o
+      # agente de deploy (deploy/agent, roda no servidor e só executa uma lista fixa de ações). Dá para montar o socket do docker
+      # aqui, mas isso equivale a dar acesso total (root) ao servidor a quem controla o Claude: evite.
     working_dir: /home/anonymous-messenger
     # Isolamento: o sistema de arquivos do container é só leitura; só a pasta do projeto, o login do Claude e o histórico são
     # graváveis. Sem o socket do docker (acima), o Claude não alcança nada fora dessa pasta.

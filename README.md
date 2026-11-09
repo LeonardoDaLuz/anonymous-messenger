@@ -68,8 +68,11 @@ volta em eventos (texto chegando, arquivos editados, comandos).
 - O Claude só trabalha em `/home/anonymous-messenger` (o projeto, montado no mesmo caminho): o container tem o sistema de arquivos
   só de leitura, as ferramentas de arquivo ficam limitadas à pasta, e `.env` e o login dele são bloqueados.
 - Modelo: Sonnet por padrão (`CLAUDE_MODEL` no `.env` troca por `opus`, `haiku` ou um id completo).
-- O que ele pode executar sem perguntar: `CLAUDE_ALLOWED_TOOLS` (padrão: editar arquivos, `git`, `npm`, `npx`, `node`, `docker compose`).
-- Para ele reconstruir os containers, é preciso montar o socket do docker (comentado no compose), o que dá acesso total ao servidor.
+- O que ele pode executar sem perguntar: `CLAUDE_ALLOWED_TOOLS` (padrão: editar arquivos, `git`, `npm`, `npx`, `node` e `./deploy/request`).
+- Deploy pelo chat: o container não tem acesso ao docker. `./deploy/request deploy|restart|logs <serviço>` e `./deploy/request status` gravam um
+  pedido em `deploy/requests/`, e o **agente de deploy** (`deploy/agent`, roda no servidor como o seu usuário) executa só essas ações para
+  `backend`, `frontend` e `transcriber` (o `claude-interceptor` fica de fora de propósito). Instalar (uma vez, sem root):
+  `deploy/agent/install.sh`. Estado: `systemctl --user status anonymous-messenger-deploy`; log: `journalctl --user -u anonymous-messenger-deploy`.
 
 ## Segurança
 

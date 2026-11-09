@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Pede ao agente de deploy (que roda no servidor) para executar uma ação e espera o resultado. É assim que o Claude,
+# de dentro do container, reconstrói ou reinicia os outros containers do app.
+#
+#   ./deploy/request deploy backend     reconstrói e recria (aplica mudanças de código)
+#   ./deploy/request restart backend    só reinicia
+#   ./deploy/request logs backend       últimas linhas do log
+#   ./deploy/request status             estado dos containers
+set -u
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REQ="$DIR/requests"; RES="$DIR/results"
+usage() { sed -n '3,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+[ $# -ge 1 ] || usage
+case "$1" in
+  status) [ $# -eq 1 ] || usage; cmd="status" ;;
+  deploy|restart|logs) [ $# -eq 2 ] && [[ "$2" =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || usage; cmd="$1 $2" ;;
+  *) usage ;;
+esac
+mkdir -p "$REQ" "$RES"
+now="$(date +%s)"; alive="$(stat -c %Y "$RES/.alive" 2>/dev/null || echo 0)"
+if [ $((now - alive)) -gt 15 ]; then
+  echo "✖ O agente de deploy não está respondendo. No servidor: systemctl --user status anonymous-messenger-deploy" >&2; exit 3
+fi
+id="$now-$(LC_ALL=C tr -dc a-z0-9 </dev/urandom | head -c 6)"
+printf '%s\n' "$cmd" > "$REQ/$id.tmp" && mv "$REQ/$id.tmp" "$REQ/$id.req"
+echo "→ pedido enviado: $cmd"
+st=""
+for ((i = 0; i < 900; i++)); do
+  st="$(cat "$RES/$id.status" 2>/dev/null)"
+  case "$st" in ok|erro|rejeitado) break ;; esac
+  sleep 1
+done
+echo "----"; tail -n 40 "$RES/$id.log" 2>/dev/null; echo "----"
+case "$st" in
+  ok) echo "✔ concluído"; exit 0 ;;
+  erro) echo "✖ falhou (veja o log acima)"; exit 1 ;;
+  rejeitado) echo "✖ o agente recusou o pedido (serviço fora da lista permitida?)"; exit 4 ;;
+  *) echo "… ainda em andamento depois de 15 min; veja com: ./deploy/request status"; exit 5 ;;
+esac

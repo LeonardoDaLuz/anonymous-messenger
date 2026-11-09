@@ -1,0 +1,11 @@
+[Unit]
+Description=Anonymous Messenger: agente de deploy (reconstroi containers a pedido do Claude)
+
+[Service]
+ExecStart=@ROOT@/deploy/agent/deploy-agent.sh
+Restart=always
+RestartSec=3
+Environment="DEPLOY_ALLOWED=backend frontend transcriber"
+
+[Install]
+WantedBy=default.target
