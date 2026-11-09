@@ -567,7 +567,7 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
           mascotBus.send?.({ type: 'mascot', ...t.conv, channel: t.channel, lt: { x: fx, z } });
         }
         if (!flags.current.noBall && now >= ballNext && document.hasFocus() && [...states.current.keys()].every((l) => l > login)) { // só o menor login solta a bolinha (igual ao raio)
-          const fx = Math.round((0.05 + Math.random() * 0.9) * 1e3) / 1e3, a = Math.round((Math.PI * (0.2 + Math.random() * 0.6)) * 1e3) / 1e3, t = target.current; // sai do teto, para baixo
+          const fx = Math.round((0.05 + Math.random() * 0.9) * 1e3) / 1e3, a = Math.round((Math.floor(Math.random() * 4) * (Math.PI / 2) + (Math.PI / 180) * (25 + Math.random() * 40)) * 1e3) / 1e3, t = target.current; // direção aleatória, sempre na diagonal (25° a 65° em qualquer quadrante)
           ballNext = tvDelay(...BALL_GAP);
           ballMake(stage, fx, a);
           mascotBus.send?.({ type: 'mascot', ...t.conv, channel: t.channel, ab: { x: fx, a } });
