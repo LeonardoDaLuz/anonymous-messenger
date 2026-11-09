@@ -314,6 +314,77 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom }) {
   );
 }
 
+// Arquivo .html recebido: é decifrado no navegador e mostrado dentro do balão, num iframe isolado (veja
+// public/sandbox.js e o CSP de /sandbox.html no nginx.conf): sem scripts, sem rede e sem acesso ao app; o CSS do
+// arquivo fica preso no iframe. Acima de 1 MB vira arquivo comum para baixar.
+const HTML_PREVIEW_MAX = 1024 * 1024, HTML_COLLAPSED = 420;
+const isHtmlFile = (f) => f.generic && f.size <= HTML_PREVIEW_MAX && (f.mime === 'text/html' || /\.html?$/i.test(f.name));
+
+function HtmlPreview({ media, conv, secret, saltA, saltB }) {
+  const f = media.file;
+  const frame = useRef(null), blobRef = useRef(null);
+  const [html, setHtml] = useState(null);
+  const [height, setHeight] = useState(120);
+  const [expanded, setExpanded] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!secret) return undefined;
+    let alive = true;
+    (async () => {
+      try {
+        const key = await deriveKey(secret, saltA, saltB);
+        const blob = await fetchDecryptedBlob({ url: conv.fileUrl(f.id), fid: f.id, key, size: f.size, mime: 'text/html' });
+        const text = await blob.text();
+        if (alive) { blobRef.current = blob; setHtml(text); }
+      } catch (err) {
+        if (alive) setError(err.message);
+      }
+    })();
+    return () => { alive = false; };
+  }, [f.id, secret]);
+
+  useEffect(() => { // altura enviada pela moldura (o app não enxerga dentro dela)
+    const onMsg = (e) => {
+      if (e.source === frame.current?.contentWindow && e.data?.k === 'h' && Number.isFinite(e.data.h)) setHeight(Math.max(40, Math.min(e.data.h, 20000)));
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
+
+  const download = () => {
+    if (!blobRef.current) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blobRef.current);
+    a.download = f.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  };
+
+  const limit = expanded ? Math.round(window.innerHeight * 0.8) : HTML_COLLAPSED;
+  return (
+    <div className="html-preview">
+      {html !== null && (
+        <iframe
+          ref={frame} title={f.name} sandbox="allow-scripts" referrerPolicy="no-referrer"
+          src={`${import.meta.env.BASE_URL}sandbox.html`}
+          style={{ height: Math.min(height, limit) }}
+          onLoad={() => frame.current?.contentWindow?.postMessage({ html }, '*')}
+        />
+      )}
+      <div className="bar">
+        <span>📄 {f.name}</span>
+        {html === null && !error && <small>Carregando…</small>}
+        {height > HTML_COLLAPSED && <button type="button" className="link" onClick={() => setExpanded((x) => !x)}>{expanded ? 'Recolher' : 'Expandir'}</button>}
+        {html !== null && <button type="button" className="link" onClick={download}>⬇ Baixar</button>}
+      </div>
+      {error && <small className="error">{error}</small>}
+    </div>
+  );
+}
+
 // Página aberta pelo link de recuperação: define a nova senha e já entra.
 function ResetPassword({ token, onAuth }) {
   const [password, setPassword] = useState('');
@@ -1352,6 +1423,9 @@ function Chat({
     if (!media) {
       const embed = embedOf(p);
       return <>{hasMarkdown(p) ? <Markdown text={p} /> : <Linkified text={p} />}{embed && <EmbedCard embed={embed} />}</>;
+    }
+    if (media.file && isHtmlFile(media.file)) {
+      return <HtmlPreview media={media} conv={conv} secret={secret} saltA={saltA} saltB={saltB} />;
     }
     if (media.file) {
       return <FileMedia media={media} conv={conv} secret={secret} saltA={saltA} saltB={saltB} onZoom={setZoom} />;
