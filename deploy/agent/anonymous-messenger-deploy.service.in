@@ -2,7 +2,8 @@
 Description=Anonymous Messenger: agente de deploy (reconstroi containers a pedido do Claude)
 
 [Service]
-ExecStart=@ROOT@/deploy/agent/deploy-agent.sh
+# O gerenciador de serviços do usuário não herda o grupo "docker" da sua sessão; o sg entra nele (você precisa ser membro do grupo).
+ExecStart=/usr/bin/sg docker -c "@ROOT@/deploy/agent/deploy-agent.sh"
 Restart=always
 RestartSec=3
 Environment="DEPLOY_ALLOWED=backend frontend transcriber"

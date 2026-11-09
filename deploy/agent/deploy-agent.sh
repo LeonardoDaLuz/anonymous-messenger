@@ -27,7 +27,7 @@ log() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
 allowed() { local s; for s in $ALLOWED; do [ "$s" = "$1" ] && return 0; done; return 1; }
 
 # executa um comando (1º argumento: limite de tempo em segundos), guarda as últimas linhas da saída e deixa o código de saída em $rc
-run() { local t="$1"; shift; { timeout -k 5 "$t" "$@" < /dev/null; } 2>&1 | tail -n 400 > "$RES/$id.log"; rc="${PIPESTATUS[0]}"; }
+run() { local t="$1"; shift; { timeout -k 5 "$t" "$@" < /dev/null 9>&-; } 2>&1 | tail -n 400 > "$RES/$id.log"; rc="${PIPESTATUS[0]}"; }
 
 handle() {
   local f="$1" base id cmd action svc rc
@@ -59,6 +59,7 @@ handle() {
   log "terminou: $action $svc (código $rc)"
 }
 
+docker info >/dev/null 2>&1 < /dev/null || log "AVISO: sem acesso ao docker (o usuário precisa estar no grupo docker); os pedidos vão falhar"
 log "agente de deploy ativo em $ROOT (serviços permitidos: $ALLOWED)"
 while true; do
   touch "$RES/.alive"
