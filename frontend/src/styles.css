@@ -425,7 +425,6 @@ i.presence { width: 10px; height: 10px; background: #555a70; } i.presence.on { b
 .stage .messages { background: transparent; position: relative; z-index: 1; }
 .sonic { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; will-change: transform; image-rendering: pixelated; opacity: .9; }
 
-.frog { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; will-change: transform; font-size: 24px; line-height: 28px; height: 28px; width: 28px; text-align: center; }
 .master { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; will-change: transform; }
 
 /* mascote dos outros integrantes da conversa */
