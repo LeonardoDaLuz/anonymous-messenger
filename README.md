@@ -67,6 +67,7 @@ volta em eventos (texto chegando, arquivos editados, comandos).
 - Login do Claude, uma vez: `docker compose exec -it claude-interceptor claude` (ou `ANTHROPIC_API_KEY` no `.env`).
 - O Claude só trabalha em `/home/anonymous-messenger` (o projeto, montado no mesmo caminho): o container tem o sistema de arquivos
   só de leitura, as ferramentas de arquivo ficam limitadas à pasta, e `.env` e o login dele são bloqueados.
+- Modelo: Sonnet por padrão (`CLAUDE_MODEL` no `.env` troca por `opus`, `haiku` ou um id completo).
 - O que ele pode executar sem perguntar: `CLAUDE_ALLOWED_TOOLS` (padrão: editar arquivos, `git`, `npm`, `npx`, `node`, `docker compose`).
 - Para ele reconstruir os containers, é preciso montar o socket do docker (comentado no compose), o que dá acesso total ao servidor.
 

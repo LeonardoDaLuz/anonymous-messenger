@@ -30,7 +30,7 @@ const PERMISSION_MODE = env.CLAUDE_PERMISSION_MODE || 'acceptEdits';
 // Sem cat/ls/grep/find/curl no shell: para ler e buscar ele usa Read/Glob/Grep, que respeitam o limite da pasta e os bloqueios.
 const DEFAULT_TOOLS = 'Read,Glob,Grep,Edit,Write,Bash(git *),Bash(npm *),Bash(npx *),Bash(node *),Bash(docker compose *),Bash(docker ps *),Bash(docker logs *)';
 const ALLOWED_TOOLS = env.CLAUDE_ALLOWED_TOOLS === 'none' ? '' : env.CLAUDE_ALLOWED_TOOLS || DEFAULT_TOOLS;
-const MODEL = env.CLAUDE_MODEL || '';
+const MODEL = env.CLAUDE_MODEL || 'sonnet'; // alias: sempre o Sonnet mais recente; troque por 'opus', 'haiku' ou um id completo em CLAUDE_MODEL
 const RUN_TIMEOUT_MS = (Number(env.CLAUDE_RUN_TIMEOUT_MIN) || 30) * 60_000;
 // Bloqueios que valem mesmo se alguém liberar mais ferramentas: segredos do projeto e do próprio container.
 const abs = `//${WORKDIR.replace(/^\/+/, '').replace(/\/+$/, '')}`;
