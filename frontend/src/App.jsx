@@ -262,7 +262,7 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom }) {
 
   if (url && !unplayable) {
     return isVideoMime(f.mime)
-      ? <video src={url} controls loop muted playsInline preload="metadata" onError={() => setUnplayable(true)} />
+      ? <video src={url} controls loop playsInline preload="metadata" onError={() => setUnplayable(true)} />
       : <img src={url} alt="GIF" onClick={() => onZoom(url)} />;
   }
   const icon = f.generic ? '📎' : isVideoMime(f.mime) ? '🎬' : '🖼️';
@@ -276,7 +276,7 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom }) {
         <button
           type="button"
           className="file-thumb"
-          style={f.w && f.h ? { aspectRatio: `${f.w} / ${f.h}` } : undefined}
+          style={f.w && f.h ? { aspectRatio: `${f.w} / ${f.h}`, width: `${Math.round(Math.min(480, (480 * f.w) / f.h))}px` } : undefined}
           disabled={busy}
           title={f.name}
           onClick={canPlay ? load : save}
