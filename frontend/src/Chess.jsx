@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api } from './api.js';
+import { FightWindow } from './Fight.jsx';
 
 // Xadrez online entre amigos. O servidor guarda a partida e valida cada jogada; aqui só desenhamos o tabuleiro
 // e mandamos o que a pessoa quer jogar. O servidor devolve o estado completo (posição, jogadas legais, fim de
@@ -46,10 +47,13 @@ export const chessWith = (games, login) => games.find((g) => isOpen(g) && (g.whi
 export const GAMES = [
   { id: 'chess', name: 'Xadrez' },
   { id: 'checkers', name: 'Damas' },
+  { id: 'fight', name: 'Luta' },
 ];
 // Ícones em SVG (não dependem de fonte/emoji do aparelho); pintam com a cor do texto.
 const SVG = { className: 'game-ico', viewBox: '0 0 24 24', 'aria-hidden': true, focusable: 'false' };
-export const GameIcon = ({ id }) => (id === 'checkers' ? (
+export const GameIcon = ({ id }) => (id === 'fight' ? (
+  <svg {...SVG}><path d="M6 10.5c0-1.4 1-2.5 2.4-2.5h.4c.3-1 1.1-1.6 2.2-1.6 1 0 1.8.5 2.1 1.3.3-.2.6-.3 1-.3 1.2 0 2.1.9 2.1 2.1v.2c1.2.1 2 1.1 2 2.3V16c0 2.6-2 4.6-4.6 4.6h-3C8 20.6 6 18.6 6 16z" /><rect x="3" y="12" width="3" height="7" rx="1" /></svg>
+) : id === 'checkers' ? (
   <svg {...SVG}><circle cx="12" cy="12" r="9.5" /><circle cx="12" cy="12" r="5.8" fill="none" stroke="#000" strokeOpacity=".35" strokeWidth="1.6" /></svg>
 ) : (
   <svg {...SVG}><circle cx="12" cy="6.6" r="3.4" /><path d="M9.4 10.6h5.2l-.9 3.4c1.7 1 2.7 2.7 2.7 5H7.6c0-2.3 1-4 2.7-5z" /><rect x="6" y="19" width="12" height="2.4" rx="1" /></svg>
@@ -95,7 +99,7 @@ function material(board) {
 const REASON = {
   checkmate: 'Xeque-mate', stalemate: 'Afogamento (empate)', resign: 'Desistência', agreement: 'Empate por acordo',
   repetition: 'Empate por repetição de posição', fifty: 'Empate pela regra dos 50 lances', insufficient: 'Empate por material insuficiente',
-  nomoves: 'Sem peças ou sem jogadas', twenty: 'Empate: 20 lances só com damas, sem captura',
+  ko: 'Nocaute', nomoves: 'Sem peças ou sem jogadas', twenty: 'Empate: 20 lances só com damas, sem captura',
 };
 
 // Damas: o servidor manda o tabuleiro em 64 letras (fileira 8 primeiro; w/b peça, W/B dama) e a lista de jogadas
@@ -231,7 +235,9 @@ function Captured({ pieces, color, diff }) {
 }
 
 // ---------- janela da partida ----------
-function GameWindow({ game, me, onClose }) {
+const GameWindow = (p) => (p.game.game === 'fight' ? <FightWindow {...p} icon={<GameIcon id="fight" />} /> : <BoardGameWindow {...p} />);
+
+function BoardGameWindow({ game, me, onClose }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const listRef = useRef(null);
@@ -383,7 +389,7 @@ export function ChessLayer({ me }) {
           const mine = g.turn === (g.white === me ? 'w' : 'b');
           return (
             <button type="button" key={g.id} className={`chess-card chip${mine ? ' mine' : ''}`} onClick={() => chessStore.open(g.id)}>
-              <GameIcon id={gameOf(g).id} /> {peerOf(g, me)} · {mine ? 'sua vez!' : 'aguardando o lance'}
+              <GameIcon id={gameOf(g).id} /> {peerOf(g, me)} · {g.game === 'fight' ? 'luta em andamento' : mine ? 'sua vez!' : 'aguardando o lance'}
             </button>
           );
         })}

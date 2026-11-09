@@ -9,7 +9,7 @@ const CHUNK = 16 * 1024;
 const HIGH_WATER = 1024 * 1024;
 const OFFER_TIMEOUT_MS = 5 * 60_000;
 
-function iceServers() {
+export function iceServers() {
   try {
     if (import.meta.env.VITE_ICE_SERVERS) return JSON.parse(import.meta.env.VITE_ICE_SERVERS);
   } catch {}

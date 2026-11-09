@@ -23,6 +23,7 @@ import { avatarBlob } from './avatar.js';
 import { typeIn } from './typewriter.js';
 import { NotesTree, NotePage, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
 import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, claudeStore, useClaude } from './Claude.jsx';
+import { fightBus } from './Fight.jsx';
 import { ChessLayer, GameInviteButton, GameIcon, GAMES, chessStore, chessWith, useChess } from './Chess.jsx';
 import { BoardsList, BoardPage, boardOf, boardRoute, DEFAULT_COLS } from './Board.jsx';
 import { transcribingStore, trackTranscription } from './transcribe.js';
@@ -2288,6 +2289,7 @@ function Messenger({ me, guest, onLogout }) {
       ws.onmessage = (e) => {
         const ev = JSON.parse(e.data);
         if (ev.type === 'mascot') return mascotBus.emit(ev); // mascote dos outros: ~15x/s, fora do estado do React
+        if (ev.type === 'fight' || (ev.type === 'p2p' && (ev.signal?.type === 'fsdp' || ev.signal?.type === 'fice'))) return fightBus.emit(ev); // jogo de luta: estado (reserva) e sinais do canal direto
         if (ev.type === 'message') {
           setIncoming(ev.message);
           if (ev.message.from !== me) {

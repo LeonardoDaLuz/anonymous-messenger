@@ -1845,13 +1845,14 @@ const limitChess = rateLimit({ windowMs: MIN, max: 240, key: (req) => req.user.i
 const MAX_OPEN_GAMES = 10;
 const loginOf = (id) => q.userById.get(id)?.login;
 
-const GAMES = ['chess', 'checkers'];
+const GAMES = ['chess', 'checkers', 'fight']; // fight = luta em tempo real: o servidor só guarda convite e resultado
 function chessView(row) {
-  const checkers = row.game === 'checkers', g = checkers ? ck.replay(row.moves) : replay(row.moves);
+  const checkers = row.game === 'checkers', fight = row.game === 'fight', g = fight ? { sans: [] } : checkers ? ck.replay(row.moves) : replay(row.moves);
   const out = {
-    id: row.id, game: checkers ? 'checkers' : 'chess', white: loginOf(row.white_id), black: loginOf(row.black_id), inviter: loginOf(row.inviter_id), status: row.status,
+    id: row.id, game: fight ? 'fight' : checkers ? 'checkers' : 'chess', white: loginOf(row.white_id), black: loginOf(row.black_id), inviter: loginOf(row.inviter_id), status: row.status,
     result: row.result, reason: row.reason, drawOffer: row.draw_offer ? loginOf(row.draw_offer) : null, moves: g.sans, ts: row.updated_at, created: row.created_at,
   };
+  if (fight) return out;
   if (checkers) { // damas: tabuleiro em 64 letras e a lista das jogadas legais (caminho completo, ex.: "c3e5g7")
     if (row.status === 'active' || row.status === 'finished') {
       out.board = g.state.board; out.turn = g.state.turn;
@@ -1920,6 +1921,7 @@ app.post('/api/chess/games/:id/move', auth, limitChess, (req, res) => {
   const row = chessGame(req, res);
   if (!row) return;
   if (row.status !== 'active') return chessErr(res, 409, 'A partida não está em andamento');
+  if (row.game === 'fight') return chessErr(res, 400, 'Este jogo não usa jogadas');
   if (row.game === 'checkers') {
     const g = ck.replay(row.moves);
     if ((g.state.turn === 'w' ? row.white_id : row.black_id) !== req.user.id) return chessErr(res, 409, 'Não é a sua vez');
@@ -1944,7 +1946,13 @@ app.post('/api/chess/games/:id/resign', auth, limitChess, (req, res) => {
   const row = chessGame(req, res);
   if (!row) return;
   if (row.status !== 'active') return chessErr(res, 409, 'A partida não está em andamento');
-  q.chessFinish.run(row.moves, row.white_id === req.user.id ? '0-1' : '1-0', 'resign', Date.now(), row.id);
+  // luta: o fim da partida (nocaute) é informado por quem a viu terminar; qualquer um dos dois pode apontar quem perdeu
+  let loser = req.user.id, reason = 'resign';
+  if (row.game === 'fight' && req.body?.ko) {
+    const l = q.userByLogin.get(String(req.body.loser ?? ''));
+    if (l && (l.id === row.white_id || l.id === row.black_id)) { loser = l.id; reason = 'ko'; }
+  }
+  q.chessFinish.run(row.moves, row.white_id === loser ? '0-1' : '1-0', reason, Date.now(), row.id);
   res.json(chessEmit(row.id));
 });
 
@@ -2041,7 +2049,7 @@ app.post('/api/call/:friend', auth, limitCall, (req, res) => {
 // Sinalização das transferências de arquivo P2P (WebRTC DataChannel). O servidor só repassa a oferta,
 // o aceite, o SDP e os candidatos ICE; o arquivo vai direto entre os navegadores e nunca passa por aqui.
 // Para "Minhas notas" (friend = você) o sinal chega a todos os seus outros aparelhos/abas.
-const P2P_SIGNALS = new Set(['offer', 'accept', 'reject', 'cancel', 'sdp', 'ice']);
+const P2P_SIGNALS = new Set(['offer', 'accept', 'reject', 'cancel', 'sdp', 'ice', 'fsdp', 'fice']); // fsdp/fice: canal direto do jogo de luta
 app.post('/api/p2p/:friend', auth, limitCall, (req, res) => {
   const friend = friendOf(req, res);
   if (!friend) return;
@@ -2165,6 +2173,34 @@ function relayMascot(user, ws, m) {
   }
 }
 
+// ---------- jogo de luta: reserva pelo WebSocket ----------
+// O estado dos lutadores vai direto de um navegador ao outro (WebRTC). Se o canal direto não abrir (rede restritiva),
+// o estado passa por aqui: só repassamos a quem está na mesma partida ativa, com campos limpos e sem guardar nada.
+function relayFight(user, ws, m) {
+  const now = Date.now();
+  if (now - (ws.fightAt ?? 0) < 15) return;
+  const gid = typeof m.game === 'string' && UUID_RE.test(m.game) ? m.game : null;
+  if (!gid || !m.d || typeof m.d !== 'object' || Array.isArray(m.d)) return;
+  let c = ws.fightGame;
+  if (!c || c.id !== gid || now > c.until) {
+    const row = q.chessById.get(gid);
+    if (!row || row.game !== 'fight' || row.status !== 'active' || (row.white_id !== user.id && row.black_id !== user.id)) return;
+    c = ws.fightGame = { id: gid, peer: loginOf(row.white_id === user.id ? row.black_id : row.white_id), until: now + 5000 };
+  }
+  const d = {};
+  let n = 0;
+  for (const [k, v] of Object.entries(m.d)) {
+    if (++n > 16 || k.length > 4) return;
+    if (typeof v === 'number' && Number.isFinite(v)) d[k] = v;
+    else if (typeof v === 'boolean') d[k] = v;
+    else if (typeof v === 'string' && v.length <= 12) d[k] = v;
+    else if (Array.isArray(v) && v.length <= 4 && v.every((x) => typeof x === 'number' && Number.isFinite(x))) d[k] = v;
+    else return;
+  }
+  ws.fightAt = now;
+  if (c.peer) push(c.peer, { type: 'fight', from: user.login, game: gid, d });
+}
+
 // ---------- WebSocket (autenticado pelo cookie da sessão, sem token na URL) ----------
 const server = createServer(app);
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
@@ -2195,6 +2231,7 @@ server.on('upgrade', (req, socket, head) => {
         const m = JSON.parse(raw);
         if (m?.type === 'idle' && typeof m.idle === 'boolean') { ws.idle = m.idle; updateIdle(session.user); }
         else if (m?.type === 'mascot') relayMascot(session.user, ws, m);
+        else if (m?.type === 'fight') relayFight(session.user, ws, m);
         else if (m?.type === 'noteview') setNoteView(session.user, ws, m);
       } catch {}
     });

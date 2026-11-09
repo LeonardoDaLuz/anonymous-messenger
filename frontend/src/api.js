@@ -142,6 +142,7 @@ export const api = {
   chessGames: () => request('GET', '/chess/games'),
   chessInvite: (login, game = 'chess') => request('POST', `/chess/invite/${enc(login)}`, { game }), // game: chess | checkers
   chessAnswer: (id, action) => request('POST', `/chess/games/${enc(id)}/${action}`), // accept | decline | cancel | resign
+  chessKo: (id, loser) => request('POST', `/chess/games/${enc(id)}/resign`, { ko: true, loser }), // luta: informa quem perdeu por nocaute
   chessMove: (id, move) => request('POST', `/chess/games/${enc(id)}/move`, { move }),
   chessDraw: (id, action) => request('POST', `/chess/games/${enc(id)}/draw`, { action }), // offer | accept | decline
   callSignal: (friend, type, data) => request('POST', `/call/${enc(friend)}`, { type, data }),

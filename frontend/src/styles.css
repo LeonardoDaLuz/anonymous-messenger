@@ -749,6 +749,18 @@ button.chess-card.chip.mine { border-color: var(--md-green); animation: chessPul
 .chess-box header strong .game-ico { width: 20px; height: 20px; vertical-align: -4px; }
 .chess-btn .game-ico { width: 22px; height: 22px; vertical-align: middle; }
 .ck-crown { width: 64%; height: 64%; fill: currentColor; }
+/* luta: quadro sempre 16:9 (o mundo lógico é 1280x720; só a escala muda com a tela) */
+.fight-box { display: flex; flex-direction: column; align-items: center; gap: 8px; padding-bottom: 10px; }
+.fight-box > header { align-self: stretch; }
+.fight-net { margin-left: auto; font-size: 11px; color: var(--md-silver); } .fight-net.p2p { color: var(--md-green); }
+.fight-frame { position: relative; width: min(calc(100vw - 28px), calc((100dvh - 250px) * 16 / 9), 1100px); aspect-ratio: 16 / 9; background: #000; border: 2px solid var(--md-line); }
+.fight-frame canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.fight-over { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(0, 0, 20, .72); }
+.fight-pad { display: flex; justify-content: space-between; gap: 12px; width: min(calc(100vw - 28px), 1100px); touch-action: none; user-select: none; }
+.fight-pad > div { display: flex; gap: 8px; }
+.fight-btn { min-width: 52px; min-height: 48px; padding: 6px 12px; font-size: 11px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.fight-btn.act { min-width: 84px; background: var(--md-red); }
+.fight-help { color: var(--md-silver); font-size: 11px; text-align: center; padding: 0 10px; }
 .chess-btn { font-size: 20px; line-height: 1; } .chess-btn.on { color: var(--md-green) !important; }
 
 /* ===== Claude (amigo na lista) ===== */
