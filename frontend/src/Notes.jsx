@@ -4,6 +4,7 @@ import { decryptText, deriveKey, encryptText, fetchDecryptedBlob, playMime, uplo
 import { InlineMd, hasInline } from './markdown.jsx';
 import { htmlToMarkdown } from './htmlToMd.js';
 import { mascotBus } from './mascotBus.js';
+import { appTitles } from './embeds.js';
 
 // Notas do servidor, no estilo do Notion: páginas em árvore (arrasta uma para dentro da outra) e, dentro de cada
 // página, um editor de blocos. Título, conteúdo e anexos vão cifrados com a mesma chave do servidor (vale para
@@ -11,7 +12,7 @@ import { mascotBus } from './mascotBus.js';
 // head = {t: título} · body = {v: 1, t: título, b: [bloco]}
 // bloco = {id, type, text, checked?, indent?, ref? (página), rows? (tabela), fid/mime/size/name/w/h? (anexo)}
 
-const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}${Math.random()}`).replace(/-/g, '').slice(0, 12);
+export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}${Math.random()}`).replace(/-/g, '').slice(0, 12);
 const emptyBlock = (type = 'text', extra = {}) => ({ id: newId(), type, text: '', ...extra });
 export const noteRoute = (id) => `note:${id}`;
 export const noteIdOf = (ch) => (typeof ch === 'string' && ch.startsWith('note:') ? ch.slice(5) : null);
@@ -109,10 +110,13 @@ export function useNotes(sid, secret, ev) {
     const list = await api.notes(sid);
     const out = await Promise.all(list.map(async (n) => {
       const raw = await decryptText(n.head, secret, salt, salt);
-      let title = null;
-      try { title = raw === null ? null : String(JSON.parse(raw).t ?? ''); } catch {}
-      return { ...n, locked: !!n.locked, title, noKey: raw === null };
+      let h = {};
+      try { h = raw === null ? {} : JSON.parse(raw) ?? {}; } catch {}
+      const cols = Array.isArray(h.cols) ? h.cols.filter((c) => c && typeof c.id === 'string').map((c) => ({ id: c.id, t: String(c.t ?? '') })) : [];
+      const ck = Array.isArray(h.ck) && h.ck.length === 2 ? h.ck.map((x) => Number(x) || 0) : null;
+      return { ...n, kind: n.kind || 'note', locked: !!n.locked, title: raw === null ? null : String(h.t ?? ''), cols, ck, noKey: raw === null };
     }));
+    out.forEach((n) => { if (!n.noKey) appTitles.set(`${sid}|${n.id}`, n.title || UNTITLED); });
     setNotes(out);
   }, [sid, secret]);
   useEffect(() => { setNotes(null); reload().catch(() => setNotes([])); }, [reload]);
@@ -120,19 +124,26 @@ export function useNotes(sid, secret, ev) {
   return [notes, reload, setNotes];
 }
 
-const titleOf = (n) => (n?.noKey ? '🔒 Chave diferente' : n?.title || UNTITLED);
-const childrenOf = (notes, parent) => (notes ?? []).filter((n) => (n.parent ?? null) === parent).sort((a, b) => a.pos - b.pos);
+export const titleOf = (n) => (n?.noKey ? '🔒 Chave diferente' : n?.title || UNTITLED);
+export const childrenOf = (notes, parent) => (notes ?? []).filter((n) => (n.parent ?? null) === parent).sort((a, b) => a.pos - b.pos);
 const isInside = (notes, id, ancestor) => { // id está dentro de ancestor (ou é ele)?
   const by = new Map((notes ?? []).map((n) => [n.id, n]));
   for (let p = id, k = 0; p && k < 1000; p = by.get(p)?.parent, k++) if (p === ancestor) return true;
   return false;
 };
 
-export async function createNote(sid, secret, parent, title = '') {
+// kind: 'note' | 'board' (headExtra.cols = colunas) | 'card' (col = coluna, pos = posição na coluna)
+export async function createNote(sid, secret, parent, title = '', { kind = 'note', col, pos, headExtra = {} } = {}) {
   const salt = `server:${sid}`;
-  const head = await encryptText(JSON.stringify({ t: title }), secret, salt, salt);
+  const head = await encryptText(JSON.stringify({ t: title, ...headExtra }), secret, salt, salt);
   const body = await encryptText(JSON.stringify({ v: 1, t: title, b: [emptyBlock()] }), secret, salt, salt);
-  return api.createNote(sid, parent, head, body);
+  return api.createNote(sid, parent, head, body, { kind, ...(col && { col }), ...(pos !== undefined && { pos }) });
+}
+export const shareUrl = (sid, route) => `${location.origin}${location.pathname}#/@s/${encodeURIComponent(sid)}/${encodeURIComponent(route)}`;
+export async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+  const ok = document.execCommand('copy'); ta.remove(); return ok;
 }
 
 // ---------- árvore na lateral ----------
@@ -142,6 +153,7 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError, vie
   const [hint, setHint] = useState(null); // { id, where: 'before' | 'inside' | 'after' } ou { id: null } (raiz)
   const drag = useRef(null);
   const [dragging, setDragging] = useState(false);
+  const pages = useMemo(() => notes?.filter((n) => n.kind === 'note') ?? null, [notes]); // quadros e cartões ficam no Todo List
   const save = (s) => { setOpen(s); try { localStorage.setItem(openKey(sid), JSON.stringify([...s])); } catch {} };
   const toggle = (id, on) => { const s = new Set(open); if (on ?? !s.has(id)) s.add(id); else s.delete(id); save(s); };
   // a nota aberta sempre aparece: abre as pastas acima dela
@@ -160,13 +172,13 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError, vie
     e.preventDefault(); e.stopPropagation();
     const id = drag.current; drag.current = null; setHint(null); setDragging(false);
     if (!id || (target && isInside(notes, target.id, id))) return; // não entra nela mesma nem numa filha
-    if (!target) { const sib = childrenOf(notes, null).filter((n) => n.id !== id); return move(id, null, (sib.at(-1)?.pos ?? 0) + 1); }
+    if (!target) { const sib = childrenOf(pages, null).filter((n) => n.id !== id); return move(id, null, (sib.at(-1)?.pos ?? 0) + 1); }
     if (where === 'inside') {
-      const sib = childrenOf(notes, target.id).filter((n) => n.id !== id);
+      const sib = childrenOf(pages, target.id).filter((n) => n.id !== id);
       toggle(target.id, true);
       return move(id, target.id, (sib.at(-1)?.pos ?? 0) + 1);
     }
-    const parent = target.parent ?? null, sib = childrenOf(notes, parent).filter((n) => n.id !== id), i = sib.findIndex((n) => n.id === target.id);
+    const parent = target.parent ?? null, sib = childrenOf(pages, parent).filter((n) => n.id !== id), i = sib.findIndex((n) => n.id === target.id);
     const a = where === 'before' ? sib[i - 1] : sib[i], b = where === 'before' ? sib[i] : sib[i + 1];
     const pos = a && b ? (a.pos + b.pos) / 2 : a ? a.pos + 1 : b.pos - 1;
     return move(id, parent, pos);
@@ -179,8 +191,8 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError, vie
     if (hint?.id !== n.id || hint.where !== where) setHint({ id: n.id, where });
   };
 
-  const render = (parent, depth) => childrenOf(notes, parent).map((n) => {
-    const kids = childrenOf(notes, n.id), isOpen = open.has(n.id);
+  const render = (parent, depth) => childrenOf(pages, parent).map((n) => {
+    const kids = childrenOf(pages, n.id), isOpen = open.has(n.id);
     const h = hint?.id === n.id ? hint.where : '';
     return (
       <li key={n.id} className="note-node">
@@ -215,8 +227,8 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError, vie
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setHint(null); }}
       onDrop={(e) => drop(e, null)}
     >
-      {notes === null ? <p className="hint">Carregando…</p> : notes.length === 0 ? <p className="hint">Nenhuma nota ainda.</p> : <ul>{render(null, 0)}</ul>}
-      {notes?.length > 0 && <p className="notes-root-hint">Solte aqui para mover para a raiz</p>}
+      {pages === null ? <p className="hint">Carregando…</p> : pages.length === 0 ? <p className="hint">Nenhuma nota ainda.</p> : <ul>{render(null, 0)}</ul>}
+      {pages?.length > 0 && <p className="notes-root-hint">Solte aqui para mover para a raiz</p>}
     </div>
   );
 }
@@ -317,7 +329,8 @@ function NoteTable({ b, ro, onChange, onRemove }) {
 }
 
 // ---------- página da nota (editor de blocos) ----------
-export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Avatar, onOpen, onCreate, onDeleted, onBack }) {
+export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Avatar, onOpen, onCreate, onDeleted, onBack, kind = 'note', route }) {
+  const isCard = kind === 'card';
   const salt = `server:${sid}`;
   const [state, setState] = useState('loading'); // loading | ready | missing | nokey | error
   const [title, setTitle] = useState('');
@@ -370,9 +383,10 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
     dirty.current = false;
     const { title: t, blocks: bs } = latest.current;
     const b = bs.filter((x) => !x.pending).map(({ progress, ...x }) => x);
+    const todos = b.filter((x) => x.type === 'todo'); // progresso do checklist (aparece no cartão do quadro)
     setSaving('Salvando…');
     try {
-      const head = await encryptText(JSON.stringify({ t }), secret, salt, salt);
+      const head = await encryptText(JSON.stringify({ t, ...(todos.length && { ck: [todos.filter((x) => x.checked).length, todos.length] }) }), secret, salt, salt);
       const body = await encryptText(JSON.stringify({ v: 1, t, b }), secret, salt, salt);
       const r = await api.saveNote(sid, noteId, head, body);
       setMeta({ by: me, ts: r.ts });
@@ -489,7 +503,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
   };
 
   const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const slashItems = slash ? TYPES.filter((t) => !slash.q || norm(t.label).includes(norm(slash.q)) || t.type.includes(slash.q)) : [];
+  const slashItems = slash ? TYPES.filter((t) => !(isCard && t.type === 'page')).filter((t) => !slash.q || norm(t.label).includes(norm(slash.q)) || t.type.includes(slash.q)) : [];
 
   // Ctrl+B negrito, Ctrl+I itálico, Ctrl+E código, Ctrl+Shift+X riscado: envolve a seleção com o markdown
   const wrapSel = (b, el, mark) => {
@@ -621,11 +635,14 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
   const byId = useMemo(() => new Map((notes ?? []).map((n) => [n.id, n])), [notes]);
   const crumbs = useMemo(() => {
     const out = [];
+    if (isCard) return out; // o quadro já está atrás do cartão
     for (let p = byId.get(noteId)?.parent, k = 0; p && k < 50; p = byId.get(p)?.parent, k++) out.unshift(byId.get(p));
     return out.filter(Boolean);
-  }, [byId, noteId]);
+  }, [byId, noteId, isCard]);
   const linked = new Set(blocks.filter((b) => b.type === 'page').map((b) => b.ref));
-  const subpages = childrenOf(notes, noteId).filter((n) => !linked.has(n.id));
+  const subpages = isCard ? [] : childrenOf(notes, noteId).filter((n) => n.kind === 'note' && !linked.has(n.id));
+  const [copied, setCopied] = useState(false);
+  const share = async () => { if (await copyText(shareUrl(sid, route ?? noteRoute(noteId)))) { setCopied(true); setTimeout(() => setCopied(false), 1800); } };
 
   const del = async () => {
     const count = (notes ?? []).filter((n) => n.id !== noteId && isInside(notes, n.id, noteId)).length;
@@ -648,7 +665,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
   let num = 0;
   const header = (
     <header>
-      <button type="button" className="link back" onClick={onBack}>←</button>
+      {isCard ? <button type="button" className="link note-close" title="Fechar" onClick={onBack}>✕</button> : <button type="button" className="link back" onClick={onBack}>←</button>}
       <strong className="note-crumbs">
         <span>
           {crumbs.map((c) => <span key={c.id}><button type="button" className="link" onClick={() => onOpen(c.id)}>{titleOf(c)}</button> / </span>)}
@@ -664,6 +681,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
       )}
       {state === 'ready' && (
         <>
+          <button type="button" className="secondary" title="Copiar o link desta página (colado no chat, abre direto aqui)" onClick={share}>{copied ? '✓ Copiado' : '🔗 Link'}</button>
           <button type="button" className={`secondary note-lock-btn${locked ? ' on' : ''}`} title={locked ? 'Destravar para editar' : 'Travar: ninguém edita até destravar'} onClick={toggleLock}>
             {locked ? '🔒 Travada' : '🔓 Travar'}
           </button>
@@ -685,7 +703,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
   }
 
   return (
-    <section className={`chat note-page${ro ? ' readonly' : ''}`}>
+    <section className={`chat note-page${ro ? ' readonly' : ''}${isCard ? ' card-page' : ''}`}>
       {header}
       <input ref={picker} type="file" hidden multiple onChange={(e) => { const f = [...e.target.files]; e.target.value = ''; attach(f, pickFor.current); pickFor.current = null; }} />
       <div
@@ -795,7 +813,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
               {subpages.map((n) => <button type="button" key={n.id} className="nb-pagelink" onClick={() => onOpen(n.id)}>📄 {titleOf(n)}</button>)}
             </div>
           )}
-          {!ro && <button type="button" className="link note-new-sub" onClick={() => addPage(null)}>+ Nova nota dentro desta</button>}
+          {!ro && !isCard && <button type="button" className="link note-new-sub" onClick={() => addPage(null)}>+ Nova nota dentro desta</button>}
         </div>
       </div>
       {zoom && <div className="lightbox" onClick={() => setZoom(null)}><img src={zoom} alt="" /></div>}

@@ -8,7 +8,7 @@ const safeHref = (u) => { try { const x = new URL(u); return x.protocol === 'htt
 const INLINE = /`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^\n]+?)\*\*|~~([^\n]+?)~~|(?<![\w*])\*([^\s*][^*\n]*?)\*(?![\w*])|(?<![\w_])_([^\s_][^_\n]*?)_(?![\w_])/g;
 
 function plainLinks(text, key) {
-  return splitLinks(text).map((p, i) => p.link ? <a key={`${key}l${i}`} href={p.href} {...A}>{p.text}</a> : p.text);
+  return splitLinks(text).map((p, i) => p.link ? <a key={`${key}l${i}`} href={p.href} {...A} className={p.app ? 'app-link' : undefined}>{p.text}</a> : p.text);
 }
 
 function inline(text, key = 'i') {

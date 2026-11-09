@@ -22,6 +22,7 @@ import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoM
 import { avatarBlob } from './avatar.js';
 import { typeIn } from './typewriter.js';
 import { NotesTree, NotePage, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
+import { BoardsList, BoardPage, boardOf, boardRoute, DEFAULT_COLS } from './Board.jsx';
 import { transcribingStore, trackTranscription } from './transcribe.js';
 import { useP2P, P2PPanel } from './p2p.jsx';
 
@@ -392,7 +393,7 @@ function EmbedCard({ embed }) {
 
 function Linkified({ text }) {
   return splitLinks(text).map((part, i) => part.link
-    ? <a key={i} href={part.href} target="_blank" rel="noopener noreferrer nofollow">{part.text}</a>
+    ? <a key={i} href={part.href} target="_blank" rel="noopener noreferrer nofollow" className={part.app ? 'app-link' : undefined}>{part.text}</a>
     : part.text);
 }
 
@@ -1968,7 +1969,7 @@ function Messenger({ me, guest, onLogout }) {
     const list = await convApi(targetOf(key)).channels();
     setChannelsBy((c) => ({ ...c, [key]: list }));
     // o canal aberto pode ter sido apagado pelo outro lado
-    setChannelOf((c) => (c[key] && !noteIdOf(c[key]) && !list.some((ch) => ch.id === c[key]) ? { ...c, [key]: 'main' } : c));
+    setChannelOf((c) => (c[key] && !noteIdOf(c[key]) && !boardOf(c[key]) && !list.some((ch) => ch.id === c[key]) ? { ...c, [key]: 'main' } : c));
   }, []);
 
   // "Chamar atenção" (como o MSN): chegou um nudge ao vivo, então a tela balança e toca um zumbido
@@ -2040,6 +2041,19 @@ function Messenger({ me, guest, onLogout }) {
     setChannelOf((c) => ({ ...c, [key]: ch }));
     openChat(key, ch);
   };
+  useEffect(() => {
+    const onClick = (e) => {
+      const a = e.target.closest?.('a[href]');
+      if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      let u;
+      try { u = new URL(a.href, location.href); } catch { return; }
+      if (u.origin !== location.origin || u.pathname !== location.pathname || !u.hash.startsWith('#/')) return;
+      e.preventDefault();
+      if (location.hash !== u.hash) location.hash = u.hash;
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, []);
   const openFromNoticeRef = useRef(openFromNotice);
   openFromNoticeRef.current = openFromNotice;
   useEffect(() => {
@@ -2299,7 +2313,7 @@ function Messenger({ me, guest, onLogout }) {
   // notas do servidor: usam a mesma chave do servidor (vale para todos os canais)
   const notesSid = view?.id ?? activeServer?.id ?? null;
   const notesSecret = notesSid ? secrets[serverKey(notesSid)] || DEFAULT_SECRET : '';
-  const [notes, reloadNotes] = useNotes(notesSid, notesSecret, notesEv);
+  const [notes, reloadNotes, setNotes] = useNotes(notesSid, notesSecret, notesEv);
   const activeNote = activeServer ? noteIdOf(activeChannel) : null;
   useEffect(() => { if (notesSid) api.noteViewers(notesSid).then((v) => setNoteViewers((x) => ({ ...x, [notesSid]: v })), () => {}); }, [notesSid]);
   const viewersByNote = useMemo(() => {
@@ -2307,7 +2321,17 @@ function Messenger({ me, guest, onLogout }) {
     for (const [login, note] of noteViewers[notesSid] ?? []) (out[note] ||= []).push(login);
     return out;
   }, [noteViewers, notesSid]);
-  const openNote = (id) => (activeServer && active === serverKey(notesSid) ? openChannel(noteRoute(id)) : (setChannelOf((c) => ({ ...c, [serverKey(notesSid)]: noteRoute(id) })), openChat(serverKey(notesSid), noteRoute(id))));
+  const activeBoard = activeServer ? boardOf(activeChannel) : null;
+  // abre uma rota do servidor da lateral (nota, quadro ou cartão)
+  const openRoute = (route) => (activeServer && active === serverKey(notesSid) ? openChannel(route) : (setChannelOf((c) => ({ ...c, [serverKey(notesSid)]: route })), openChat(serverKey(notesSid), route)));
+  const openNote = (id) => openRoute(noteRoute(id));
+  const newBoard = async () => {
+    try {
+      const r = await createNote(notesSid, notesSecret, null, 'Novo quadro', { kind: 'board', headExtra: { cols: DEFAULT_COLS() } });
+      await reloadNotes();
+      openRoute(boardRoute(r.id));
+    } catch (err) { say(err.message, true); }
+  };
   const newNote = async (parent, open = true) => {
     try {
       const r = await createNote(notesSid, notesSecret, parent);
@@ -2517,6 +2541,11 @@ function Messenger({ me, guest, onLogout }) {
               <button type="button" className="link" title="Nova nota" onClick={() => newNote(null)}><PlusIcon /></button>
             </h3>
             <NotesTree key={view.id} sid={view.id} notes={notes} activeId={active === viewKey ? noteIdOf(activeChannel) : null} onOpen={openNote} onCreate={(parent) => newNote(parent)} onError={(m) => say(m, true)} viewers={viewersByNote} />
+            <h3 className="side-title">
+              Todo List
+              <button type="button" className="link" title="Novo quadro" onClick={newBoard}><PlusIcon /></button>
+            </h3>
+            <BoardsList notes={notes} activeId={active === viewKey ? boardOf(activeChannel)?.board : null} onOpen={(id) => openRoute(boardRoute(id))} viewers={viewersByNote} />
             <h3 className="side-title">Membros — {members.length}</h3>
             <ul>
               {members.map((m) => (
@@ -2598,7 +2627,27 @@ function Messenger({ me, guest, onLogout }) {
           </>
         )}
       </aside>
-      {activeNote ? (
+      {activeBoard ? (
+        <ErrorBoundary global={false} key={`${active}/board:${activeBoard.board}`}>
+          <BoardPage
+            key={`${activeBoard.board}|${notesSecret}`}
+            sid={activeServer.id}
+            boardId={activeBoard.board}
+            cardId={activeBoard.card}
+            secret={notesSecret}
+            me={me}
+            notes={activeServer.id === notesSid ? notes : null}
+            setNotes={setNotes}
+            ev={notesEv}
+            viewersByNote={activeServer.id === notesSid ? viewersByNote : {}}
+            Avatar={Avatar}
+            onOpenCard={(card) => openChannel(boardRoute(activeBoard.board, card))}
+            onDeleted={() => { reloadNotes().catch(() => {}); openChannel('main'); }}
+            onBack={() => setActive(null)}
+            onError={(m) => say(m, true)}
+          />
+        </ErrorBoundary>
+      ) : activeNote ? (
         <ErrorBoundary global={false} key={`${active}/${activeChannel}`}>
           <NotePage
             key={`${activeNote}|${notesSecret}`}

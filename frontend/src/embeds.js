@@ -50,6 +50,25 @@ export function embedOf(text) {
 
 // Quebra o texto em pedaços { link: false, text } e { link: true, text, href } para virar <a>.
 // Só http/https viram link; pontuação no fim ("veja https://x.com/a.") fica fora do link.
+// Links do próprio app (nota, quadro, cartão) aparecem com o nome em vez da URL. Os nomes vêm de quem já
+// decifrou as notas do servidor (useNotes preenche este mapa: "servidor|id" -> título).
+export const appTitles = new Map();
+function appLinkLabel(href) {
+  let u;
+  try { u = new URL(href); } catch { return null; }
+  if (u.origin !== location.origin || u.pathname !== location.pathname) return null;
+  const m = /^#\/@s\/([^/]+)\/([^/]+)$/.exec(u.hash);
+  if (!m) return null;
+  let sid, route;
+  try { sid = decodeURIComponent(m[1]); route = decodeURIComponent(m[2]); } catch { return null; }
+  const [kind, id, card] = route.split(':');
+  const name = (x) => appTitles.get(`${sid}|${x}`);
+  if (kind === 'note') return `📄 ${name(id) ?? 'Nota'}`;
+  if (kind === 'board' && card) return `🗂 ${name(card) ?? 'Cartão'}${name(id) ? ` · ${name(id)}` : ''}`;
+  if (kind === 'board') return `📋 ${name(id) ?? 'Quadro'}`;
+  return null;
+}
+
 export function splitLinks(text) {
   const parts = [];
   let last = 0;
@@ -63,7 +82,7 @@ export function splitLinks(text) {
     } catch {}
     if (!href) continue;
     if (m.index > last) parts.push({ link: false, text: text.slice(last, m.index) });
-    parts.push({ link: true, text: url, href });
+    parts.push({ link: true, text: appLinkLabel(href) ?? url, href, app: appLinkLabel(href) !== null });
     last = m.index + url.length;
   }
   if (last < text.length) parts.push({ link: false, text: text.slice(last) });
