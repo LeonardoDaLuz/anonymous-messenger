@@ -12,6 +12,7 @@ import { WebSocketServer } from 'ws';
 import webpush from 'web-push';
 import { sendMail } from './mail.js';
 import { replay, legalMoves, legalMap, findMove, applyMove, outcome, toFen, inCheck, sqName } from './chess.js';
+import * as ck from './checkers.js';
 
 const scrypt = promisify(crypto.scrypt);
 
@@ -232,6 +233,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS chess_games (
 )`);
 db.exec('CREATE INDEX IF NOT EXISTS chess_white ON chess_games (white_id)');
 db.exec('CREATE INDEX IF NOT EXISTS chess_black ON chess_games (black_id)');
+try { db.exec("ALTER TABLE chess_games ADD COLUMN game TEXT NOT NULL DEFAULT 'chess'"); } catch {} // 'chess' ou 'checkers' (damas): mesma tabela, brancas = quem joga primeiro
 try { db.exec('ALTER TABLE notes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0'); } catch {} // cadeado: só leitura até alguém destravar
 // kind: 'note' (página), 'board' (quadro estilo Trello; as colunas ficam no head cifrado) ou 'card' (cartão: filho
 // do quadro, col = id da coluna). O conteúdo do cartão é o mesmo editor de blocos da nota.
@@ -429,7 +431,7 @@ const q = {
   childNotes: db.prepare('SELECT id FROM notes WHERE parent_id = ? AND server_id = ?'),
   deleteNote: db.prepare('DELETE FROM notes WHERE id = ? AND server_id = ?'),
   deleteNotesOfServer: db.prepare('DELETE FROM notes WHERE server_id = ?'),
-  chessInsert: db.prepare('INSERT INTO chess_games (id, white_id, black_id, inviter_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+  chessInsert: db.prepare('INSERT INTO chess_games (id, white_id, black_id, inviter_id, status, created_at, updated_at, game) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
   chessById: db.prepare('SELECT * FROM chess_games WHERE id = ?'),
   chessOfUser: db.prepare("SELECT * FROM chess_games WHERE (white_id = ? OR black_id = ?) AND (status IN ('invited', 'active') OR updated_at > ?) ORDER BY updated_at DESC LIMIT 30"),
   chessOpenBetween: db.prepare("SELECT id FROM chess_games WHERE status IN ('invited', 'active') AND ((white_id = ? AND black_id = ?) OR (white_id = ? AND black_id = ?))"),
@@ -1843,12 +1845,21 @@ const limitChess = rateLimit({ windowMs: MIN, max: 240, key: (req) => req.user.i
 const MAX_OPEN_GAMES = 10;
 const loginOf = (id) => q.userById.get(id)?.login;
 
+const GAMES = ['chess', 'checkers'];
 function chessView(row) {
-  const g = replay(row.moves);
+  const checkers = row.game === 'checkers', g = checkers ? ck.replay(row.moves) : replay(row.moves);
   const out = {
-    id: row.id, white: loginOf(row.white_id), black: loginOf(row.black_id), inviter: loginOf(row.inviter_id), status: row.status,
+    id: row.id, game: checkers ? 'checkers' : 'chess', white: loginOf(row.white_id), black: loginOf(row.black_id), inviter: loginOf(row.inviter_id), status: row.status,
     result: row.result, reason: row.reason, drawOffer: row.draw_offer ? loginOf(row.draw_offer) : null, moves: g.sans, ts: row.updated_at, created: row.created_at,
   };
+  if (checkers) { // damas: tabuleiro em 64 letras e a lista das jogadas legais (caminho completo, ex.: "c3e5g7")
+    if (row.status === 'active' || row.status === 'finished') {
+      out.board = g.state.board; out.turn = g.state.turn;
+      out.last = g.last ? g.last.path.map(ck.sqName) : null;
+      if (row.status === 'active') out.legal = ck.legalMoves(g.state).map(ck.moveStr);
+    }
+    return out;
+  }
   if (row.status === 'active' || row.status === 'finished') {
     out.fen = toFen(g.state); out.turn = g.state.turn; out.check = inCheck(g.state);
     out.last = g.last ? [sqName(g.last.from), sqName(g.last.to)] : null;
@@ -1884,10 +1895,12 @@ app.post('/api/chess/invite/:login', auth, limitChess, (req, res) => {
   if (q.chessCountOpen.get(req.user.id, req.user.id).n >= MAX_OPEN_GAMES || q.chessCountOpen.get(friend.id, friend.id).n >= MAX_OPEN_GAMES) {
     return chessErr(res, 400, 'Partidas em aberto demais');
   }
+  const game = req.body?.game ?? 'chess';
+  if (!GAMES.includes(game)) return chessErr(res, 400, 'Jogo desconhecido');
   const meWhite = crypto.randomInt(2) === 0, id = crypto.randomUUID(), now = Date.now();
-  q.chessInsert.run(id, meWhite ? req.user.id : friend.id, meWhite ? friend.id : req.user.id, req.user.id, 'invited', now, now);
+  q.chessInsert.run(id, meWhite ? req.user.id : friend.id, meWhite ? friend.id : req.user.id, req.user.id, 'invited', now, now, game);
   const view = chessEmit(id);
-  pushNotify(friend.id, { type: 'chess', from: req.user.login }, { ttl: 3600 });
+  pushNotify(friend.id, { type: 'chess', from: req.user.login, game }, { ttl: 3600 });
   res.json(view);
 });
 
@@ -1907,6 +1920,16 @@ app.post('/api/chess/games/:id/move', auth, limitChess, (req, res) => {
   const row = chessGame(req, res);
   if (!row) return;
   if (row.status !== 'active') return chessErr(res, 409, 'A partida não está em andamento');
+  if (row.game === 'checkers') {
+    const g = ck.replay(row.moves);
+    if ((g.state.turn === 'w' ? row.white_id : row.black_id) !== req.user.id) return chessErr(res, 409, 'Não é a sua vez');
+    const text = req.body?.move, m = ck.validMoveText(text) ? ck.findMove(g.state, text) : null;
+    if (!m) return chessErr(res, 400, 'Jogada ilegal');
+    const moves = row.moves ? `${row.moves} ${text}` : text, g2 = ck.replay(moves), end = ck.outcome(g2.state, g2.keys), now = Date.now();
+    if (end) q.chessFinish.run(moves, end.result, end.reason, now, row.id);
+    else q.chessSetMoves.run(moves, now, row.id);
+    return res.json(chessEmit(row.id));
+  }
   const g = replay(row.moves);
   if ((g.state.turn === 'w' ? row.white_id : row.black_id) !== req.user.id) return chessErr(res, 409, 'Não é a sua vez');
   const m = findMove(g.state, req.body?.move);

@@ -188,7 +188,7 @@ self.addEventListener('push', (e) => {
       message: ['Nova mensagem 🔒', p.server ? `msg:\u0001${p.server}:${p.channel || 'main'}` : `msg:${from}:${p.channel || 'main'}`],
       call: ['está ligando 📞', `call:${from}`],
       request: ['quer ser seu amigo', `req:${from}`],
-      chess: ['te convidou para uma partida de xadrez ♟', `chess:${from}`],
+      chess: [p.game === 'checkers' ? 'te convidou para uma partida de damas ⛀' : 'te convidou para uma partida de xadrez ♟', `chess:${from}`],
     }[p.type] || ['Nova atividade', 'misc'];
     const preview = p.type === 'message' ? await previewOfPush(p) : null;
     await self.registration.showNotification(p.server ? `${p.serverName || 'Servidor'} · ${from}` : from, {

@@ -23,7 +23,7 @@ import { avatarBlob } from './avatar.js';
 import { typeIn } from './typewriter.js';
 import { NotesTree, NotePage, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
 import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, claudeStore, useClaude } from './Claude.jsx';
-import { ChessLayer, chessStore, chessWith, useChess } from './Chess.jsx';
+import { ChessLayer, GameInviteButton, GAMES, chessStore, chessWith, useChess } from './Chess.jsx';
 import { BoardsList, BoardPage, boardOf, boardRoute, DEFAULT_COLS } from './Board.jsx';
 import { transcribingStore, trackTranscription } from './transcribe.js';
 import { useP2P, P2PPanel } from './p2p.jsx';
@@ -1376,9 +1376,7 @@ function Chat({
         )}
          {onRegister && <button type="button" className="link" title="Criar sua conta" onClick={onRegister}>Cadastrar</button>}
          {!server && !self && <button type="button" className="link" title="Chamada de áudio" disabled={callBusy} onClick={onCall}>📞</button>}
-         {!server && !self && (
-           <button type="button" className={`link chess-btn${chessGame ? ' on' : ''}`} title={chessGame ? (chessGame.status === 'active' ? 'Abrir a partida de xadrez' : 'Convite de xadrez enviado') : 'Convidar para uma partida de xadrez'} onClick={() => chessStore.invite(friend).catch((err) => setError(err.message))}>{'♟\uFE0E'}</button>
-         )}
+         {!server && !self && <GameInviteButton friend={friend} onError={setError} />}
         {(
           <div className="more-menu">
             <button type="button" className="link" title="Mais opções" aria-label="Mais opções" onClick={() => setMenuOpen((o) => !o)}>⋮</button>
@@ -1396,11 +1394,15 @@ function Chat({
                       Chamar a atenção
                     </button>
                   )}
-                  {!server && !self && (
-                    <button type="button" title="Convida para uma partida de xadrez online" onClick={() => chessStore.invite(friend).catch((err) => setError(err.message))}>
-                      {chessGame ? (chessGame.status === 'active' ? '♟ Abrir a partida de xadrez' : '♟ Convite de xadrez enviado') : '♟ Convidar para xadrez'}
+                  {!server && !self && (chessGame ? (
+                    <button type="button" title="Abre a partida em aberto com este amigo" onClick={() => chessStore.invite(friend).catch((err) => setError(err.message))}>
+                      {GAMES.find((g) => g.id === chessGame.game)?.icon ?? '♟'} {chessGame.status === 'active' ? 'Abrir a partida' : 'Convite de jogo enviado'}
                     </button>
-                  )}
+                  ) : GAMES.map((g) => (
+                    <button type="button" key={g.id} title={`Convida para uma partida de ${g.name.toLowerCase()} online`} onClick={() => chessStore.invite(friend, g.id).catch((err) => setError(err.message))}>
+                      {g.icon} Convidar para {g.name.toLowerCase()}
+                    </button>
+                  )))}
                   {!server && <button type="button" title={self ? 'Envia direto para outro aparelho seu, sem passar pelo servidor' : 'Envia direto para o amigo (ele precisa estar online), sem passar pelo servidor'} onClick={() => p2pInput.current?.click()}>Enviar arquivo direto (P2P)</button>}
                   <button type="button" onClick={() => setKeyOpen(true)}>{secretInput ? 'Chave da conversa' : 'Chave da conversa (padrão)'}</button>
                   {(!server || canManage) && <button type="button" onClick={() => setBgOpen(true)}>Fundo do chat</button>}

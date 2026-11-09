@@ -140,7 +140,7 @@ export const api = {
   linkNoteFile: (sid, id, fid) => request('POST', `/servers/${enc(sid)}/notes/${enc(id)}/files`, { fid }),
   claudeToken: () => request('POST', '/claude/token'), // JWT de 10 min para falar com o claude-interceptor
   chessGames: () => request('GET', '/chess/games'),
-  chessInvite: (login) => request('POST', `/chess/invite/${enc(login)}`),
+  chessInvite: (login, game = 'chess') => request('POST', `/chess/invite/${enc(login)}`, { game }), // game: chess | checkers
   chessAnswer: (id, action) => request('POST', `/chess/games/${enc(id)}/${action}`), // accept | decline | cancel | resign
   chessMove: (id, move) => request('POST', `/chess/games/${enc(id)}/move`, { move }),
   chessDraw: (id, action) => request('POST', `/chess/games/${enc(id)}/draw`, { action }), // offer | accept | decline

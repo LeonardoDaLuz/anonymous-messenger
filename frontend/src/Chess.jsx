@@ -30,10 +30,10 @@ export const chessStore = {
   close: () => set({ openId: null }),
   dismiss: (id) => set({ dismissed: new Set([...snap.dismissed, id]) }),
   // convida (ou, se já existe partida com a pessoa, só abre)
-  async invite(login) {
+  async invite(login, game = 'chess') { // game: 'chess' | 'checkers' (damas)
     const cur = chessWith(snap.games, login);
     if (cur) { if (cur.status === 'active') set({ openId: cur.id }); return cur; }
-    const g = await api.chessInvite(login);
+    const g = await api.chessInvite(login, game);
     chessStore.merge(g);
     return g;
   },
@@ -41,6 +41,13 @@ export const chessStore = {
 export const useChess = () => useSyncExternalStore(chessStore.subscribe, chessStore.get);
 // partida em aberto (convite ou em andamento) com esta pessoa
 export const chessWith = (games, login) => games.find((g) => isOpen(g) && (g.white === login || g.black === login)) ?? null;
+
+// ---------- jogos disponíveis (o xadrez e as damas usam as mesmas partidas, convites e janela) ----------
+export const GAMES = [
+  { id: 'chess', name: 'Xadrez', icon: '♟︎' },
+  { id: 'checkers', name: 'Damas', icon: '⛀︎' },
+];
+const gameOf = (g) => GAMES.find((x) => x.id === g.game) ?? GAMES[0];
 
 // ---------- tabuleiro ----------
 const FILES = 'abcdefgh';
@@ -74,7 +81,63 @@ function material(board) {
 const REASON = {
   checkmate: 'Xeque-mate', stalemate: 'Afogamento (empate)', resign: 'Desistência', agreement: 'Empate por acordo',
   repetition: 'Empate por repetição de posição', fifty: 'Empate pela regra dos 50 lances', insufficient: 'Empate por material insuficiente',
+  nomoves: 'Sem peças ou sem jogadas', twenty: 'Empate: 20 lances só com damas, sem captura',
 };
+
+// Damas: o servidor manda o tabuleiro em 64 letras (fileira 8 primeiro; w/b peça, W/B dama) e a lista de jogadas
+// legais como caminhos completos ("c3e5g7"). Clicar na peça e depois em cada casa do caminho; a jogada vai ao
+// completar um caminho legal (captura em sequência = vários cliques).
+function CheckersBoard({ game, me, busy, onMove }) {
+  const flip = game.black === me && game.white !== me;
+  const myColor = game.white === me ? 'w' : 'b';
+  const myTurn = game.status === 'active' && game.turn === myColor && !busy;
+  const legal = useMemo(() => (myTurn ? game.legal ?? [] : []), [myTurn, game.legal]);
+  const [path, setPath] = useState([]);
+  useEffect(() => setPath([]), [game.board]);
+
+  const origins = useMemo(() => new Set(legal.map((m) => m.slice(0, 2))), [legal]);
+  const prefix = path.join('');
+  const next = useMemo(() => new Set(path.length ? legal.filter((m) => m.startsWith(prefix) && m.length > prefix.length).map((m) => m.slice(prefix.length, prefix.length + 2)) : []), [legal, prefix, path.length]);
+
+  const click = (sq) => {
+    if (!myTurn) return;
+    if (next.has(sq)) {
+      const np = [...path, sq], full = np.join('');
+      if (legal.includes(full)) { setPath([]); onMove(full); } else setPath(np);
+      return;
+    }
+    setPath(origins.has(sq) && sq !== path[0] ? [sq] : []);
+  };
+
+  const rows = [...Array(8).keys()];
+  return (
+    <div className={`chess-board checkers${myTurn ? ' my-turn' : ''}${flip ? ' flipped' : ''}`}>
+      {rows.map((vr) => rows.map((vf) => {
+        const r = flip ? 7 - vr : vr, f = flip ? 7 - vf : vf, sq = FILES[f] + (8 - r), p = game.board[r * 8 + f];
+        const dark = (r + f) % 2 === 1, can = myTurn && origins.has(sq) && path.length === 0;
+        const cls = ['sq', dark ? 'dark' : 'light', path.includes(sq) && 'sel', game.last?.includes(sq) && 'last', next.has(sq) && 'dot'].filter(Boolean).join(' ');
+        return (
+          <div
+            key={sq} className={cls} data-sq={sq} onClick={() => click(sq)}
+            onDragOver={(e) => { if (next.has(sq)) e.preventDefault(); }}
+            onDrop={(e) => { e.preventDefault(); click(sq); }}
+          >
+            {p !== '.' && (
+              <span
+                className={`cpiece ${p.toLowerCase()}${p !== p.toLowerCase() ? ' king' : ''}${origins.has(sq) ? ' movable' : ''}`}
+                draggable={!!can}
+                onDragStart={(e) => { setPath([sq]); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', sq); }}
+              >{p !== p.toLowerCase() ? '♛︎' : ''}</span>
+            )}
+            {vf === 0 && <i className="coord rank">{8 - r}</i>}
+            {vr === 7 && <i className="coord file">{FILES[f]}</i>}
+          </div>
+        );
+      }))}
+    </div>
+  );
+}
+const countPieces = (board, c) => [...board].filter((p) => p.toLowerCase() === c).length;
 
 function Board({ game, me, busy, onMove }) {
   const board = useMemo(() => parsePlacement(game.fen), [game.fen]);
@@ -162,6 +225,8 @@ function GameWindow({ game, me, onClose }) {
   const active = game.status === 'active', myTurn = active && game.turn === (iAmWhite ? 'w' : 'b');
   const board = useMemo(() => (game.fen ? parsePlacement(game.fen) : null), [game.fen]);
   const mat = useMemo(() => (board ? material(board) : { lost: { w: [], b: [] }, score: 0 }), [board]);
+  const isCk = game.game === 'checkers', gm = gameOf(game);
+  const left = isCk && game.board ? { w: countPieces(game.board, 'w'), b: countPieces(game.board, 'b') } : { w: 12, b: 12 }; // peças que ainda restam
   useEffect(() => { listRef.current?.scrollTo({ top: 1e6 }); }, [game.moves.length]);
   useEffect(() => {
     const esc = (e) => { if (e.key === 'Escape') onClose(); };
@@ -191,17 +256,18 @@ function GameWindow({ game, me, onClose }) {
     <div className="chess-modal" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="chess-box">
         <header>
-          <strong><span className="glyph">{'♟\uFE0E'}</span> Xadrez · {me} × {peer}</strong>
+          <strong><span className="glyph">{gm.id !== 'chess' ? gm.icon : '♟\uFE0E'}</span> {gm.name} · {me} × {peer}</strong>
           <button type="button" className="link note-close" title="Fechar (a partida continua)" onClick={onClose}>✕</button>
         </header>
         <div className="chess-body">
           <div className="chess-main">
             <div className="chess-player"><span><i className={`dot ${iAmWhite ? 'b' : 'w'}`} />{peer}</span>
-              <Captured pieces={mat.lost[iAmWhite ? 'w' : 'b']} color={iAmWhite ? 'w' : 'b'} diff={-myScore} />
+              {isCk ? <span className="chess-captured"><i className={`ck-disc ${iAmWhite ? 'b' : 'w'}`} /><small>{left[iAmWhite ? 'b' : 'w']} peças</small></span> : <Captured pieces={mat.lost[iAmWhite ? 'w' : 'b']} color={iAmWhite ? 'w' : 'b'} diff={-myScore} />}
             </div>
-            {game.fen ? <Board game={game} me={me} busy={busy} onMove={(m) => run(() => api.chessMove(game.id, m))} /> : <div className="chess-board empty">Aguardando…</div>}
+            {isCk && game.board ? <CheckersBoard game={game} me={me} busy={busy} onMove={(m) => run(() => api.chessMove(game.id, m))} />
+              : game.fen ? <Board game={game} me={me} busy={busy} onMove={(m) => run(() => api.chessMove(game.id, m))} /> : <div className="chess-board empty">Aguardando…</div>}
             <div className="chess-player"><span><i className={`dot ${iAmWhite ? 'w' : 'b'}`} />{me} (você)</span>
-              <Captured pieces={mat.lost[iAmWhite ? 'b' : 'w']} color={iAmWhite ? 'b' : 'w'} diff={myScore} />
+              {isCk ? <span className="chess-captured"><i className={`ck-disc ${iAmWhite ? 'w' : 'b'}`} /><small>{left[iAmWhite ? 'w' : 'b']} peças</small></span> : <Captured pieces={mat.lost[iAmWhite ? 'b' : 'w']} color={iAmWhite ? 'b' : 'w'} diff={myScore} />}
             </div>
           </div>
           <aside className="chess-side">
@@ -242,6 +308,31 @@ function GameWindow({ game, me, onClose }) {
   );
 }
 
+// ---------- botão 🕹️ do cabeçalho do chat: escolhe o jogo para convidar (ou abre a partida em aberto) ----------
+export function GameInviteButton({ friend, onError }) {
+  const { games } = useChess();
+  const [menu, setMenu] = useState(false);
+  const cur = chessWith(games, friend), curGame = cur && gameOf(cur);
+  const invite = (id) => { setMenu(false); chessStore.invite(friend, id).catch((err) => onError(err.message)); };
+  return (
+    <div className="more-menu">
+      <button
+        type="button" className={`link chess-btn${cur ? ' on' : ''}`} aria-label="Jogos"
+        title={cur ? (cur.status === 'active' ? `Abrir a partida de ${curGame.name.toLowerCase()}` : `Convite de ${curGame.name.toLowerCase()} enviado`) : 'Convidar para um jogo'}
+        onClick={() => (cur ? invite(cur.game) : setMenu((o) => !o))}
+      >🕹️</button>
+      {menu && (
+        <>
+          <div className="more-backdrop" onClick={() => setMenu(false)} />
+          <div className="more-list" onClick={() => setMenu(false)}>
+            {GAMES.map((g) => <button type="button" key={g.id} title={`Convida para uma partida de ${g.name.toLowerCase()} online`} onClick={() => invite(g.id)}>{g.icon} Convidar para {g.name.toLowerCase()}</button>)}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ---------- camada global: convites, partidas em andamento e a janela do jogo ----------
 export function ChessLayer({ me }) {
   const { games, openId, dismissed } = useChess();
@@ -261,7 +352,7 @@ export function ChessLayer({ me }) {
         {err && <div className="chess-card error">{err}</div>}
         {incoming.map((g) => (
           <div key={g.id} className="chess-card invite">
-            <span>♟ <b>{peerOf(g, me)}</b> te convidou para uma partida de xadrez</span>
+            <span>{gameOf(g).icon} <b>{peerOf(g, me)}</b> te convidou para uma partida de {gameOf(g).name.toLowerCase()}</span>
             <div>
               <button type="button" onClick={() => act(async () => { const r = await api.chessAnswer(g.id, 'accept'); chessStore.open(g.id); return r; })}>Aceitar</button>
               <button type="button" className="secondary" onClick={() => act(() => api.chessAnswer(g.id, 'decline'))}>Recusar</button>
@@ -270,7 +361,7 @@ export function ChessLayer({ me }) {
         ))}
         {outgoing.map((g) => (
           <div key={g.id} className="chess-card">
-            <span>♟ Convite enviado para <b>{peerOf(g, me)}</b>… aguardando</span>
+            <span>{gameOf(g).icon} Convite de {gameOf(g).name.toLowerCase()} enviado para <b>{peerOf(g, me)}</b>… aguardando</span>
             <button type="button" className="secondary" onClick={() => act(() => api.chessAnswer(g.id, 'cancel'))}>Cancelar</button>
           </div>
         ))}
@@ -278,14 +369,14 @@ export function ChessLayer({ me }) {
           const mine = g.turn === (g.white === me ? 'w' : 'b');
           return (
             <button type="button" key={g.id} className={`chess-card chip${mine ? ' mine' : ''}`} onClick={() => chessStore.open(g.id)}>
-              ♟ {peerOf(g, me)} · {mine ? 'sua vez!' : 'aguardando o lance'}
+              {gameOf(g).icon} {peerOf(g, me)} · {mine ? 'sua vez!' : 'aguardando o lance'}
             </button>
           );
         })}
         {notices.map((g) => (
           <div key={g.id} className="chess-card">
             <button type="button" className="link" onClick={() => { chessStore.dismiss(g.id); chessStore.open(g.id); }}>
-              ♟ {g.status === 'declined' ? `${peerOf(g, me)} recusou o convite` : `Partida com ${peerOf(g, me)} terminou · ver resultado`}
+              {gameOf(g).icon} {g.status === 'declined' ?`${peerOf(g, me)} recusou o convite` : `Partida com ${peerOf(g, me)} terminou · ver resultado`}
             </button>
             <button type="button" className="link" title="Dispensar" onClick={() => chessStore.dismiss(g.id)}>✕</button>
           </div>

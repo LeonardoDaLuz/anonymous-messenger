@@ -729,6 +729,16 @@ button.chess-card.chip.mine { border-color: var(--md-green); animation: chessPul
   .chess-moves { max-height: 90px; min-height: 60px; }
   .chess-dock { right: 8px; left: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); max-width: none; align-items: stretch; }
 }
+/* damas: peças em disco (bolinha clara/escura; dama com coroa) */
+.chess-board.checkers .sq { cursor: default; }
+.chess-board .cpiece { position: relative; z-index: 1; width: 76%; height: 76%; border-radius: 50% !important; display: flex; align-items: center; justify-content: center; font-size: calc(var(--sq) * .46); line-height: 1; box-shadow: inset 0 0 0 3px rgba(0, 0, 0, .28), 0 3px 0 rgba(0, 0, 0, .5); }
+.chess-board .cpiece.w { background: #f1ece0; color: #b8860b; }
+.chess-board .cpiece.b { background: #b3162c; color: #ffd23f; box-shadow: inset 0 0 0 3px rgba(0, 0, 0, .4), 0 3px 0 rgba(0, 0, 0, .5); }
+.chess-board .cpiece.movable { cursor: pointer; outline: 2px solid rgba(0, 208, 96, .85); outline-offset: 1px; }
+.chess-board.checkers.my-turn .sq.dot { cursor: pointer; }
+.ck-disc { display: inline-block; width: 16px; height: 16px; margin-right: 6px; border-radius: 50% !important; border: 2px solid rgba(0, 0, 0, .4); vertical-align: -3px; }
+.ck-disc.w { background: #f1ece0; } .ck-disc.b { background: #b3162c; }
+.chess-captured small { margin-left: 0; color: var(--md-silver); font-size: 12px; }
 .chess-btn { font-size: 20px; line-height: 1; } .chess-btn.on { color: var(--md-green) !important; }
 
 /* ===== Claude (amigo na lista) ===== */
