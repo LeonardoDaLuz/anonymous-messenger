@@ -1860,10 +1860,13 @@ function Messenger({ me, guest, onLogout }) {
   secretsRef.current = secrets;
   permRef.current = perm;
 
-  // Ausente: o navegador não enxerga o resto do computador, então vale só o que acontece no app. Sem
-  // mexer (mouse, teclado, toque, rolagem) por 2 min, ou com a aba escondida por 2 min, a pessoa fica ausente.
+  // Ausente. Com a Idle Detection API (Chrome/Edge, com permissão) vale o computador todo: 2 min sem mexer em
+  // nada ou tela bloqueada. Sem ela o navegador não enxerga os outros programas, então:
+  // - janela com foco: 5 min sem mexer no app (mouse, teclado, toque, rolagem) = ausente;
+  // - janela sem foco mas visível: a pessoa está usando outro programa no PC, continua online;
+  // - aba escondida/minimizada: ausente depois de 15 min.
   useEffect(() => {
-    const IDLE_MS = 2 * 60 * 1000;
+    const IDLE_MS = 2 * 60 * 1000, FOCUSED_IDLE_MS = 5 * 60 * 1000, HIDDEN_MS = 15 * 60 * 1000;
     let timer;
     const set = (idle) => {
       if (idleRef.current === idle) return;
@@ -1891,14 +1894,21 @@ function Messenger({ me, guest, onLogout }) {
         if (st.state === 'granted') startDetector();
         else if (st.state === 'prompt') {
           // o pedido de permissão exige um gesto do usuário: usa o primeiro clique/toque, uma vez só
-          const ask = () => { window.removeEventListener('pointerdown', ask, true); startDetector(); };
+          const ask = () => { cleanupAsk(); startDetector(); };
           window.addEventListener('pointerdown', ask, true);
-          cleanupAsk = () => window.removeEventListener('pointerdown', ask, true);
+          window.addEventListener('keydown', ask, true);
+          cleanupAsk = () => { window.removeEventListener('pointerdown', ask, true); window.removeEventListener('keydown', ask, true); };
         }
       }).catch(() => {});
     }
     let cleanupAsk = () => {};
-    const arm = () => { clearTimeout(timer); if (!detecting) timer = setTimeout(() => set(true), IDLE_MS); };
+    const arm = () => {
+      clearTimeout(timer);
+      if (detecting) return;
+      if (document.visibilityState !== 'visible') timer = setTimeout(() => set(true), HIDDEN_MS);
+      else if (document.hasFocus()) timer = setTimeout(() => set(true), FOCUSED_IDLE_MS);
+      // visível e sem foco: sem contagem (está mexendo em outra janela)
+    };
     let last = 0;
     const activity = () => {
       if (detecting) return;
@@ -1910,9 +1920,12 @@ function Messenger({ me, guest, onLogout }) {
     };
     const events = ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart', 'pointerdown', 'scroll'];
     events.forEach((e) => window.addEventListener(e, activity, { passive: true, capture: true }));
-    const vis = () => { if (document.visibilityState === 'visible') activity(); };
+    const vis = () => { if (document.visibilityState === 'visible') activity(); else arm(); };
+    // trocou de janela: é atividade no computador; continua online e para a contagem
+    const blur = () => { if (detecting) return; set(false); arm(); };
     document.addEventListener('visibilitychange', vis);
     window.addEventListener('focus', activity);
+    window.addEventListener('blur', blur);
     arm();
     return () => {
       clearTimeout(timer);
@@ -1920,6 +1933,7 @@ function Messenger({ me, guest, onLogout }) {
       events.forEach((e) => window.removeEventListener(e, activity, { capture: true }));
       document.removeEventListener('visibilitychange', vis);
       window.removeEventListener('focus', activity);
+      window.removeEventListener('blur', blur);
     };
   }, []);
 
