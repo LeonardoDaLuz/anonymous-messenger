@@ -733,7 +733,10 @@ button.chess-card.chip.mine { border-color: var(--md-green); animation: chessPul
   .chess-main { --bd: min(calc(100vw - 28px), calc(100dvh - 330px)); }
   .chess-side { width: 100%; max-width: var(--bd); }
   .chess-moves { max-height: 90px; min-height: 60px; }
-  .chess-dock { right: 8px; left: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); max-width: none; align-items: stretch; }
+  /* no celular o aviso fica logo abaixo do cabeçalho (embaixo ele cobria a caixa de mensagem e subia junto com o teclado) e mais compacto */
+  .chess-dock { right: 8px; left: 8px; top: calc(74px + env(safe-area-inset-top)); bottom: auto; max-width: none; align-items: flex-end; gap: 4px; }
+  .chess-dock .chess-card { padding: 6px 10px; font-size: 12px; }
+  button.chess-card.chip { padding: 4px 10px; }
 }
 /* damas: peças em disco (bolinha clara/escura; dama com coroa) */
 .chess-board.checkers .sq { cursor: default; }
