@@ -22,7 +22,15 @@ const AUDIO_RE = /^data:audio\/(webm|ogg|mp4|mpeg|wav|aac|x-m4a)(;codecs=[\w.,-]
 const MAX_IMAGE_CHARS = 512 * 1024;
 // Vídeo/GIF grandes não vão dentro da mensagem: ficam num arquivo cifrado no servidor e a mensagem leva
 // só a referência {"k":"file","id":<uuid>,"m":<mime>,"n":<nome>,"s":<bytes do original>}.
-const FILE_MIMES = new Set(['video/mp4', 'image/gif']);
+// .mov (QuickTime) é quase o mesmo contêiner do MP4: toca no navegador quando os codecs são suportados (H.264/AAC
+// em todos; HEVC só onde houver decodificador). Se não tocar, o player cai para o botão de baixar.
+const VIDEO_MIMES = new Set(['video/mp4', 'video/quicktime']);
+const FILE_MIMES = new Set([...VIDEO_MIMES, 'image/gif']);
+export const isVideoMime = (m) => VIDEO_MIMES.has(m);
+// Tipo usado no Blob para tocar: o Chrome/Firefox recusam "video/quicktime", mas tocam o mesmo arquivo como MP4.
+export const playMime = (m) => (m === 'video/quicktime' ? 'video/mp4' : m);
+// Alguns sistemas não informam o tipo do .mov; deduz pela extensão.
+export const fileType = (file) => file.type || (/\.mov$/i.test(file.name || '') ? 'video/quicktime' : /\.mp4$/i.test(file.name || '') ? 'video/mp4' : '');
 const MIME_RE = /^[a-z0-9][\w.+-]{0,63}\/[a-z0-9][\w.+-]{0,63}$/i;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const THUMB_RE = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
@@ -62,7 +70,7 @@ export function mediaOf(text) {
         // só vídeo MP4 e GIF têm pré-visualização; qualquer outro tipo é um arquivo para baixar
         const inline = FILE_MIMES.has(o.m);
         return {
-          kind: !inline ? 'file' : o.m === 'video/mp4' ? 'video' : 'image',
+          kind: !inline ? 'file' : VIDEO_MIMES.has(o.m) ? 'video' : 'image',
           file: {
             id: o.id, mime: o.m, name, size: o.s, generic: !inline, playable: inline && o.s <= PLAY_LIMIT,
             thumb: inline ? thumb : null, w: dim(o.w), h: dim(o.h), duration,
@@ -189,18 +197,22 @@ const PART_CHUNKS = 8; // blocos por requisição de upload
 const fileAad = (fid, i, last) => enc.encode(`${fid}|${i}|${last ? 1 : 0}`);
 
 // Tipo declarado na mensagem: vídeo MP4 e GIF mantêm o seu; o resto é tratado como arquivo genérico.
-export const fileMime = (file) => (FILE_MIMES.has(file.type) ? file.type : MIME_RE.test(file.type) ? file.type : 'application/octet-stream');
-export const hasPreview = (file) => FILE_MIMES.has(file.type);
+export const fileMime = (file) => { const t = fileType(file); return MIME_RE.test(t) ? t : 'application/octet-stream'; };
+export const hasPreview = (file) => FILE_MIMES.has(fileType(file));
 
 export async function assertMediaFile(file) {
   const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
   const magic = String.fromCharCode(...head);
   if (file.size < 1) throw new Error('Arquivo vazio');
   if (file.size > MAX_FILE) throw new Error('Arquivo grande demais (máx. 2 GB)');
-  if (!FILE_MIMES.has(file.type)) return; // arquivo comum: qualquer conteúdo
-  if (file.type === 'video/mp4' ? magic.slice(4, 8) !== 'ftyp' : magic.slice(0, 4) !== 'GIF8') {
-    throw new Error(file.type === 'video/mp4' ? 'MP4 inválido' : 'GIF inválido');
-  }
+  const type = fileType(file);
+  if (!FILE_MIMES.has(type)) return; // arquivo comum: qualquer conteúdo
+  const box = magic.slice(4, 8);
+  // MP4 começa com "ftyp"; .mov antigos podem começar direto por outros átomos QuickTime
+  const ok = type === 'video/mp4' ? box === 'ftyp'
+    : type === 'video/quicktime' ? ['ftyp', 'moov', 'mdat', 'wide', 'free', 'skip', 'pnot'].includes(box)
+    : magic.slice(0, 4) === 'GIF8';
+  if (!ok) throw new Error(type === 'video/mp4' ? 'MP4 inválido' : type === 'video/quicktime' ? 'MOV inválido' : 'GIF inválido');
 }
 
 // Miniatura (primeiro quadro, JPEG de até 320 px) que vai dentro da mensagem cifrada, para mostrar o vídeo/GIF
@@ -213,8 +225,8 @@ export async function makeThumb(file) {
   let d = 0;
   let cleanup = () => {};
   try {
-    if (file.type === 'video/mp4') {
-      const url = URL.createObjectURL(file);
+    if (VIDEO_MIMES.has(fileType(file))) {
+      const url = URL.createObjectURL(new Blob([file], { type: playMime(fileType(file)) }));
       cleanup = () => URL.revokeObjectURL(url);
       const v = document.createElement('video');
       v.muted = true;

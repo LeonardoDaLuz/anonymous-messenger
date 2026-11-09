@@ -18,7 +18,7 @@ import { shatter, unshatter } from './shatter.js';
 import { loadEmojis, searchEmojis } from './emojiData.js';
 import { speak, playAudio, speechSupported, loadBehavior, saveBehavior, setQuiet, quiet, claimManual, releaseManual } from './speech.js';
 import { syncNotifyKeys, clearNotifyKeys } from './notifyKeys.js';
-import { assertMediaFile, audioMessage, fileMime, hasPreview, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
+import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob } from './avatar.js';
 import { typeIn } from './typewriter.js';
 import { transcribingStore, trackTranscription } from './transcribe.js';
@@ -176,6 +176,7 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom }) {
   const [loaded, setLoaded] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [unplayable, setUnplayable] = useState(false); // navegador não decodifica o vídeo (ex.: .mov em HEVC)
   const made = useRef(null);
   const alive = useRef(true);
 
@@ -190,7 +191,7 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom }) {
     try {
       const key = await deriveKey(secret, saltA, saltB);
       const blob = await fetchDecryptedBlob({
-        url: conv.fileUrl(f.id), fid: f.id, key, size: f.size, mime: f.mime,
+        url: conv.fileUrl(f.id), fid: f.id, key, size: f.size, mime: playMime(f.mime),
         onProgress: (b) => alive.current && setLoaded(b),
       });
       if (!alive.current) return;
@@ -259,12 +260,13 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom }) {
     if (f.playable && f.size <= AUTO_LOAD_BYTES && secret && !url) load();
   }, [f.id, secret]);
 
-  if (url) {
-    return f.mime === 'video/mp4'
-      ? <video src={url} controls loop muted playsInline preload="metadata" />
+  if (url && !unplayable) {
+    return isVideoMime(f.mime)
+      ? <video src={url} controls loop muted playsInline preload="metadata" onError={() => setUnplayable(true)} />
       : <img src={url} alt="GIF" onClick={() => onZoom(url)} />;
   }
-  const icon = f.generic ? '📎' : f.mime === 'video/mp4' ? '🎬' : '🖼️';
+  const icon = f.generic ? '📎' : isVideoMime(f.mime) ? '🎬' : '🖼️';
+  const canPlay = f.playable && !unplayable;
   const fmtDur = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
   const pct = Math.min(100, Math.floor((loaded / f.size) * 100));
   if (f.thumb) {
@@ -277,12 +279,13 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom }) {
           style={f.w && f.h ? { aspectRatio: `${f.w} / ${f.h}` } : undefined}
           disabled={busy}
           title={f.name}
-          onClick={f.playable ? load : save}
+          onClick={canPlay ? load : save}
         >
           <img src={f.thumb} alt={f.name} />
-          <span className="play">{busy ? `${pct}%` : f.playable ? '▶' : '⬇'}</span>
+          <span className="play">{busy ? `${pct}%` : canPlay ? '▶' : '⬇'}</span>
           <span className="meta">{f.duration ? `${fmtDur(f.duration)} · ` : ''}{fmtSize(f.size)}</span>
         </button>
+        {unplayable && <small className="hint">Este navegador não consegue tocar este vídeo; baixe para assistir.</small>}
         {!f.playable && <small className="hint">Grande demais para tocar aqui (máx. {fmtSize(200 * 1024 * 1024)}); baixa já decifrado.</small>}
         {error && <small className="error">{error}</small>}
       </div>
@@ -291,13 +294,14 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom }) {
   return (
     <div className="file-card">
       <span>{icon} {f.name} · {fmtSize(f.size)}</span>
-      {f.playable ? (
+      {unplayable && <small>Este navegador não consegue tocar este vídeo; baixe para assistir.</small>}
+      {canPlay ? (
         <button type="button" disabled={busy} onClick={load}>
-          {busy ? `Baixando… ${Math.min(100, Math.floor((loaded / f.size) * 100))}%` : `▶ Carregar ${f.mime === 'video/mp4' ? 'vídeo' : 'GIF'}`}
+          {busy ? `Baixando… ${Math.min(100, Math.floor((loaded / f.size) * 100))}%` : `▶ Carregar ${isVideoMime(f.mime) ? 'vídeo' : 'GIF'}`}
         </button>
       ) : (
         <>
-          {!f.generic && <small>Grande demais para tocar aqui (máx. {fmtSize(200 * 1024 * 1024)}). É baixado já decifrado.</small>}
+          {!f.generic && !f.playable && <small>Grande demais para tocar aqui (máx. {fmtSize(200 * 1024 * 1024)}). É baixado já decifrado.</small>}
           <button type="button" disabled={busy} onClick={save}>{busy ? `Baixando… ${pct}%` : '⬇ Baixar'}</button>
         </>
       )}
@@ -1143,13 +1147,14 @@ function Chat({
     const job = ++jobId.current;
     const setJob = (text) => setMediaJobs((j) => (j.some((x) => x.id === job) ? j.map((x) => (x.id === job ? { ...x, text } : x)) : [...j, { id: job, text }]));
     try {
-      if (file.type === 'video/mp4' || (file.type === 'image/gif' && file.size > 512 * 1024) || !file.type.startsWith('image/')) {
+      const type = fileType(file);
+      if (isVideoMime(type) || (type === 'image/gif' && file.size > 512 * 1024) || !type.startsWith('image/')) {
         // vídeo/GIF grande: bytes cifrados em blocos (AES-GCM, chave da conversa) e enviados como arquivo
         await assertMediaFile(file);
         const thumb = hasPreview(file) ? await makeThumb(file) : {};
         const fid = crypto.randomUUID();
         const key = await deriveKey(secret, saltA, saltB);
-        const what = file.type === 'video/mp4' ? 'vídeo' : file.type === 'image/gif' ? 'GIF' : 'arquivo';
+        const what = isVideoMime(type) ? 'vídeo' : type === 'image/gif' ? 'GIF' : 'arquivo';
         setJob(`🔒 Cifrando ${what}… 0%`);
         await uploadFile(file, fid, key, (blob, offset, final) => conv.putFilePart(fid, channel, offset, final, blob),
           ({ phase, enc, sent }) => setJob(phase === 'encrypt'
