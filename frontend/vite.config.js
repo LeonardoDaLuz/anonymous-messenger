@@ -22,6 +22,10 @@ export default defineConfig({
         target: 'http://localhost:3000',
         rewrite: (path) => path.slice(basePath.length),
       },
+      [`${basePath}/claude`]: {
+        target: 'http://localhost:4000',
+        rewrite: (path) => path.slice(`${basePath}/claude`.length),
+      },
       [`${basePath}/ws`]: {
         target: 'ws://localhost:3000',
         ws: true,

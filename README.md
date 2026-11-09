@@ -55,6 +55,21 @@ cd backend && npm install && npm start
 cd frontend && npm install && npm run dev
 ```
 
+## Claude no chat
+
+O Claude (Claude Code) aparece como um "amigo" na lista, só para as contas liberadas. O navegador fala direto com o container
+`claude-interceptor` (pelo nginx do frontend, em `/claude/`): o backend emite um **JWT** de 10 minutos com o e-mail já
+confirmado da conta (`POST /api/claude/token`) e o interceptor só aceita se o e-mail do JWT estiver em `CLAUDE_ALLOWED_EMAILS`
+(padrão: as duas contas definidas no `docker-compose.yml`). Cada pedido roda `claude -p` na pasta do projeto e a resposta
+volta em eventos (texto chegando, arquivos editados, comandos).
+
+- `.env`: `CLAUDE_JWT_SECRET` (mín. 32 caracteres, igual para backend e interceptor), `CLAUDE_UID`/`CLAUDE_GID` (dono da pasta do projeto).
+- Login do Claude, uma vez: `docker compose exec -it claude-interceptor claude` (ou `ANTHROPIC_API_KEY` no `.env`).
+- O Claude só trabalha em `/home/anonymous-messenger` (o projeto, montado no mesmo caminho): o container tem o sistema de arquivos
+  só de leitura, as ferramentas de arquivo ficam limitadas à pasta, e `.env` e o login dele são bloqueados.
+- O que ele pode executar sem perguntar: `CLAUDE_ALLOWED_TOOLS` (padrão: editar arquivos, `git`, `npm`, `npx`, `node`, `docker compose`).
+- Para ele reconstruir os containers, é preciso montar o socket do docker (comentado no compose), o que dá acesso total ao servidor.
+
 ## Segurança
 
 - SQL sempre parametrizado; senhas com scrypt (assíncrono); verificação de senha em tempo constante também para logins inexistentes.

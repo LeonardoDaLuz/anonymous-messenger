@@ -302,7 +302,7 @@ const q = {
   deleteSession: db.prepare('DELETE FROM sessions WHERE token_hash = ?'),
   purgeSessions: db.prepare('DELETE FROM sessions WHERE expires_at <= ?'),
   sessionUser: db.prepare(
-    `SELECT u.id, u.login, u.guest FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.login, u.guest, u.email, u.email_verified_at FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`
   ),
 
@@ -1815,6 +1815,25 @@ app.delete('/api/servers/:sid/notes/:id', auth, serverCtx, limitNotes, (req, res
   });
   req.ctx.emit({ type: 'notes', id: req.params.id, deleted: true, from: req.user.login });
   res.json({});
+});
+
+// ---------- acesso ao Claude (claude-interceptor) ----------
+// O navegador fala direto com o claude-interceptor, e quem decide se a pessoa pode é o JWT: aqui ele é emitido (HS256, vale
+// 10 min) com o e-mail JÁ CONFIRMADO da conta; o interceptor confere a assinatura e só aceita se esse e-mail estiver na lista
+// dele. Sem CLAUDE_JWT_SECRET (mín. 32 caracteres) o recurso fica desligado.
+const CLAUDE_JWT_SECRET = process.env.CLAUDE_JWT_SECRET || '';
+const CLAUDE_JWT_TTL = 10 * 60;
+const b64u = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
+function signJwt(payload) {
+  const data = `${b64u({ alg: 'HS256', typ: 'JWT' })}.${b64u(payload)}`;
+  return `${data}.${crypto.createHmac('sha256', CLAUDE_JWT_SECRET).update(data).digest('base64url')}`;
+}
+app.post('/api/claude/token', auth, rateLimit({ windowMs: MIN, max: 60, key: (req) => req.user.id }), (req, res) => {
+  if (CLAUDE_JWT_SECRET.length < 32) return res.status(503).json({ error: 'Claude indisponível' });
+  const { email, email_verified_at: verified } = req.user;
+  if (req.user.guest || !email || !verified) return res.status(403).json({ error: 'Sem e-mail confirmado' });
+  const iat = Math.floor(Date.now() / 1000);
+  res.json({ token: signJwt({ iss: 'anonymous-messenger', aud: 'claude-interceptor', sub: req.user.login, email, email_verified: true, iat, exp: iat + CLAUDE_JWT_TTL }), exp: iat + CLAUDE_JWT_TTL });
 });
 
 // ---------- xadrez ----------

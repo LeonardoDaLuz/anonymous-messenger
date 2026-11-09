@@ -7,6 +7,7 @@ services:
       - PORT=3000
       - DB_PATH=/data/app.db
       - PUBLIC_URL=${PUBLIC_URL:-https://sysware.com.br/anonymous-messenger} # base dos links enviados por e-mail
+      - CLAUDE_JWT_SECRET=${CLAUDE_JWT_SECRET:-} # assina o JWT que libera o chat com o Claude (mín. 32 caracteres; o mesmo valor vai ao claude-interceptor)
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-465}
       - SMTP_USER=${SMTP_USER:-}
@@ -28,6 +29,49 @@ services:
       - WHISPER_LANGUAGE=pt # vazio = detectar o idioma sozinho (mais lento e erra em áudios curtos)
     restart: unless-stopped
 
+  # Claude Code atrás do chat: o navegador fala com ele pelo nginx do frontend (/claude/), com um JWT emitido pelo backend.
+  # Só vale se o e-mail dentro do JWT estiver em CLAUDE_ALLOWED_EMAILS. Cada pedido roda `claude -p` na pasta do projeto,
+  # que é montada no mesmo caminho do host. Login do Claude (uma vez):
+  #   docker compose exec -it claude-interceptor claude        (ou defina ANTHROPIC_API_KEY no .env)
+  claude-interceptor:
+    build:
+      context: ./claude-interceptor
+      args:
+        UID: ${CLAUDE_UID:-1000} # use o uid/gid do dono da pasta do projeto (id -u / id -g)
+        GID: ${CLAUDE_GID:-1000}
+    environment:
+      - CLAUDE_JWT_SECRET=${CLAUDE_JWT_SECRET:-} # o mesmo do backend: só tokens assinados por ele valem
+      - ALLOWED_EMAILS=${CLAUDE_ALLOWED_EMAILS:-leohotluz@gmail.com,sysware@sysware.com.br}
+      - WORKDIR=/home/anonymous-messenger
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - CLAUDE_PERMISSION_MODE=${CLAUDE_PERMISSION_MODE:-acceptEdits}
+      - CLAUDE_ALLOWED_TOOLS=${CLAUDE_ALLOWED_TOOLS:-} # vazio = padrão do serviço (edição, git, npm, docker compose...); "none" = nenhuma extra
+      - CLAUDE_MODEL=${CLAUDE_MODEL:-}
+      - GIT_AUTHOR_NAME=${CLAUDE_GIT_NAME:-Claude}
+      - GIT_AUTHOR_EMAIL=${CLAUDE_GIT_EMAIL:-claude@anonymous-messenger.local}
+      - GIT_COMMITTER_NAME=${CLAUDE_GIT_NAME:-Claude}
+      - GIT_COMMITTER_EMAIL=${CLAUDE_GIT_EMAIL:-claude@anonymous-messenger.local}
+    volumes:
+      - .:/home/anonymous-messenger
+      - claude-home:/home/claude
+      - claude-data:/data
+      # Para o Claude conseguir reconstruir e reiniciar os containers (docker compose up -d --build ...), descomente as
+      # duas linhas abaixo. ATENÇÃO: acesso ao socket do docker equivale a ter acesso total (root) ao servidor.
+      # - /var/run/docker.sock:/var/run/docker.sock
+    # group_add: ["${DOCKER_GID:-999}"] # grupo "docker" do servidor (getent group docker), junto com o socket
+    working_dir: /home/anonymous-messenger
+    # Isolamento: o sistema de arquivos do container é só leitura; só a pasta do projeto, o login do Claude e o histórico são
+    # graváveis. Sem o socket do docker (acima), o Claude não alcança nada fora dessa pasta.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
   frontend:
     build: ./frontend
     ports:
@@ -39,3 +83,5 @@ services:
 
 volumes:
   db-data:
+  claude-home:
+  claude-data:

@@ -22,6 +22,7 @@ import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoM
 import { avatarBlob } from './avatar.js';
 import { typeIn } from './typewriter.js';
 import { NotesTree, NotePage, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
+import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, claudeStore, useClaude } from './Claude.jsx';
 import { ChessLayer, chessStore, chessWith, useChess } from './Chess.jsx';
 import { BoardsList, BoardPage, boardOf, boardRoute, DEFAULT_COLS } from './Board.jsx';
 import { transcribingStore, trackTranscription } from './transcribe.js';
@@ -1802,6 +1803,8 @@ function CreateServer({ onClose, onCreate }) {
 
 function Messenger({ me, guest, onLogout }) {
   useEffect(() => { chessStore.reset(); return () => chessStore.reset(); }, []); // as partidas são de quem está logado
+  const claude = useClaude();
+  useEffect(() => { claudeStore.connect(); return () => claudeStore.disconnect(); }, []); // o Claude só aparece para as contas liberadas
   const [friends, setFriends] = useState([]);
   const [requests, setRequests] = useState([]);
   const [blocked, setBlocked] = useState([]);
@@ -1966,7 +1969,7 @@ function Messenger({ me, guest, onLogout }) {
       setServerView((v) => (v && !sv.some((s) => s.id === v) ? null : v));
       setActive((a) => (isServerKey(a) && !sv.some((s) => serverKey(s.id) === a) ? null : a));
     }
-    setActive((a) => (a && !isServerKey(a) && !f.includes(a) ? null : a));
+    setActive((a) => (a && a !== CLAUDE_KEY && !isServerKey(a) && !f.includes(a) ? null : a)); // a conversa com o Claude não é de um amigo da lista
   }, [guest]);
 
   useEffect(() => {
@@ -2179,7 +2182,7 @@ function Messenger({ me, guest, onLogout }) {
     window.addEventListener('popstate', onHash);
     return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('popstate', onHash); };
   }, []);
-  useEffect(() => { if (active) loadChannels(active).catch(() => {}); }, [active, loadChannels]);
+  useEffect(() => { if (active && active !== CLAUDE_KEY) loadChannels(active).catch(() => {}); }, [active, loadChannels]);
   useEffect(() => { if (viewKey) loadChannels(viewKey).catch(() => {}); }, [viewKey, loadChannels]);
 
   useEffect(() => { refresh().catch(() => {}); }, [refresh]);
@@ -2618,6 +2621,7 @@ function Messenger({ me, guest, onLogout }) {
           </div>
         )}
         <ul>
+          <ClaudeFriend active={active === CLAUDE_KEY} onOpen={() => openChat(CLAUDE_KEY)} />
           <li className={me === active ? 'active' : ''} onClick={() => openChat(me)}>
             <span>📝 Minhas notas</span>
           </li>
@@ -2641,7 +2645,9 @@ function Messenger({ me, guest, onLogout }) {
           </>
         )}
       </aside>
-      {activeBoard ? (
+      {active === CLAUDE_KEY ? (
+        claude.allowed ? <ClaudeChat onBack={() => setActive(null)} /> : <section className="chat empty">{claude.ready ? 'Você não tem acesso ao Claude' : 'Conectando ao Claude…'}</section>
+      ) : activeBoard ? (
         <ErrorBoundary global={false} key={`${active}/board:${activeBoard.board}`}>
           <BoardPage
             key={`${activeBoard.board}|${notesSecret}`}

@@ -138,6 +138,7 @@ export const api = {
   noteViewers: (sid) => request('GET', `/servers/${enc(sid)}/note-viewers`),
   lockNote: (sid, id, locked) => request('POST', `/servers/${enc(sid)}/notes/${enc(id)}/lock`, { locked }),
   linkNoteFile: (sid, id, fid) => request('POST', `/servers/${enc(sid)}/notes/${enc(id)}/files`, { fid }),
+  claudeToken: () => request('POST', '/claude/token'), // JWT de 10 min para falar com o claude-interceptor
   chessGames: () => request('GET', '/chess/games'),
   chessInvite: (login) => request('POST', `/chess/invite/${enc(login)}`),
   chessAnswer: (id, action) => request('POST', `/chess/games/${enc(id)}/${action}`), // accept | decline | cancel | resign
