@@ -1,65 +1,104 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { api } from './api.js';
-import { decryptText, encryptText } from './crypto.js';
+import { api, convApi } from './api.js';
+import { decryptText, deriveKey, encryptText, fetchDecryptedBlob, playMime, uploadFile, PLAY_LIMIT } from './crypto.js';
 import { InlineMd, hasInline } from './markdown.jsx';
 import { htmlToMarkdown } from './htmlToMd.js';
+import { mascotBus } from './mascotBus.js';
 
 // Notas do servidor, no estilo do Notion: páginas em árvore (arrasta uma para dentro da outra) e, dentro de cada
-// página, um editor de blocos. Título e conteúdo vão cifrados com a mesma chave do servidor (vale para todos os
-// canais); o backend só guarda a hierarquia e a ordem.
-// head = {t: título} · body = {v: 1, t: título, b: [{id, type, text, checked?, indent?, ref?}]}
+// página, um editor de blocos. Título, conteúdo e anexos vão cifrados com a mesma chave do servidor (vale para
+// todos os canais); o backend só guarda a hierarquia, a ordem e o cadeado (só leitura).
+// head = {t: título} · body = {v: 1, t: título, b: [bloco]}
+// bloco = {id, type, text, checked?, indent?, ref? (página), rows? (tabela), fid/mime/size/name/w/h? (anexo)}
 
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}${Math.random()}`).replace(/-/g, '').slice(0, 12);
 const emptyBlock = (type = 'text', extra = {}) => ({ id: newId(), type, text: '', ...extra });
 export const noteRoute = (id) => `note:${id}`;
 export const noteIdOf = (ch) => (typeof ch === 'string' && ch.startsWith('note:') ? ch.slice(5) : null);
 const UNTITLED = 'Sem título';
+const fmtSize = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 const TYPES = [
   { type: 'text', label: 'Texto', icon: '¶', hint: 'Parágrafo comum' },
   { type: 'h1', label: 'Título 1', icon: 'H1', hint: '#' },
   { type: 'h2', label: 'Título 2', icon: 'H2', hint: '##' },
   { type: 'h3', label: 'Título 3', icon: 'H3', hint: '###' },
+  { type: 'h4', label: 'Título 4', icon: 'H4', hint: '####' },
+  { type: 'h5', label: 'Título 5', icon: 'H5', hint: '#####' },
   { type: 'bullet', label: 'Lista', icon: '•', hint: '-' },
   { type: 'number', label: 'Lista numerada', icon: '1.', hint: '1.' },
   { type: 'todo', label: 'Tarefa', icon: '☐', hint: '[]' },
   { type: 'quote', label: 'Citação', icon: '❝', hint: '>' },
   { type: 'callout', label: 'Destaque', icon: '💡', hint: '!' },
   { type: 'code', label: 'Código', icon: '</>', hint: '```' },
+  { type: 'table', label: 'Tabela', icon: '▦', hint: 'ou cole uma' },
   { type: 'divider', label: 'Divisor', icon: '—', hint: '---' },
+  { type: 'image', label: 'Imagem', icon: '🖼', hint: 'ou cole um print' },
+  { type: 'video', label: 'Vídeo', icon: '🎬', hint: 'ou cole/arraste' },
+  { type: 'file', label: 'Arquivo', icon: '📎', hint: 'ou cole/arraste' },
   { type: 'page', label: 'Página', icon: '📄', hint: 'Nota dentro desta' },
 ];
+const TYPE_SET = new Set(TYPES.map((t) => t.type));
+const HEADINGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5']);
 const LIST_TYPES = new Set(['bullet', 'number', 'todo']);
-const NO_TEXT = new Set(['divider', 'page']);
-// atalhos de markdown digitados no começo do bloco
+const MEDIA = new Set(['image', 'video', 'file']);
+const NO_TEXT = new Set(['divider', 'page', 'table', ...MEDIA]); // blocos sem campo de texto próprio
+// atalhos de markdown digitados no começo de um bloco de texto
 const SHORTCUTS = [
-  [/^#\s/, 'h1'], [/^##\s/, 'h2'], [/^###\s/, 'h3'], [/^[-*+]\s/, 'bullet'], [/^1[.)]\s/, 'number'],
+  [/^#\s/, 'h1'], [/^##\s/, 'h2'], [/^###\s/, 'h3'], [/^####\s/, 'h4'], [/^#####\s/, 'h5'],
+  [/^[-*+•]\s/, 'bullet'], [/^1[.)]\s/, 'number'],
   [/^\[\s?\]\s/, 'todo'], [/^\[x\]\s/i, 'todo', { checked: true }], [/^>\s/, 'quote'], [/^!\s/, 'callout'], [/^```$/, 'code'],
 ];
 
-// linha de markdown colada -> bloco
+// ---------- colar: texto/markdown -> blocos ----------
+const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const mdCells = (ln) => ln.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
 function lineToBlock(line) {
-  if (/^---+\s*$/.test(line)) return emptyBlock('divider');
-  for (const [re, type, extra] of SHORTCUTS) {
-    if (type !== 'code' && re.test(line)) return { ...emptyBlock(type, extra), text: line.replace(re, '') };
-  }
+  if (/^\s*(---+|\*\*\*+|___+)\s*$/.test(line)) return emptyBlock('divider');
+  const sp = /^[ \t]*/.exec(line)[0].replace(/\t/g, '  ').length, indent = Math.min(4, Math.floor(sp / 2)), t = line.trimStart();
+  const extra = indent ? { indent } : {};
+  let m;
+  if ((m = /^(#{1,6})\s+(.*)$/.exec(t))) return { ...emptyBlock(`h${Math.min(5, m[1].length)}`), text: m[2] };
+  if ((m = /^[-*+•◦▪▫·‣–]\s+\[( |x)\]\s+(.*)$/i.exec(t))) return { ...emptyBlock('todo', { ...extra, ...(m[1] !== ' ' && { checked: true }) }), text: m[2] };
+  if ((m = /^\[( |x)?\]\s+(.*)$/i.exec(t))) return { ...emptyBlock('todo', { ...extra, ...(m[1] && m[1] !== ' ' && { checked: true }) }), text: m[2] };
+  if ((m = /^[-*+•◦▪▫·‣–]\s+(.*)$/.exec(t))) return { ...emptyBlock('bullet', extra), text: m[1] };
+  if ((m = /^(\d+|[a-z])[.)]\s+(.*)$/i.exec(t))) return { ...emptyBlock('number', extra), text: m[2] };
+  if ((m = /^>\s?(.*)$/.exec(t))) return { ...emptyBlock('quote'), text: m[1] };
   return { ...emptyBlock(), text: line };
 }
 function textToBlocks(text) {
-  const out = [], lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const out = [], lines = text.replace(/\r\n?/g, '\n').replace(/ /g, ' ').split('\n');
+  // planilha (Excel/Sheets) colada como texto: colunas separadas por tab
+  const filled = lines.filter((l) => l.trim());
+  if (filled.length > 1 && filled.every((l) => l.includes('\t'))) {
+    const rows = filled.map((l) => l.split('\t'));
+    const cols = Math.max(...rows.map((r) => r.length));
+    return [emptyBlock('table', { rows: rows.map((r) => Array.from({ length: cols }, (_, i) => r[i] ?? '')) })];
+  }
   for (let i = 0; i < lines.length; i++) {
-    if (/^```/.test(lines[i])) { // bloco de código inteiro vira um bloco só
+    const ln = lines[i];
+    if (/^```/.test(ln)) { // bloco de código inteiro vira um bloco só
       const code = [];
       for (i++; i < lines.length && !/^```\s*$/.test(lines[i]); i++) code.push(lines[i]);
       out.push({ ...emptyBlock('code'), text: code.join('\n') });
-    } else if (lines[i].trim() !== '' || (out.length && out[out.length - 1].type !== 'text')) out.push(lineToBlock(lines[i]));
+    } else if (ln.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) { // tabela markdown
+      const rows = [mdCells(ln)];
+      for (i += 2; i < lines.length && lines[i].includes('|') && lines[i].trim(); i++) rows.push(mdCells(lines[i]));
+      i--;
+      const cols = Math.max(...rows.map((r) => r.length));
+      out.push(emptyBlock('table', { rows: rows.map((r) => Array.from({ length: cols }, (_, k) => r[k] ?? '')) }));
+    } else if (ln.trim() !== '') out.push(lineToBlock(ln));
   }
   return out;
 }
 
-const cleanBlocks = (b) => (Array.isArray(b) ? b : []).filter((x) => x && typeof x === 'object' && TYPES.some((t) => t.type === x.type))
-  .map((x) => ({ id: typeof x.id === 'string' ? x.id : newId(), type: x.type, text: typeof x.text === 'string' ? x.text : '',
-    ...(x.checked && { checked: true }), ...(x.indent > 0 && { indent: Math.min(4, x.indent | 0) }), ...(typeof x.ref === 'string' && { ref: x.ref }) }));
+const str = (v, max = 1e6) => (typeof v === 'string' ? v.slice(0, max) : '');
+const cleanBlocks = (b) => (Array.isArray(b) ? b : []).filter((x) => x && typeof x === 'object' && TYPE_SET.has(x.type)).map((x) => ({
+  id: typeof x.id === 'string' ? x.id : newId(), type: x.type, text: str(x.text),
+  ...(x.checked && { checked: true }), ...(x.indent > 0 && { indent: Math.min(4, x.indent | 0) }), ...(typeof x.ref === 'string' && { ref: x.ref }),
+  ...(x.type === 'table' && { rows: (Array.isArray(x.rows) && x.rows.length ? x.rows : [['', ''], ['', '']]).slice(0, 200).map((r) => (Array.isArray(r) ? r : []).slice(0, 30).map((c) => str(c, 10000))) }),
+  ...(MEDIA.has(x.type) && typeof x.fid === 'string' && { fid: x.fid, mime: str(x.mime, 100), size: Number(x.size) || 0, name: str(x.name, 200), w: Number(x.w) || 0, h: Number(x.h) || 0 }),
+}));
 
 // ---------- lista de notas (títulos decifrados) ----------
 export function useNotes(sid, secret, ev) {
@@ -72,7 +111,7 @@ export function useNotes(sid, secret, ev) {
       const raw = await decryptText(n.head, secret, salt, salt);
       let title = null;
       try { title = raw === null ? null : String(JSON.parse(raw).t ?? ''); } catch {}
-      return { ...n, title, locked: raw === null };
+      return { ...n, locked: !!n.locked, title, noKey: raw === null };
     }));
     setNotes(out);
   }, [sid, secret]);
@@ -81,7 +120,7 @@ export function useNotes(sid, secret, ev) {
   return [notes, reload, setNotes];
 }
 
-const titleOf = (n) => (n?.locked ? '🔒 Chave diferente' : n?.title || UNTITLED);
+const titleOf = (n) => (n?.noKey ? '🔒 Chave diferente' : n?.title || UNTITLED);
 const childrenOf = (notes, parent) => (notes ?? []).filter((n) => (n.parent ?? null) === parent).sort((a, b) => a.pos - b.pos);
 const isInside = (notes, id, ancestor) => { // id está dentro de ancestor (ou é ele)?
   const by = new Map((notes ?? []).map((n) => [n.id, n]));
@@ -98,10 +137,11 @@ export async function createNote(sid, secret, parent, title = '') {
 
 // ---------- árvore na lateral ----------
 const openKey = (sid) => `notes-open:${sid}`;
-export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError }) {
+export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError, viewers = {} }) {
   const [open, setOpen] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem(openKey(sid)) || '[]')); } catch { return new Set(); } });
   const [hint, setHint] = useState(null); // { id, where: 'before' | 'inside' | 'after' } ou { id: null } (raiz)
   const drag = useRef(null);
+  const [dragging, setDragging] = useState(false);
   const save = (s) => { setOpen(s); try { localStorage.setItem(openKey(sid), JSON.stringify([...s])); } catch {} };
   const toggle = (id, on) => { const s = new Set(open); if (on ?? !s.has(id)) s.add(id); else s.delete(id); save(s); };
   // a nota aberta sempre aparece: abre as pastas acima dela
@@ -118,7 +158,7 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError }) {
   };
   const drop = (e, target, where) => {
     e.preventDefault(); e.stopPropagation();
-    const id = drag.current; drag.current = null; setHint(null);
+    const id = drag.current; drag.current = null; setHint(null); setDragging(false);
     if (!id || (target && isInside(notes, target.id, id))) return; // não entra nela mesma nem numa filha
     if (!target) { const sib = childrenOf(notes, null).filter((n) => n.id !== id); return move(id, null, (sib.at(-1)?.pos ?? 0) + 1); }
     if (where === 'inside') {
@@ -148,10 +188,9 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError }) {
           className={`note-row${activeId === n.id ? ' active' : ''}${h ? ` drop-${h}` : ''}`}
           style={{ paddingLeft: 6 + depth * 14 }}
           draggable
-          onDragStart={(e) => { drag.current = n.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', titleOf(n)); }}
-          onDragEnd={() => { drag.current = null; setHint(null); }}
+          onDragStart={(e) => { drag.current = n.id; setTimeout(() => setDragging(true), 0); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', titleOf(n)); }}
+          onDragEnd={() => { drag.current = null; setHint(null); setDragging(false); }}
           onDragOver={(e) => over(e, n)}
-          onDragLeave={() => h && setHint(null)}
           onDrop={(e) => drop(e, n, h || 'inside')}
           onClick={() => onOpen(n.id)}
           title={titleOf(n)}
@@ -160,6 +199,8 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError }) {
             {kids.length ? (isOpen ? '▾' : '▸') : '·'}
           </button>
           <span className="note-title">📄 {titleOf(n)}</span>
+          {viewers[n.id]?.length > 0 && <span className="note-viewers-dot" title={`Vendo agora: ${viewers[n.id].join(', ')}`}>👁 {viewers[n.id].length}</span>}
+          {n.locked && <span className="note-lock" title="Travada (só leitura)">🔒</span>}
           <button type="button" className="note-add" title="Nova nota dentro desta" onClick={(e) => { e.stopPropagation(); toggle(n.id, true); onCreate(n.id); }}>+</button>
         </div>
         {isOpen && kids.length > 0 && <ul>{render(n.id, depth + 1)}</ul>}
@@ -169,8 +210,9 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError }) {
 
   return (
     <div
-      className={`notes-tree${hint?.id === null ? ' drop-root' : ''}`}
+      className={`notes-tree${hint?.id === null ? ' drop-root' : ''}${dragging ? ' dragging' : ''}`}
       onDragOver={(e) => { if (drag.current) { e.preventDefault(); if (hint?.id !== null) setHint({ id: null }); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setHint(null); }}
       onDrop={(e) => drop(e, null)}
     >
       {notes === null ? <p className="hint">Carregando…</p> : notes.length === 0 ? <p className="hint">Nenhuma nota ainda.</p> : <ul>{render(null, 0)}</ul>}
@@ -179,44 +221,155 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError }) {
   );
 }
 
+// ---------- anexos (print, vídeo, arquivo): cifrados com a chave do servidor ----------
+const blobUrls = new Map(); // fid -> Promise<url> (cada anexo é baixado e decifrado uma vez só)
+function mediaUrl(sid, secret, b) {
+  const k = `${b.fid}|${secret}`;
+  if (!blobUrls.has(k)) {
+    const salt = `server:${sid}`;
+    const p = deriveKey(secret, salt, salt)
+      .then((key) => fetchDecryptedBlob({ url: convApi({ server: sid }).fileUrl(b.fid), fid: b.fid, key, size: b.size, mime: playMime(b.mime) || 'application/octet-stream' }))
+      .then((blob) => URL.createObjectURL(blob));
+    p.catch(() => blobUrls.delete(k));
+    blobUrls.set(k, p);
+  }
+  return blobUrls.get(k);
+}
+const imageSize = async (file) => { try { const bm = await createImageBitmap(file); const r = { w: bm.width, h: bm.height }; bm.close?.(); return r; } catch { return {}; } };
+
+function NoteMedia({ sid, secret, b, onZoom }) {
+  const [url, setUrl] = useState(null);
+  const [err, setErr] = useState('');
+  const auto = b.type === 'image' || (b.type === 'video' && b.size <= PLAY_LIMIT);
+  const load = () => { setErr(''); mediaUrl(sid, secret, b).then(setUrl, (e) => setErr(e.message)); };
+  useEffect(() => { if (auto && b.fid && !b.pending) load(); }, [b.fid, b.pending, secret]); // só depois que terminou de subir
+  if (b.pending) return <div className="nb-media nb-file-card">⏳ Enviando {b.name}… {b.progress ?? 0}%</div>;
+  if (err) return <div className="nb-media nb-file-card">⚠️ {err} <button type="button" className="link" onClick={load}>tentar de novo</button></div>;
+  if (b.type === 'image') {
+    return url
+      ? <img className="nb-media" src={url} alt={b.name} onClick={() => onZoom(url)} />
+      : <div className="nb-media nb-placeholder" style={b.w && b.h ? { aspectRatio: `${b.w} / ${b.h}`, width: Math.min(b.w, 720) } : undefined}>Carregando imagem…</div>;
+  }
+  if (b.type === 'video' && auto) {
+    return url ? <video className="nb-media" src={url} controls playsInline preload="metadata" /> : <div className="nb-media nb-placeholder">Carregando vídeo…</div>;
+  }
+  const download = async () => {
+    try {
+      const u = url ?? await mediaUrl(sid, secret, b);
+      const a = document.createElement('a'); a.href = u; a.download = b.name || 'arquivo'; document.body.appendChild(a); a.click(); a.remove();
+    } catch (e) { setErr(e.message); }
+  };
+  return (
+    <div className="nb-media nb-file-card">
+      <span>{b.type === 'video' ? '🎬' : '📎'} {b.name || 'arquivo'} · {fmtSize(b.size)}</span>
+      <button type="button" className="secondary" onClick={download}>⬇ Baixar</button>
+    </div>
+  );
+}
+
+// ---------- tabela ----------
+function NoteTable({ b, ro, onChange, onRemove }) {
+  const rows = b.rows;
+  const [cur, setCur] = useState(null); // célula em edição ("r:c"); as outras mostram o texto formatado
+  const set = (r, c, v) => onChange(rows.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)));
+  const cols = rows[0]?.length ?? 0;
+  return (
+    <div className="nb-table-wrap">
+      <table className="nb-table">
+        <tbody>
+          {rows.map((row, r) => (
+            <tr key={r}>
+              {row.map((cell, c) => {
+                const Tag = r === 0 ? 'th' : 'td';
+                return (
+                  <Tag key={c}>
+                    {ro || (cur !== `${r}:${c}` && hasInline(cell)) ? (
+                      <div className="nb-cell-view" tabIndex={ro ? undefined : 0} onFocus={() => !ro && setCur(`${r}:${c}`)} onMouseDown={(e) => { if (ro || e.target.closest('a')) return; e.preventDefault(); setCur(`${r}:${c}`); }}><InlineMd text={cell} /></div>
+                    ) : (
+                      <AutoText value={cell} autoFocus={cur === `${r}:${c}` && hasInline(cell)} onFocus={() => setCur(`${r}:${c}`)} onBlur={() => setCur((x) => (x === `${r}:${c}` ? null : x))} placeholder={r === 0 ? `Coluna ${c + 1}` : ''} onChange={(e) => set(r, c, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) { // Enter desce para a linha de baixo (cria uma no fim)
+                            e.preventDefault();
+                            const td = e.currentTarget.closest('table');
+                            if (r === rows.length - 1) { onChange([...rows, Array(cols).fill('')]); setTimeout(() => td?.querySelectorAll('tr')[r + 1]?.children[c]?.querySelector('textarea')?.focus(), 0); }
+                            else td?.querySelectorAll('tr')[r + 1]?.children[c]?.querySelector('textarea')?.focus();
+                          }
+                        }} />
+                    )}
+                  </Tag>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!ro && (
+        <div className="nb-table-tools">
+          <button type="button" className="link" onClick={() => onChange([...rows, Array(cols).fill('')])}>+ linha</button>
+          <button type="button" className="link" onClick={() => onChange(rows.map((row) => [...row, '']))}>+ coluna</button>
+          <button type="button" className="link" disabled={rows.length < 2} onClick={() => onChange(rows.slice(0, -1))}>− linha</button>
+          <button type="button" className="link" disabled={cols < 2} onClick={() => onChange(rows.map((row) => row.slice(0, -1)))}>− coluna</button>
+          <button type="button" className="link danger" onClick={onRemove}>apagar tabela</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ---------- página da nota (editor de blocos) ----------
-export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate, onDeleted, onBack }) {
+export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Avatar, onOpen, onCreate, onDeleted, onBack }) {
   const salt = `server:${sid}`;
-  const [state, setState] = useState('loading'); // loading | ready | missing | locked
+  const [state, setState] = useState('loading'); // loading | ready | missing | nokey | error
   const [title, setTitle] = useState('');
   const [blocks, setBlocks] = useState([]);
   const [meta, setMeta] = useState(null); // { by, ts }
+  const [locked, setLocked] = useState(false);
   const [saving, setSaving] = useState('');
   const [focus, setFocus] = useState(null); // { id, pos } para aplicar depois do render
   const [editing, setEditing] = useState(null); // bloco com o cursor (mostra o texto cru)
   const [slash, setSlash] = useState(null); // { id, q, i }
   const [dragOver, setDragOver] = useState(null); // índice onde o bloco arrastado vai entrar
+  const [zoom, setZoom] = useState(null);
+  const [fileDrop, setFileDrop] = useState(false);
   const dirty = useRef(false), timer = useRef(0), latest = useRef({ title, blocks }), dragBlock = useRef(null), titleRef = useRef(null);
+  const wantTitle = useRef(false);
+  const picker = useRef(null), pickFor = useRef(null); // seletor de arquivo do /imagem, /vídeo, /arquivo
   latest.current = { title, blocks };
+  const ro = locked;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (first = false) => {
     try {
       const n = await api.note(sid, noteId);
       const raw = await decryptText(n.body, secret, salt, salt);
-      if (raw === null) return setState('locked');
+      if (raw === null) return setState('nokey');
       let o = {};
       try { o = JSON.parse(raw); } catch {}
-      const b = cleanBlocks(o.b);
-      setTitle(typeof o.t === 'string' ? o.t : '');
-      setBlocks(b.length ? b : [emptyBlock()]);
+      const b = cleanBlocks(o.b), t = typeof o.t === 'string' ? o.t : '';
+      setTitle(t);
+      setBlocks((cur) => [...(b.length ? b : [emptyBlock()]), ...cur.filter((x) => x.pending)]); // envios em andamento continuam
       setMeta({ by: n.by, ts: n.ts });
+      setLocked(!!n.locked);
       setState('ready');
+      if (first && !t && !n.locked) wantTitle.current = true; // nota nova: já começa no título (focado depois do render)
     } catch (err) {
       setState(/não encontrada/i.test(err.message) ? 'missing' : 'error');
     }
   }, [sid, noteId, secret]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(true); }, [load]);
+  // avisa que você está vendo esta nota (e repete de tempos em tempos, para valer de novo depois de reconectar)
+  useEffect(() => {
+    const send = () => mascotBus.send?.({ type: 'noteview', server: sid, note: noteId });
+    send();
+    const iv = setInterval(send, 15000);
+    return () => { clearInterval(iv); mascotBus.send?.({ type: 'noteview', server: sid, note: null }); };
+  }, [sid, noteId]);
 
   const flush = useCallback(async () => {
     clearTimeout(timer.current); timer.current = 0;
     if (!dirty.current) return;
     dirty.current = false;
-    const { title: t, blocks: b } = latest.current;
+    const { title: t, blocks: bs } = latest.current;
+    const b = bs.filter((x) => !x.pending).map(({ progress, ...x }) => x);
     setSaving('Salvando…');
     try {
       const head = await encryptText(JSON.stringify({ t }), secret, salt, salt);
@@ -225,7 +378,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
       setMeta({ by: me, ts: r.ts });
       setSaving(dirty.current ? 'Salvando…' : 'Salvo');
     } catch (err) {
-      dirty.current = true;
+      if (!/travada/i.test(err.message)) dirty.current = true;
       setSaving(`Não salvou: ${err.message}`);
     }
   }, [sid, noteId, secret, me]);
@@ -233,9 +386,8 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
   useEffect(() => () => { flush(); }, [flush]); // saiu da nota: grava o que faltou
   useEffect(() => {
     const before = () => { if (dirty.current) flush(); };
-    window.addEventListener('beforeunload', before);
     window.addEventListener('pagehide', before);
-    return () => { window.removeEventListener('beforeunload', before); window.removeEventListener('pagehide', before); };
+    return () => window.removeEventListener('pagehide', before);
   }, [flush]);
 
   // outra pessoa mexeu nesta nota: recarrega (se você não estiver no meio de uma edição) ou some, se apagou
@@ -246,25 +398,62 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
   }, [ev]);
 
   // ----- edição -----
-  const update = (fn) => { setBlocks((bs) => fn(bs)); touch(); };
+  const update = (fn) => { if (ro) return; setBlocks((bs) => fn(bs)); touch(); };
   const patch = (id, p) => update((bs) => bs.map((b) => (b.id === id ? { ...b, ...p } : b)));
-  const insertAfter = (id, nb, pos = 0) => { update((bs) => { const i = bs.findIndex((b) => b.id === id); return [...bs.slice(0, i + 1), ...[].concat(nb), ...bs.slice(i + 1)]; }); setFocus({ id: [].concat(nb).at(-1).id, pos }); };
-  const remove = (id, focusPrev = true) => {
+  const insertAfter = (id, nb, pos = 0) => {
+    if (ro) return;
+    const list = [].concat(nb);
+    update((bs) => { const i = bs.findIndex((b) => b.id === id); return [...bs.slice(0, i + 1), ...list, ...bs.slice(i + 1)]; });
+    const target = list.at(-1);
+    if (!NO_TEXT.has(target.type)) setFocus({ id: target.id, pos });
+  };
+  const remove = (id) => {
     const i = blocks.findIndex((b) => b.id === id);
     const prev = blocks.slice(0, i).reverse().find((b) => !NO_TEXT.has(b.type));
     update((bs) => { const out = bs.filter((b) => b.id !== id); return out.length ? out : [emptyBlock()]; });
-    if (focusPrev && prev) setFocus({ id: prev.id, pos: prev.text.length });
+    if (prev) setFocus({ id: prev.id, pos: prev.text.length });
+  };
+  // troca o bloco (ex.: o "/comando" vazio) pelos novos ou os coloca logo depois dele
+  const placeAt = (b, list) => update((bs) => {
+    const i = bs.findIndex((x) => x.id === b.id);
+    if (i < 0) return [...bs, ...list];
+    const cur = bs[i], empty = cur.type === 'text' && (!cur.text || cur.text.startsWith('/'));
+    return [...bs.slice(0, i), ...(empty ? [] : [cur]), ...list, ...bs.slice(i + 1)];
+  });
+
+  // anexos: sobe cifrado e vira um bloco de imagem/vídeo/arquivo
+  const attach = async (files, at) => {
+    if (ro || !files.length) return;
+    const salt2 = `server:${sid}`, key = await deriveKey(secret, salt2, salt2), conv = convApi({ server: sid });
+    const made = [];
+    for (const file of files) {
+      const type = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : 'file';
+      const fid = crypto.randomUUID();
+      const name = file.name && file.name !== 'image.png' ? file.name : `${type === 'image' ? 'print' : 'arquivo'}-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}${type === 'image' ? `.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}` : ''}`;
+      const nb = emptyBlock(type, { fid, mime: file.type || 'application/octet-stream', size: file.size, name, ...(type === 'image' ? await imageSize(file) : {}), pending: true, progress: 0 });
+      made.push([nb, file]);
+    }
+    if (at) placeAt(at, made.map(([nb]) => nb)); else update((bs) => [...bs, ...made.map(([nb]) => nb)]);
+    for (const [nb, file] of made) {
+      try {
+        await uploadFile(file, nb.fid, key, (blob, offset, final) => conv.putFilePart(nb.fid, 'main', offset, final, blob),
+          ({ enc, sent }) => setBlocks((bs) => bs.map((x) => (x.id === nb.id ? { ...x, progress: Math.round((enc + sent) / 2) } : x))));
+        await api.linkNoteFile(sid, noteId, nb.fid);
+        setBlocks((bs) => bs.map((x) => (x.id === nb.id ? (({ pending, progress, ...rest }) => rest)(x) : x)));
+        touch();
+      } catch (err) {
+        setBlocks((bs) => bs.filter((x) => x.id !== nb.id));
+        setSaving(`Falha ao enviar ${nb.name}: ${err.message}`);
+      }
+    }
   };
 
-  const addPage = async (afterId) => {
+  const addPage = async (b) => {
     try {
       const r = await onCreate(noteId, false);
       if (!r) return;
       const nb = emptyBlock('page', { ref: r.id });
-      if (afterId) {
-        update((bs) => { const i = bs.findIndex((b) => b.id === afterId), cur = bs[i];
-          return cur && !cur.text && cur.type === 'text' ? [...bs.slice(0, i), nb, ...bs.slice(i + 1)] : [...bs.slice(0, i + 1), nb, ...bs.slice(i + 1)]; });
-      } else update((bs) => [...bs, nb]);
+      if (b) placeAt(b, [nb]); else update((bs) => [...bs, nb]);
       await flush();
       onOpen(r.id);
     } catch {}
@@ -272,11 +461,12 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
 
   const setType = (b, type) => {
     setSlash(null);
-    if (type === 'page') { if (b.text.startsWith('/')) patch(b.id, { text: '' }); return addPage(b.id); }
-    if (type === 'divider') {
-      const nb = emptyBlock();
-      update((bs) => { const i = bs.findIndex((x) => x.id === b.id); return [...bs.slice(0, i), { ...b, type: 'divider', text: '' }, nb, ...bs.slice(i + 1)]; });
-      return setFocus({ id: nb.id, pos: 0 });
+    if (type === 'page') return addPage(b);
+    if (MEDIA.has(type)) { pickFor.current = b; picker.current.accept = type === 'image' ? 'image/*' : type === 'video' ? 'video/*' : ''; picker.current.click(); return; }
+    if (type === 'divider' || type === 'table') {
+      const nb = type === 'table' ? emptyBlock('table', { rows: [['', '', ''], ['', '', '']] }) : emptyBlock('divider'), after = emptyBlock();
+      placeAt(b, [nb, after]);
+      return type === 'divider' ? setFocus({ id: after.id, pos: 0 }) : setTimeout(() => document.querySelector(`.note-page [data-table="${nb.id}"] textarea`)?.focus(), 0);
     }
     patch(b.id, { type, text: b.text.startsWith('/') ? '' : b.text, ...(type !== 'todo' && { checked: undefined }) });
     setFocus({ id: b.id, pos: b.text.startsWith('/') ? 0 : b.text.length });
@@ -298,7 +488,19 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
     else if (slash) setSlash(null);
   };
 
-  const slashItems = slash ? TYPES.filter((t) => !slash.q || t.label.toLowerCase().includes(slash.q) || t.type.includes(slash.q)) : [];
+  const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const slashItems = slash ? TYPES.filter((t) => !slash.q || norm(t.label).includes(norm(slash.q)) || t.type.includes(slash.q)) : [];
+
+  // Ctrl+B negrito, Ctrl+I itálico, Ctrl+E código, Ctrl+Shift+X riscado: envolve a seleção com o markdown
+  const wrapSel = (b, el, mark) => {
+    const s = el.selectionStart, e = el.selectionEnd, v = b.text, sel = v.slice(s, e);
+    if (sel.startsWith(mark) && sel.endsWith(mark) && sel.length >= mark.length * 2) { // já formatado: tira
+      patch(b.id, { text: v.slice(0, s) + sel.slice(mark.length, -mark.length) + v.slice(e) });
+      return setFocus({ id: b.id, pos: e - mark.length * 2 });
+    }
+    patch(b.id, { text: `${v.slice(0, s)}${mark}${sel}${mark}${v.slice(e)}` });
+    setFocus({ id: b.id, pos: sel ? e + mark.length * 2 : s + mark.length });
+  };
 
   const keyDown = (e, b, i) => {
     const el = e.currentTarget, s = el.selectionStart, end = el.selectionEnd, v = b.text;
@@ -308,6 +510,10 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
       if (e.key === 'Enter') { e.preventDefault(); return setType(b, slashItems[slash.i].type); }
       if (e.key === 'Escape') { e.preventDefault(); return setSlash(null); }
     }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && b.type !== 'code') {
+      const k = e.key.toLowerCase(), mark = k === 'b' ? '**' : k === 'i' ? '*' : k === 'e' ? '`' : k === 'x' && e.shiftKey ? '~~' : null;
+      if (mark) { e.preventDefault(); return wrapSel(b, el, mark); }
+    }
     if (e.key === 'Tab') {
       e.preventDefault();
       if (b.type === 'code') { patch(b.id, { text: `${v.slice(0, s)}  ${v.slice(end)}` }); return setFocus({ id: b.id, pos: s + 2 }); }
@@ -316,9 +522,9 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
     }
     if (e.key === 'Enter' && !e.shiftKey && b.type !== 'code') {
       e.preventDefault();
-      if (LIST_TYPES.has(b.type) && v === '') return patch(b.id, { type: 'text', checked: undefined }); // Enter na lista vazia sai da lista
+      if (LIST_TYPES.has(b.type) && v === '') return b.indent ? patch(b.id, { indent: b.indent - 1 || undefined }) : patch(b.id, { type: 'text', checked: undefined }); // Enter na lista vazia sai da lista
       const type = LIST_TYPES.has(b.type) ? b.type : 'text';
-      const nb = { ...emptyBlock(type), text: v.slice(end), ...(b.indent && { indent: b.indent }) };
+      const nb = { ...emptyBlock(type), text: v.slice(end), ...(b.indent && LIST_TYPES.has(b.type) && { indent: b.indent }) };
       update((bs) => bs.map((x) => (x.id === b.id ? { ...x, text: v.slice(0, s) } : x)));
       return insertAfter(b.id, nb, 0);
     }
@@ -329,14 +535,14 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
       if (i === 0) return;
       e.preventDefault();
       const prev = blocks[i - 1];
-      if (NO_TEXT.has(prev.type)) return update((bs) => bs.filter((x) => x.id !== prev.id));
+      if (NO_TEXT.has(prev.type)) return v === '' ? remove(b.id) : undefined; // bloco vazio depois de imagem/tabela: some
       update((bs) => bs.filter((x) => x.id !== b.id).map((x) => (x.id === prev.id ? { ...x, text: x.text + v } : x)));
       return setFocus({ id: prev.id, pos: prev.text.length });
     }
     if (e.key === 'Delete' && s === v.length && end === v.length && i < blocks.length - 1) {
       const next = blocks[i + 1];
+      if (NO_TEXT.has(next.type)) return;
       e.preventDefault();
-      if (NO_TEXT.has(next.type)) return update((bs) => bs.filter((x) => x.id !== next.id));
       update((bs) => bs.filter((x) => x.id !== next.id).map((x) => (x.id === b.id ? { ...x, text: v + next.text } : x)));
       return setFocus({ id: b.id, pos: v.length });
     }
@@ -344,8 +550,8 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
     const oneLine = el.scrollHeight <= parseFloat(getComputedStyle(el).lineHeight) * 1.6;
     if (e.key === 'ArrowUp' && s === end && (s === 0 || (oneLine && !v.slice(0, s).includes('\n')))) {
       const prev = blocks.slice(0, i).reverse().find((x) => !NO_TEXT.has(x.type));
-      if (prev) { e.preventDefault(); setFocus({ id: prev.id, pos: Math.min(prev.text.length, s) }); }
-      else if (i === 0 || !prev) { e.preventDefault(); titleRef.current?.focus(); }
+      e.preventDefault();
+      if (prev) setFocus({ id: prev.id, pos: Math.min(prev.text.length, s) }); else titleRef.current?.focus();
     }
     if (e.key === 'ArrowDown' && s === end && (s === v.length || (oneLine && !v.slice(s).includes('\n')))) {
       const next = blocks.slice(i + 1).find((x) => !NO_TEXT.has(x.type));
@@ -355,31 +561,36 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
   };
 
   const paste = (e, b) => {
+    if (ro) return;
+    const files = [...(e.clipboardData.files ?? [])];
+    if (files.length) { e.preventDefault(); return attach(files, b); } // print, vídeo ou arquivo copiado
     if (b.type === 'code') return;
     const html = e.clipboardData.getData('text/html');
     let text = e.clipboardData.getData('text/plain');
-    if (html) { try { text = htmlToMarkdown(html) || text; } catch {} }
-    if (!text.includes('\n')) return;
+    if (html) { try { text = htmlToMarkdown(html, { maxHeading: 5 }) || text; } catch {} }
+    if (!text.includes('\n') && !text.includes('\t')) return;
     e.preventDefault();
     const el = e.currentTarget, s = el.selectionStart, end = el.selectionEnd;
     const parsed = textToBlocks(text);
     if (!parsed.length) return;
-    const before = b.text.slice(0, s), after = b.text.slice(end);
     // 1ª linha cola no bloco atual (se for texto ou se o bloco estava vazio); as outras viram blocos novos
+    const before = b.text.slice(0, s), after = b.text.slice(end);
     const [first, ...rest] = parsed;
-    const merge = first.type === 'text' || before === '';
+    const merge = !NO_TEXT.has(first.type) && (first.type === 'text' || before === '');
     const cur = merge
-      ? { ...b, type: before === '' && first.type !== 'text' ? first.type : b.type, text: before + first.text, ...(first.checked && { checked: true }) }
+      ? { ...b, type: before === '' && first.type !== 'text' ? first.type : b.type, text: before + first.text, ...(first.checked && { checked: true }), ...(first.indent && { indent: first.indent }) }
       : { ...b, text: before };
     const list = merge ? rest : parsed;
-    const last = list.at(-1);
-    const caret = last ? last.text.length : cur.text.length;
-    const tail = last ? [...list.slice(0, -1), { ...last, text: last.text + after }] : [];
-    const head = last ? cur : { ...cur, text: cur.text + after };
-    update((bs) => { const i = bs.findIndex((x) => x.id === b.id); return [...bs.slice(0, i), head, ...tail, ...bs.slice(i + 1)]; });
-    setFocus({ id: last ? last.id : b.id, pos: caret });
+    const lastText = [...list].reverse().find((x) => !NO_TEXT.has(x.type));
+    const tail = after && lastText ? list.map((x) => (x === lastText ? { ...x, text: x.text + after } : x)) : list;
+    const head = after && !lastText ? { ...cur, text: cur.text + after } : cur;
+    const drop = !merge && !cur.text && cur.type === 'text'; // bloco vazio que só recebeu a tabela/lista colada
+    update((bs) => { const i = bs.findIndex((x) => x.id === b.id); return [...bs.slice(0, i), ...(drop ? [] : [head]), ...tail, ...bs.slice(i + 1)]; });
+    const target = lastText ?? (drop ? null : head);
+    if (target) setFocus({ id: target.id, pos: target.text.length - (after && lastText ? after.length : 0) });
   };
 
+  useLayoutEffect(() => { if (state === 'ready' && wantTitle.current) { wantTitle.current = false; titleRef.current?.focus(); } }, [state]);
   // aplica o foco pedido depois do render
   useLayoutEffect(() => {
     if (!focus) return;
@@ -399,7 +610,8 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
     if (dragOver !== at) setDragOver(at);
   };
   const blockDrop = (e) => {
-    e.preventDefault();
+    if (dragBlock.current === null) return;
+    e.preventDefault(); e.stopPropagation();
     const from = dragBlock.current, to = dragOver;
     dragBlock.current = null; setDragOver(null);
     if (from === null || to === null || to === from || to === from + 1) return;
@@ -424,6 +636,14 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
       onDeleted(byId.get(noteId)?.parent ?? null);
     } catch (err) { setSaving(err.message); }
   };
+  const toggleLock = async () => {
+    try {
+      if (!locked) await flush(); // grava o que faltou antes de travar
+      const r = await api.lockNote(sid, noteId, !locked);
+      setLocked(r.locked); setEditing(null); setSlash(null);
+      setSaving(r.locked ? 'Travada: só leitura' : 'Destravada');
+    } catch (err) { setSaving(err.message); }
+  };
 
   let num = 0;
   const header = (
@@ -432,11 +652,24 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
       <strong className="note-crumbs">
         <span>
           {crumbs.map((c) => <span key={c.id}><button type="button" className="link" onClick={() => onOpen(c.id)}>{titleOf(c)}</button> / </span>)}
-          {title || UNTITLED}
+          {locked && '🔒 '}{title || UNTITLED}
         </span>
         <small>{saving || (meta?.by ? `Editado por ${meta.by} · ${new Date(meta.ts).toLocaleString()}` : '')}</small>
       </strong>
-      {state === 'ready' && <button type="button" className="secondary danger" onClick={del}>Apagar</button>}
+      {viewers.length > 0 && (
+        <div className="note-viewers" title={`Vendo agora: ${viewers.map((l) => (l === me ? `${l} (você)` : l)).join(', ')}`}>
+          {viewers.slice(0, 6).map((l) => <span key={l} className={`note-viewer${l === me ? ' me' : ''}`}>{Avatar ? <Avatar login={l} size={26} /> : l[0]}</span>)}
+          {viewers.length > 6 && <span className="note-viewer more">+{viewers.length - 6}</span>}
+        </div>
+      )}
+      {state === 'ready' && (
+        <>
+          <button type="button" className={`secondary note-lock-btn${locked ? ' on' : ''}`} title={locked ? 'Destravar para editar' : 'Travar: ninguém edita até destravar'} onClick={toggleLock}>
+            {locked ? '🔒 Travada' : '🔓 Travar'}
+          </button>
+          <button type="button" className="secondary danger" disabled={locked} onClick={del}>Apagar</button>
+        </>
+      )}
     </header>
   );
 
@@ -445,37 +678,50 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
       <section className="chat note-page">
         {header}
         <div className="note-scroll"><p className="note-empty">
-          {state === 'loading' ? 'Carregando…' : state === 'missing' ? 'Esta nota não existe mais.' : state === 'locked' ? '🔒 Não foi possível abrir: a chave do servidor está diferente da usada nesta nota.' : 'Não foi possível abrir a nota.'}
+          {state === 'loading' ? 'Carregando…' : state === 'missing' ? 'Esta nota não existe mais.' : state === 'nokey' ? '🔒 Não foi possível abrir: a chave do servidor está diferente da usada nesta nota.' : 'Não foi possível abrir a nota.'}
         </p></div>
       </section>
     );
   }
 
   return (
-    <section className="chat note-page">
+    <section className={`chat note-page${ro ? ' readonly' : ''}`}>
       {header}
-      <div className="note-scroll" onClick={(e) => { if (e.target === e.currentTarget) { const last = blocks.at(-1); if (last && last.type === 'text' && !last.text) setFocus({ id: last.id, pos: 0 }); else insertAfter(last.id, emptyBlock(), 0); } }}>
+      <input ref={picker} type="file" hidden multiple onChange={(e) => { const f = [...e.target.files]; e.target.value = ''; attach(f, pickFor.current); pickFor.current = null; }} />
+      <div
+        className={`note-scroll${fileDrop ? ' file-drop' : ''}`}
+        onClick={(e) => { if (ro || e.target !== e.currentTarget) return; const last = blocks.at(-1); if (last && last.type === 'text' && !last.text) setFocus({ id: last.id, pos: 0 }); else insertAfter(last.id, emptyBlock(), 0); }}
+        onDragOver={(e) => { if (!ro && dragBlock.current === null && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setFileDrop(true); } }}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFileDrop(false); }}
+        onDrop={(e) => { if (dragBlock.current !== null || !e.dataTransfer.files.length) return; e.preventDefault(); setFileDrop(false); attach([...e.dataTransfer.files], null); }}
+      >
         <div className="note-doc">
+          {ro && <p className="note-ro-banner">🔒 Nota travada: só leitura. Clique em “Travada” no topo para editar.</p>}
           <AutoText
             inputRef={titleRef}
             className="note-title-input"
             placeholder={UNTITLED}
             value={title}
-            onChange={(e) => { setTitle(e.target.value.replace(/\n/g, ' ')); touch(); }}
+            readOnly={ro}
+            onChange={(e) => { if (ro) return; setTitle(e.target.value.replace(/\n/g, ' ')); touch(); }}
             onKeyDown={(e) => {
+              if (ro) return;
               if (e.key === 'Enter' || (e.key === 'ArrowDown' && e.currentTarget.selectionStart === title.length)) {
                 e.preventDefault();
                 const first = blocks.find((b) => !NO_TEXT.has(b.type));
-                if (e.key === 'Enter' || !first) { const nb = emptyBlock(); update((bs) => [nb, ...bs]); setFocus({ id: nb.id, pos: 0 }); }
-                else setFocus({ id: first.id, pos: 0 });
+                if (e.key === 'Enter' && blocks[0] && !(blocks[0].type === 'text' && !blocks[0].text)) { const nb = emptyBlock(); update((bs) => [nb, ...bs]); setFocus({ id: nb.id, pos: 0 }); }
+                else if (first) setFocus({ id: first.id, pos: 0 });
+                else { const nb = emptyBlock(); update((bs) => [nb, ...bs]); setFocus({ id: nb.id, pos: 0 }); }
               }
             }}
           />
           <div className="note-blocks" onDragOver={(e) => dragBlock.current !== null && e.preventDefault()} onDrop={blockDrop}>
             {blocks.map((b, i) => {
               num = b.type === 'number' ? (blocks[i - 1]?.type === 'number' && (blocks[i - 1].indent ?? 0) === (b.indent ?? 0) ? num + 1 : 1) : 0;
-              const showRaw = editing === b.id || !b.text || !hasInline(b.text) || b.type === 'code';
+              const showRaw = !ro && (editing === b.id || !b.text || !hasInline(b.text) || b.type === 'code');
               const page = b.type === 'page' ? byId.get(b.ref) : null;
+              const label = TYPES.find((t) => t.type === b.type)?.label;
+              const delKey = (e) => { if (!ro && (e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); remove(b.id); } };
               return (
                 <div
                   key={b.id}
@@ -483,30 +729,39 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
                   style={b.indent ? { marginLeft: b.indent * 24 } : undefined}
                   onDragOver={(e) => blockDragOver(e, i)}
                 >
-                  <div className="nb-gutter">
-                    <button type="button" tabIndex={-1} title="Novo bloco abaixo (digite / para escolher o tipo)" onClick={() => insertAfter(b.id, emptyBlock(), 0)}>+</button>
-                    <span
-                      className="nb-handle" title="Arraste para mover" draggable
-                      onDragStart={(e) => { dragBlock.current = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', b.text); e.dataTransfer.setDragImage(e.currentTarget.parentElement.parentElement, 0, 0); }}
-                      onDragEnd={() => { dragBlock.current = null; setDragOver(null); }}
-                    >⋮⋮</span>
-                  </div>
-                  {b.type === 'bullet' && <span className="nb-mark">•</span>}
+                  {!ro && (
+                    <div className="nb-gutter">
+                      <button type="button" tabIndex={-1} title="Novo bloco abaixo (digite / para escolher o tipo)" onClick={() => insertAfter(b.id, emptyBlock(), 0)}>+</button>
+                      <span
+                        className="nb-handle" title="Arraste para mover" draggable
+                        onDragStart={(e) => { dragBlock.current = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', b.text); e.dataTransfer.setDragImage(e.currentTarget.parentElement.parentElement, 0, 0); }}
+                        onDragEnd={() => { dragBlock.current = null; setDragOver(null); }}
+                      >⋮⋮</span>
+                    </div>
+                  )}
+                  {b.type === 'bullet' && <span className="nb-mark">{['•', '◦', '▪'][(b.indent ?? 0) % 3]}</span>}
                   {b.type === 'number' && <span className="nb-mark">{num}.</span>}
-                  {b.type === 'todo' && <input type="checkbox" className="nb-check" checked={!!b.checked} onChange={(e) => patch(b.id, { checked: e.target.checked || undefined })} />}
+                  {b.type === 'todo' && <input type="checkbox" className="nb-check" checked={!!b.checked} disabled={ro} onChange={(e) => patch(b.id, { checked: e.target.checked || undefined })} />}
                   {b.type === 'callout' && <span className="nb-mark">💡</span>}
                   {b.type === 'divider' ? (
-                    <hr data-block={b.id} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); remove(b.id); } }} />
+                    <hr data-block={b.id} tabIndex={0} onKeyDown={delKey} />
                   ) : b.type === 'page' ? (
-                    <button type="button" data-block={b.id} className="nb-pagelink" onClick={() => page && onOpen(page.id)} onKeyDown={(e) => { if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); remove(b.id); } }}>
+                    <button type="button" data-block={b.id} className="nb-pagelink" onClick={() => page && onOpen(page.id)} onKeyDown={delKey}>
                       📄 {page ? titleOf(page) : 'Nota apagada'}
                     </button>
+                  ) : b.type === 'table' ? (
+                    <div data-table={b.id} className="nb-grow"><NoteTable b={b} ro={ro} onChange={(rows) => patch(b.id, { rows })} onRemove={() => remove(b.id)} /></div>
+                  ) : MEDIA.has(b.type) ? (
+                    <div data-block={b.id} tabIndex={0} className="nb-grow nb-media-wrap" onKeyDown={delKey}>
+                      <NoteMedia sid={sid} secret={secret} b={b} onZoom={setZoom} />
+                      {!ro && !b.pending && <button type="button" className="nb-media-del" title="Remover" onClick={() => remove(b.id)}>✕</button>}
+                    </div>
                   ) : showRaw ? (
                     <AutoText
                       data-block={b.id}
                       className="nb-text"
                       value={b.text}
-                      placeholder={editing === b.id ? (b.type === 'text' ? 'Digite / para comandos' : TYPES.find((t) => t.type === b.type)?.label) : b.type.startsWith('h') ? TYPES.find((t) => t.type === b.type)?.label : ''}
+                      placeholder={editing === b.id ? (b.type === 'text' ? 'Digite / para comandos · Ctrl+B negrito' : label) : HEADINGS.has(b.type) ? label : ''}
                       spellCheck={b.type !== 'code'}
                       onFocus={() => setEditing(b.id)}
                       onBlur={() => { setEditing((x) => (x === b.id ? null : x)); setTimeout(() => setSlash((sl) => (sl?.id === b.id ? null : sl)), 150); }}
@@ -514,9 +769,11 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
                       onKeyDown={(e) => keyDown(e, b, i)}
                       onPaste={(e) => paste(e, b)}
                     />
+                  ) : b.type === 'code' ? (
+                    <pre className="nb-text">{b.text}</pre>
                   ) : (
-                    <div className="nb-text nb-view" onMouseDown={(e) => { if (e.target.closest('a')) return; e.preventDefault(); setFocus({ id: b.id, pos: b.text.length }); setEditing(b.id); }}>
-                      <InlineMd text={b.text} />
+                    <div className="nb-text nb-view" onMouseDown={(e) => { if (ro || e.target.closest('a')) return; e.preventDefault(); setFocus({ id: b.id, pos: b.text.length }); setEditing(b.id); }}>
+                      {b.text ? <InlineMd text={b.text} /> : ' '}
                     </div>
                   )}
                   {slash?.id === b.id && slashItems.length > 0 && (
@@ -538,9 +795,10 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, onOpen, onCreate,
               {subpages.map((n) => <button type="button" key={n.id} className="nb-pagelink" onClick={() => onOpen(n.id)}>📄 {titleOf(n)}</button>)}
             </div>
           )}
-          <button type="button" className="link note-new-sub" onClick={() => addPage(null)}>+ Nova nota dentro desta</button>
+          {!ro && <button type="button" className="link note-new-sub" onClick={() => addPage(null)}>+ Nova nota dentro desta</button>}
         </div>
       </div>
+      {zoom && <div className="lightbox" onClick={() => setZoom(null)}><img src={zoom} alt="" /></div>}
     </section>
   );
 }
@@ -550,6 +808,6 @@ function AutoText({ inputRef, ...props }) {
   const ref = useRef(null);
   const fit = () => { const el = ref.current; if (el) { el.style.height = '0'; el.style.height = `${el.scrollHeight}px`; } };
   useLayoutEffect(fit, [props.value]);
-  useEffect(() => { const ro = new ResizeObserver(fit); ro.observe(ref.current); return () => ro.disconnect(); }, []);
+  useEffect(() => { const ro = new ResizeObserver(() => requestAnimationFrame(fit)); ro.observe(ref.current); return () => ro.disconnect(); }, []);
   return <textarea rows={1} ref={(el) => { ref.current = el; if (inputRef) inputRef.current = el; }} {...props} />;
 }

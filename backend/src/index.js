@@ -213,6 +213,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS notes (
   updated_at INTEGER NOT NULL
 )`);
 db.exec('CREATE INDEX IF NOT EXISTS notes_server ON notes (server_id)');
+try { db.exec('ALTER TABLE notes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0'); } catch {} // cadeado: só leitura até alguém destravar
 db.exec('CREATE INDEX IF NOT EXISTS files_conv ON files (conv, channel)');
 db.exec('CREATE INDEX IF NOT EXISTS files_message ON files (message_id)');
 db.exec('CREATE INDEX IF NOT EXISTS messages_conv_channel_ts ON messages (conv, channel, ts)');
@@ -391,9 +392,11 @@ const q = {
   insertServer: db.prepare('INSERT INTO servers (id, name, icon, color, owner_id) VALUES (?, ?, ?, ?, ?)'),
   serverById: db.prepare('SELECT * FROM servers WHERE id = ?'),
   deleteServer: db.prepare('DELETE FROM servers WHERE id = ?'),
-  notesOf: db.prepare('SELECT n.id, n.parent_id AS parent, n.pos, n.head, n.updated_at AS ts, u.login AS by FROM notes n LEFT JOIN users u ON u.id = n.updated_by WHERE n.server_id = ? ORDER BY n.pos'),
-  noteById: db.prepare('SELECT n.id, n.parent_id AS parent, n.pos, n.head, n.body, n.updated_at AS ts, u.login AS by FROM notes n LEFT JOIN users u ON u.id = n.updated_by WHERE n.id = ? AND n.server_id = ?'),
-  noteParent: db.prepare('SELECT parent_id AS parent FROM notes WHERE id = ? AND server_id = ?'),
+  notesOf: db.prepare('SELECT n.id, n.parent_id AS parent, n.pos, n.head, n.locked, n.updated_at AS ts, u.login AS by FROM notes n LEFT JOIN users u ON u.id = n.updated_by WHERE n.server_id = ? ORDER BY n.pos'),
+  noteById: db.prepare('SELECT n.id, n.parent_id AS parent, n.pos, n.head, n.body, n.locked, n.updated_at AS ts, u.login AS by FROM notes n LEFT JOIN users u ON u.id = n.updated_by WHERE n.id = ? AND n.server_id = ?'),
+  noteParent: db.prepare('SELECT parent_id AS parent, locked FROM notes WHERE id = ? AND server_id = ?'),
+  lockNote: db.prepare('UPDATE notes SET locked = ?, updated_by = ?, updated_at = ? WHERE id = ? AND server_id = ?'),
+  linkNoteFile: db.prepare("UPDATE files SET message_id = ?, channel = 'notes' WHERE id = ? AND conv = ? AND user_id = ? AND complete = 1 AND message_id IS NULL"),
   countNotes: db.prepare('SELECT COUNT(*) AS n FROM notes WHERE server_id = ?'),
   maxNotePos: db.prepare('SELECT MAX(pos) AS p FROM notes WHERE server_id = ? AND parent_id IS ?'),
   insertNote: db.prepare('INSERT INTO notes (id, server_id, parent_id, pos, head, body, created_by, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
@@ -1667,8 +1670,11 @@ app.put('/api/servers/:sid/notes/:id', auth, serverCtx, limitNotes, (req, res) =
   const sid = req.ctx.server.id;
   const head = noteStr(req.body?.head, MAX_NOTE_HEAD), body = noteStr(req.body?.body, MAX_NOTE_BODY);
   if (!head || !body) return res.status(400).json({ error: 'Nota inválida (ou grande demais)' });
+  const cur = q.noteParent.get(req.params.id, sid);
+  if (!cur) return res.status(404).json({ error: 'Nota não encontrada' });
+  if (cur.locked) return res.status(423).json({ error: 'Nota travada (só leitura)' });
   const now = Date.now();
-  if (!q.updateNote.run(head, body, req.user.id, now, req.params.id, sid).changes) return res.status(404).json({ error: 'Nota não encontrada' });
+  q.updateNote.run(head, body, req.user.id, now, req.params.id, sid);
   req.ctx.emit({ type: 'notes', id: req.params.id, from: req.user.login });
   res.json({ ts: now });
 });
@@ -1686,11 +1692,69 @@ app.patch('/api/servers/:sid/notes/:id', auth, serverCtx, limitNotes, (req, res)
   res.json({});
 });
 
+// quem está com cada nota aberta agora (efêmero, pelo WebSocket): [[login, noteId], ...]
+function noteViewersOf(sid) {
+  const out = [];
+  for (const m of q.membersOf.all(sid)) {
+    const seen = new Set();
+    for (const ws of sockets.get(m.login) ?? []) {
+      const v = ws.noteView;
+      if (v?.sid === sid && !seen.has(v.note)) { seen.add(v.note); out.push([m.login, v.note]); }
+    }
+  }
+  return out;
+}
+function emitNoteViewers(sid) {
+  const viewers = noteViewersOf(sid);
+  for (const m of q.membersOf.all(sid)) push(m.login, { type: 'noteviewers', server: sid, viewers });
+}
+function setNoteView(user, ws, m) {
+  const now = Date.now();
+  if (now - (ws.noteViewAt ?? 0) < 200) return; // no máximo ~5 por segundo
+  ws.noteViewAt = now;
+  const sid = typeof m.server === 'string' ? m.server : null, note = typeof m.note === 'string' && UUID_RE.test(m.note) ? m.note : null;
+  const prev = ws.noteView;
+  const next = sid && note && q.isMember.get(sid, user.id) && q.noteParent.get(note, sid) ? { sid, note } : null;
+  if (prev?.sid === next?.sid && prev?.note === next?.note) return;
+  ws.noteView = next;
+  if (prev && prev.sid !== next?.sid) emitNoteViewers(prev.sid);
+  if (next) emitNoteViewers(next.sid);
+}
+app.get('/api/servers/:sid/note-viewers', auth, serverCtx, (req, res) => res.json(noteViewersOf(req.ctx.server.id)));
+
+// cadeado: qualquer membro trava (só leitura, ninguém salva nem apaga) ou destrava
+app.post('/api/servers/:sid/notes/:id/lock', auth, serverCtx, limitNotes, (req, res) => {
+  const sid = req.ctx.server.id, locked = req.body?.locked ? 1 : 0, now = Date.now();
+  if (!q.lockNote.run(locked, req.user.id, now, req.params.id, sid).changes) return res.status(404).json({ error: 'Nota não encontrada' });
+  req.ctx.emit({ type: 'notes', id: req.params.id, from: req.user.login });
+  res.json({ locked: !!locked, ts: now });
+});
+
+// prints e vídeos da nota: sobem cifrados pela rota de arquivos do servidor e aqui ficam presos à nota
+// (não somem como envio pendente nem ao limpar um canal; saem junto quando a nota é apagada)
+app.post('/api/servers/:sid/notes/:id/files', auth, serverCtx, limitNotes, (req, res) => {
+  const sid = req.ctx.server.id, fid = req.body?.fid;
+  const note = q.noteParent.get(req.params.id, sid);
+  if (!note) return res.status(404).json({ error: 'Nota não encontrada' });
+  if (note.locked) return res.status(423).json({ error: 'Nota travada (só leitura)' });
+  if (typeof fid !== 'string' || !UUID_RE.test(fid) || !q.linkNoteFile.run(`note:${req.params.id}`, fid, req.ctx.conv, req.user.id).changes) {
+    return res.status(400).json({ error: 'Arquivo inválido' });
+  }
+  res.json({});
+});
+
 app.delete('/api/servers/:sid/notes/:id', auth, serverCtx, limitNotes, (req, res) => {
   const sid = req.ctx.server.id;
-  if (!q.noteParent.get(req.params.id, sid)) return res.status(404).json({ error: 'Nota não encontrada' });
+  const note = q.noteParent.get(req.params.id, sid);
+  if (!note) return res.status(404).json({ error: 'Nota não encontrada' });
+  const locked = (id) => q.noteParent.get(id, sid)?.locked || q.childNotes.all(id, sid).some((c) => locked(c.id));
+  if (locked(req.params.id)) return res.status(423).json({ error: 'Esta nota (ou uma dentro dela) está travada; destrave antes de apagar' });
   tx(() => {
-    const drop = (id) => { q.childNotes.all(id, sid).forEach((c) => drop(c.id)); q.deleteNote.run(id, sid); };
+    const drop = (id) => {
+      q.childNotes.all(id, sid).forEach((c) => drop(c.id));
+      dropFiles(q.fileIdsOfMessage, q.deleteFilesOfMessage, `note:${id}`);
+      q.deleteNote.run(id, sid);
+    };
     drop(req.params.id);
   });
   req.ctx.emit({ type: 'notes', id: req.params.id, deleted: true, from: req.user.login });
@@ -1925,9 +1989,11 @@ server.on('upgrade', (req, socket, head) => {
         const m = JSON.parse(raw);
         if (m?.type === 'idle' && typeof m.idle === 'boolean') { ws.idle = m.idle; updateIdle(session.user); }
         else if (m?.type === 'mascot') relayMascot(session.user, ws, m);
+        else if (m?.type === 'noteview') setNoteView(session.user, ws, m);
       } catch {}
     });
     ws.on('close', () => {
+      if (ws.noteView) { const sid = ws.noteView.sid; ws.noteView = null; emitNoteViewers(sid); }
       const set = sockets.get(login);
       set.delete(ws);
       if (set.size > 0) return updateIdle(session.user);

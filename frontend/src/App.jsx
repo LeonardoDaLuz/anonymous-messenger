@@ -1812,7 +1812,8 @@ function Messenger({ me, guest, onLogout }) {
   const [typingEv, setTypingEv] = useState(null);
   const [editEv, setEditEv] = useState(null);
   const [bgEv, setBgEv] = useState(null);
-  const [notesEv, setNotesEv] = useState(null); // alguém criou/editou/moveu/apagou uma nota de servidor
+  const [notesEv, setNotesEv] = useState(null);
+  const [noteViewers, setNoteViewers] = useState({}); // servidor -> [[login, nota]] (quem está com cada nota aberta) // alguém criou/editou/moveu/apagou uma nota de servidor
   const [deleteEv, setDeleteEv] = useState(null);
   const [avatars, setAvatars] = useState({});
   const [online, setOnline] = useState(() => new Set());
@@ -2218,6 +2219,7 @@ function Messenger({ me, guest, onLogout }) {
         if (ev.type === 'read') setReadEv(ev);
         if (ev.type === 'typing' && ev.from !== me) setTypingEv(ev);
         if (ev.type === 'notes') setNotesEv({ ...ev, n: Date.now() });
+        if (ev.type === 'noteviewers' && Array.isArray(ev.viewers)) setNoteViewers((v) => ({ ...v, [ev.server]: ev.viewers }));
         if (ev.type === 'channels' && (key === activeRef.current || key === viewKeyRef.current)) loadChannels(key).catch(() => {});
         if (ev.type === 'friend' || ev.type === 'request' || ev.type === 'servers') refresh().catch(() => {});
         if (ev.type === 'request' && permRef.current === 'granted' && !document.hasFocus()) {
@@ -2285,6 +2287,12 @@ function Messenger({ me, guest, onLogout }) {
   const notesSecret = notesSid ? secrets[serverKey(notesSid)] || DEFAULT_SECRET : '';
   const [notes, reloadNotes] = useNotes(notesSid, notesSecret, notesEv);
   const activeNote = activeServer ? noteIdOf(activeChannel) : null;
+  useEffect(() => { if (notesSid) api.noteViewers(notesSid).then((v) => setNoteViewers((x) => ({ ...x, [notesSid]: v })), () => {}); }, [notesSid]);
+  const viewersByNote = useMemo(() => {
+    const out = {};
+    for (const [login, note] of noteViewers[notesSid] ?? []) (out[note] ||= []).push(login);
+    return out;
+  }, [noteViewers, notesSid]);
   const openNote = (id) => (activeServer && active === serverKey(notesSid) ? openChannel(noteRoute(id)) : (setChannelOf((c) => ({ ...c, [serverKey(notesSid)]: noteRoute(id) })), openChat(serverKey(notesSid), noteRoute(id))));
   const newNote = async (parent, open = true) => {
     try {
@@ -2494,7 +2502,7 @@ function Messenger({ me, guest, onLogout }) {
               Notas
               <button type="button" className="link" title="Nova nota" onClick={() => newNote(null)}><PlusIcon /></button>
             </h3>
-            <NotesTree key={view.id} sid={view.id} notes={notes} activeId={active === viewKey ? noteIdOf(activeChannel) : null} onOpen={openNote} onCreate={(parent) => newNote(parent)} onError={(m) => say(m, true)} />
+            <NotesTree key={view.id} sid={view.id} notes={notes} activeId={active === viewKey ? noteIdOf(activeChannel) : null} onOpen={openNote} onCreate={(parent) => newNote(parent)} onError={(m) => say(m, true)} viewers={viewersByNote} />
             <h3 className="side-title">Membros — {members.length}</h3>
             <ul>
               {members.map((m) => (
@@ -2586,6 +2594,8 @@ function Messenger({ me, guest, onLogout }) {
             me={me}
             notes={notes}
             ev={notesEv}
+            viewers={(noteViewers[activeServer.id] ?? []).filter(([, n]) => n === activeNote).map(([l]) => l)}
+            Avatar={Avatar}
             onOpen={openNote}
             onCreate={newNote}
             onDeleted={(parent) => { reloadNotes().catch(() => {}); openChannel(parent ? noteRoute(parent) : 'main'); }}

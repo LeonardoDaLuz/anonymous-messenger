@@ -3,7 +3,7 @@
 const BLOCK = new Set(['P', 'DIV', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'ASIDE', 'FIGURE']);
 const FORMAT = /<(strong|b|em|i|del|s|strike|code|pre|a|h[1-6]|ul|ol|li|blockquote|hr|table)[\s>]/i;
 
-export function htmlToMarkdown(html) {
+export function htmlToMarkdown(html, { maxHeading = 3 } = {}) {
   if (typeof html !== 'string' || !FORMAT.test(html)) return null;
   const doc = new DOMParser().parseFromString(html, 'text/html');
   doc.querySelectorAll('script,style,head,noscript,svg,button').forEach((n) => n.remove());
@@ -55,7 +55,7 @@ export function htmlToMarkdown(html) {
         return /^https?:\/\//i.test(href) && text ? (text === href ? href : `[${text}](${href})`) : text;
       }
       case 'H1': case 'H2': case 'H3': case 'H4': case 'H5': case 'H6':
-        return `\n\n${'#'.repeat(Math.min(3, +t[1]))} ${inline(n).trim()}\n\n`;
+        return `\n\n${'#'.repeat(Math.min(maxHeading, +t[1]))} ${inline(n).trim()}\n\n`;
       case 'UL': case 'OL': return `\n\n${list(n, 0)}\n\n`;
       case 'BLOCKQUOTE': return `\n\n${inline(n).trim().split('\n').map((l) => `> ${l}`).join('\n')}\n\n`;
       case 'TABLE': return table(n);
