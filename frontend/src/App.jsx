@@ -22,6 +22,7 @@ import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoM
 import { avatarBlob } from './avatar.js';
 import { typeIn } from './typewriter.js';
 import { NotesTree, NotePage, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
+import { ChessLayer, chessStore, chessWith, useChess } from './Chess.jsx';
 import { BoardsList, BoardPage, boardOf, boardRoute, DEFAULT_COLS } from './Board.jsx';
 import { transcribingStore, trackTranscription } from './transcribe.js';
 import { useP2P, P2PPanel } from './p2p.jsx';
@@ -743,6 +744,7 @@ function Chat({
   const [plain, setPlain] = useState({});
   const [hasText, setHasText] = useState(false); // a caixa de mensagem tem algo digitado
   const [error, setError] = useState('');
+  const chessGame = chessWith(useChess().games, friend); // convite ou partida de xadrez em aberto com este amigo
   const [mediaJobs, setMediaJobs] = useState([]); // envios de mídia grande em andamento: { id, text } ('Codificando vídeo…' / 'Enviando…')
   const jobId = useRef(0);
   const [zoom, setZoom] = useState(null);
@@ -1373,6 +1375,9 @@ function Chat({
         )}
          {onRegister && <button type="button" className="link" title="Criar sua conta" onClick={onRegister}>Cadastrar</button>}
          {!server && !self && <button type="button" className="link" title="Chamada de áudio" disabled={callBusy} onClick={onCall}>📞</button>}
+         {!server && !self && (
+           <button type="button" className={`link chess-btn${chessGame ? ' on' : ''}`} title={chessGame ? (chessGame.status === 'active' ? 'Abrir a partida de xadrez' : 'Convite de xadrez enviado') : 'Convidar para uma partida de xadrez'} onClick={() => chessStore.invite(friend).catch((err) => setError(err.message))}>{'♟\uFE0E'}</button>
+         )}
         {(
           <div className="more-menu">
             <button type="button" className="link" title="Mais opções" aria-label="Mais opções" onClick={() => setMenuOpen((o) => !o)}>⋮</button>
@@ -1388,6 +1393,11 @@ function Chat({
                         <path d="M4 8c-1 2.5-1 5.5 0 8M20 8c1 2.5 1 5.5 0 8" />
                       </svg>
                       Chamar a atenção
+                    </button>
+                  )}
+                  {!server && !self && (
+                    <button type="button" title="Convida para uma partida de xadrez online" onClick={() => chessStore.invite(friend).catch((err) => setError(err.message))}>
+                      {chessGame ? (chessGame.status === 'active' ? '♟ Abrir a partida de xadrez' : '♟ Convite de xadrez enviado') : '♟ Convidar para xadrez'}
                     </button>
                   )}
                   {!server && <button type="button" title={self ? 'Envia direto para outro aparelho seu, sem passar pelo servidor' : 'Envia direto para o amigo (ele precisa estar online), sem passar pelo servidor'} onClick={() => p2pInput.current?.click()}>Enviar arquivo direto (P2P)</button>}
@@ -1791,6 +1801,7 @@ function CreateServer({ onClose, onCreate }) {
 }
 
 function Messenger({ me, guest, onLogout }) {
+  useEffect(() => { chessStore.reset(); return () => chessStore.reset(); }, []); // as partidas são de quem está logado
   const [friends, setFriends] = useState([]);
   const [requests, setRequests] = useState([]);
   const [blocked, setBlocked] = useState([]);
@@ -2195,6 +2206,7 @@ function Messenger({ me, guest, onLogout }) {
         mascotBus.send = (o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
         if (idleRef.current) ws.send(JSON.stringify({ type: 'idle', idle: true }));
         refresh().catch(() => {});
+        chessStore.reload();
       }; // ao reconectar, ressincroniza (inclui quem está online)
       ws.onmessage = (e) => {
         const ev = JSON.parse(e.data);
@@ -2249,6 +2261,8 @@ function Messenger({ me, guest, onLogout }) {
         if (ev.type === 'notes') setNotesEv({ ...ev, n: Date.now() });
         if (ev.type === 'noteviewers' && Array.isArray(ev.viewers)) setNoteViewers((v) => ({ ...v, [ev.server]: ev.viewers }));
         if (ev.type === 'channels' && (key === activeRef.current || key === viewKeyRef.current)) loadChannels(key).catch(() => {});
+        if (ev.type === 'chess') chessStore.merge(ev.game);
+        if (ev.type === 'friend') chessStore.reload(); // amizade desfeita/conta apagada: as partidas somem
         if (ev.type === 'friend' || ev.type === 'request' || ev.type === 'servers') refresh().catch(() => {});
         if (ev.type === 'request' && permRef.current === 'granted' && !document.hasFocus()) {
           notify('Pedido de amizade', { body: `${ev.login} quer ser seu amigo`, tag: `req:${ev.login}` });
@@ -2717,6 +2731,7 @@ function Messenger({ me, guest, onLogout }) {
       ) : (
         <section className="chat empty">{view ? 'Selecione um canal' : 'Selecione ou adicione um amigo'}</section>
       )}
+      <ChessLayer me={me} />
     </div>
     </AvatarsCtx.Provider>
   );

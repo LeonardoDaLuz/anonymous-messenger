@@ -1,6 +1,6 @@
 // Cache só do "casco" do app, para ele abrir como app instalado.
 // Nada de /api nem /ws passa por aqui: mensagens e chaves nunca são cacheadas.
-const CACHE = 'shell-v9';
+const CACHE = 'shell-v10';
 const SHARE_CACHE = 'share-inbox'; // o que chegou pelo menu Compartilhar, até a página buscar
 const APP_BASE = new URL('./', self.location.href).pathname;
 
@@ -188,6 +188,7 @@ self.addEventListener('push', (e) => {
       message: ['Nova mensagem 🔒', p.server ? `msg:\u0001${p.server}:${p.channel || 'main'}` : `msg:${from}:${p.channel || 'main'}`],
       call: ['está ligando 📞', `call:${from}`],
       request: ['quer ser seu amigo', `req:${from}`],
+      chess: ['te convidou para uma partida de xadrez ♟', `chess:${from}`],
     }[p.type] || ['Nova atividade', 'misc'];
     const preview = p.type === 'message' ? await previewOfPush(p) : null;
     await self.registration.showNotification(p.server ? `${p.serverName || 'Servidor'} · ${from}` : from, {

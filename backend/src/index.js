@@ -11,6 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer } from 'ws';
 import webpush from 'web-push';
 import { sendMail } from './mail.js';
+import { replay, legalMoves, legalMap, findMove, applyMove, outcome, toFen, inCheck, sqName } from './chess.js';
 
 const scrypt = promisify(crypto.scrypt);
 
@@ -38,6 +39,8 @@ const MAX_PART_BYTES = 16 * 1024 * 1024; // cada requisição de upload leva uma
 const MAX_USER_FILE_BYTES = (Number(process.env.FILES_MAX_PER_USER_GB) || 10) * 1024 ** 3;
 const MAX_PENDING_FILES = 5; // enviados e ainda não anexados a uma mensagem
 const PENDING_FILE_TTL_MS = 60 * 60 * 1000;
+const CHESS_KEEP_MS = 24 * 60 * 60 * 1000;
+const CHESS_STALE_MS = 14 * 24 * 60 * 60 * 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 fs.mkdirSync(FILES_DIR, { recursive: true });
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -213,6 +216,22 @@ db.exec(`CREATE TABLE IF NOT EXISTS notes (
   updated_at INTEGER NOT NULL
 )`);
 db.exec('CREATE INDEX IF NOT EXISTS notes_server ON notes (server_id)');
+// Partidas de xadrez entre amigos. As jogadas ficam em UCI ("e2e4 e7e5 ...") e o servidor valida todas.
+db.exec(`CREATE TABLE IF NOT EXISTS chess_games (
+  id TEXT PRIMARY KEY,
+  white_id INTEGER NOT NULL,
+  black_id INTEGER NOT NULL,
+  inviter_id INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  moves TEXT NOT NULL DEFAULT '',
+  result TEXT,
+  reason TEXT,
+  draw_offer INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS chess_white ON chess_games (white_id)');
+db.exec('CREATE INDEX IF NOT EXISTS chess_black ON chess_games (black_id)');
 try { db.exec('ALTER TABLE notes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0'); } catch {} // cadeado: só leitura até alguém destravar
 // kind: 'note' (página), 'board' (quadro estilo Trello; as colunas ficam no head cifrado) ou 'card' (cartão: filho
 // do quadro, col = id da coluna). O conteúdo do cartão é o mesmo editor de blocos da nota.
@@ -410,6 +429,19 @@ const q = {
   childNotes: db.prepare('SELECT id FROM notes WHERE parent_id = ? AND server_id = ?'),
   deleteNote: db.prepare('DELETE FROM notes WHERE id = ? AND server_id = ?'),
   deleteNotesOfServer: db.prepare('DELETE FROM notes WHERE server_id = ?'),
+  chessInsert: db.prepare('INSERT INTO chess_games (id, white_id, black_id, inviter_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+  chessById: db.prepare('SELECT * FROM chess_games WHERE id = ?'),
+  chessOfUser: db.prepare("SELECT * FROM chess_games WHERE (white_id = ? OR black_id = ?) AND (status IN ('invited', 'active') OR updated_at > ?) ORDER BY updated_at DESC LIMIT 30"),
+  chessOpenBetween: db.prepare("SELECT id FROM chess_games WHERE status IN ('invited', 'active') AND ((white_id = ? AND black_id = ?) OR (white_id = ? AND black_id = ?))"),
+  chessCountOpen: db.prepare("SELECT COUNT(*) AS n FROM chess_games WHERE status IN ('invited', 'active') AND (white_id = ? OR black_id = ?)"),
+  chessSetStatus: db.prepare('UPDATE chess_games SET status = ?, draw_offer = NULL, updated_at = ? WHERE id = ?'),
+  chessSetMoves: db.prepare('UPDATE chess_games SET moves = ?, draw_offer = NULL, updated_at = ? WHERE id = ?'),
+  chessFinish: db.prepare("UPDATE chess_games SET moves = ?, status = 'finished', result = ?, reason = ?, draw_offer = NULL, updated_at = ? WHERE id = ?"),
+  chessSetDrawOffer: db.prepare('UPDATE chess_games SET draw_offer = ?, updated_at = ? WHERE id = ?'),
+  chessIdsBetween: db.prepare('SELECT id FROM chess_games WHERE (white_id = ? AND black_id = ?) OR (white_id = ? AND black_id = ?)'),
+  chessDeleteBetween: db.prepare('DELETE FROM chess_games WHERE (white_id = ? AND black_id = ?) OR (white_id = ? AND black_id = ?)'),
+  chessDeleteOfUser: db.prepare('DELETE FROM chess_games WHERE white_id = ? OR black_id = ?'),
+  chessPurge: db.prepare("DELETE FROM chess_games WHERE (status NOT IN ('invited', 'active') AND updated_at < ?) OR (status = 'invited' AND updated_at < ?) OR (status = 'active' AND updated_at < ?)"),
   deleteServerMembers: db.prepare('DELETE FROM server_members WHERE server_id = ?'),
   serversOf: db.prepare(
     `SELECT s.id, s.name, s.icon, s.color, o.login AS owner
@@ -507,6 +539,8 @@ setInterval(() => {
   q.purgeResetTokens.run(Date.now());
   q.purgeUnverified.run(new Date(Date.now() - CONFIRM_TTL_MS).toISOString().slice(0, 19).replace('T', ' '));
   purgeExpiredGuests();
+  const now = Date.now();
+  q.chessPurge.run(now - CHESS_KEEP_MS, now - CHESS_KEEP_MS, now - CHESS_STALE_MS); // terminadas e convites velhos: 24 h; partidas paradas: 14 dias
 }, 60 * 60 * 1000).unref();
 
 // ---------- mensagens (SQLite; só texto cifrado) ----------
@@ -864,6 +898,7 @@ function deleteUserCompletely(user) {
     q.deletePushSubsOf.run(user.id);
     q.deleteReadsOfUser.run(user.id);
     q.deleteInvitesOfGuest.run(user.id);
+    q.chessDeleteOfUser.run(user.id, user.id);
     q.deleteUser.run(user.id);
   });
   for (const ws of [...(sockets.get(user.login) ?? [])]) ws.close(4401, 'logout');
@@ -1121,6 +1156,7 @@ app.delete('/api/friends/:login', auth, (req, res) => {
     return res.json({});
   }
   q.removeFriend.run(req.user.id, friend.id);
+  chessDropBetween(req.user, friend);
   wipeConversation(convKey(req.user.id, friend.id));
   push(friend.login, { type: 'friend' });
   res.json({});
@@ -1134,6 +1170,7 @@ app.post('/api/blocks/:login', auth, (req, res) => {
     q.deleteRequestsBetween.run(req.user.id, target.id);
     q.insertBlock.run(req.user.id, target.id);
   });
+  chessDropBetween(req.user, target);
   wipeConversation(convKey(req.user.id, target.id));
   push(target.login, { type: 'friend' });
   res.json({});
@@ -1778,6 +1815,114 @@ app.delete('/api/servers/:sid/notes/:id', auth, serverCtx, limitNotes, (req, res
   });
   req.ctx.emit({ type: 'notes', id: req.params.id, deleted: true, from: req.user.login });
   res.json({});
+});
+
+// ---------- xadrez ----------
+// Convite entre amigos, partida em tempo real (cada jogada é validada aqui) e fim por mate, afogamento, desistência
+// ou empate. O estado vai aos dois jogadores pelo WebSocket ({type:'chess', game}); quem reconecta busca a lista.
+const limitChess = rateLimit({ windowMs: MIN, max: 240, key: (req) => req.user.id });
+const MAX_OPEN_GAMES = 10;
+const loginOf = (id) => q.userById.get(id)?.login;
+
+function chessView(row) {
+  const g = replay(row.moves);
+  const out = {
+    id: row.id, white: loginOf(row.white_id), black: loginOf(row.black_id), inviter: loginOf(row.inviter_id), status: row.status,
+    result: row.result, reason: row.reason, drawOffer: row.draw_offer ? loginOf(row.draw_offer) : null, moves: g.sans, ts: row.updated_at, created: row.created_at,
+  };
+  if (row.status === 'active' || row.status === 'finished') {
+    out.fen = toFen(g.state); out.turn = g.state.turn; out.check = inCheck(g.state);
+    out.last = g.last ? [sqName(g.last.from), sqName(g.last.to)] : null;
+    if (row.status === 'active') out.legal = legalMap(g.state);
+  }
+  return out;
+}
+function chessEmit(id) {
+  const row = q.chessById.get(id), view = chessView(row);
+  for (const uid of [row.white_id, row.black_id]) { const l = loginOf(uid); if (l) push(l, { type: 'chess', game: view }); }
+  return view;
+}
+function chessDropBetween(a, b) { // amizade desfeita ou bloqueio: as partidas somem para os dois
+  const ids = q.chessIdsBetween.all(a.id, b.id, b.id, a.id).map((r) => r.id);
+  if (!ids.length) return;
+  q.chessDeleteBetween.run(a.id, b.id, b.id, a.id);
+  for (const id of ids) for (const l of [a.login, b.login]) push(l, { type: 'chess', game: { id, status: 'gone' } });
+}
+function chessGame(req, res) {
+  const row = UUID_RE.test(req.params.id) ? q.chessById.get(req.params.id) : null;
+  if (!row || (row.white_id !== req.user.id && row.black_id !== req.user.id)) { res.status(404).json({ error: 'Partida não encontrada' }); return null; }
+  return row;
+}
+const chessErr = (res, code, error) => res.status(code).json({ error });
+
+app.get('/api/chess/games', auth, (req, res) => res.json(q.chessOfUser.all(req.user.id, req.user.id, Date.now() - CHESS_KEEP_MS).map(chessView)));
+
+app.post('/api/chess/invite/:login', auth, limitChess, (req, res) => {
+  const friend = otherUser(req, res);
+  if (!friend) return;
+  if (!q.areFriends.get(req.user.id, friend.id)) return chessErr(res, 403, 'Só dá para convidar amigos');
+  if (q.chessOpenBetween.get(req.user.id, friend.id, friend.id, req.user.id)) return chessErr(res, 409, 'Já existe uma partida em andamento com essa pessoa');
+  if (q.chessCountOpen.get(req.user.id, req.user.id).n >= MAX_OPEN_GAMES || q.chessCountOpen.get(friend.id, friend.id).n >= MAX_OPEN_GAMES) {
+    return chessErr(res, 400, 'Partidas em aberto demais');
+  }
+  const meWhite = crypto.randomInt(2) === 0, id = crypto.randomUUID(), now = Date.now();
+  q.chessInsert.run(id, meWhite ? req.user.id : friend.id, meWhite ? friend.id : req.user.id, req.user.id, 'invited', now, now);
+  const view = chessEmit(id);
+  pushNotify(friend.id, { type: 'chess', from: req.user.login }, { ttl: 3600 });
+  res.json(view);
+});
+
+// convidado aceita ou recusa; quem convidou cancela enquanto ninguém respondeu
+for (const [action, who, status] of [['accept', 'invitee', 'active'], ['decline', 'invitee', 'declined'], ['cancel', 'inviter', 'cancelled']]) {
+  app.post(`/api/chess/games/:id/${action}`, auth, limitChess, (req, res) => {
+    const row = chessGame(req, res);
+    if (!row) return;
+    if (row.status !== 'invited') return chessErr(res, 409, 'O convite não está mais aberto');
+    if ((row.inviter_id === req.user.id) !== (who === 'inviter')) return chessErr(res, 403, who === 'inviter' ? 'Só quem convidou pode cancelar' : 'Só quem foi convidado pode responder');
+    q.chessSetStatus.run(status, Date.now(), row.id);
+    res.json(chessEmit(row.id));
+  });
+}
+
+app.post('/api/chess/games/:id/move', auth, limitChess, (req, res) => {
+  const row = chessGame(req, res);
+  if (!row) return;
+  if (row.status !== 'active') return chessErr(res, 409, 'A partida não está em andamento');
+  const g = replay(row.moves);
+  if ((g.state.turn === 'w' ? row.white_id : row.black_id) !== req.user.id) return chessErr(res, 409, 'Não é a sua vez');
+  const m = findMove(g.state, req.body?.move);
+  if (!m) return chessErr(res, 400, 'Jogada ilegal');
+  const uci = req.body.move, moves = row.moves ? `${row.moves} ${uci}` : uci, g2 = replay(moves), end = outcome(g2.state, g2.keys), now = Date.now();
+  if (end) q.chessFinish.run(moves, end.result, end.reason, now, row.id);
+  else q.chessSetMoves.run(moves, now, row.id);
+  res.json(chessEmit(row.id));
+});
+
+app.post('/api/chess/games/:id/resign', auth, limitChess, (req, res) => {
+  const row = chessGame(req, res);
+  if (!row) return;
+  if (row.status !== 'active') return chessErr(res, 409, 'A partida não está em andamento');
+  q.chessFinish.run(row.moves, row.white_id === req.user.id ? '0-1' : '1-0', 'resign', Date.now(), row.id);
+  res.json(chessEmit(row.id));
+});
+
+// empate: propor, aceitar ou recusar a proposta do outro
+app.post('/api/chess/games/:id/draw', auth, limitChess, (req, res) => {
+  const row = chessGame(req, res);
+  if (!row) return;
+  if (row.status !== 'active') return chessErr(res, 409, 'A partida não está em andamento');
+  const action = req.body?.action, theirs = row.draw_offer && row.draw_offer !== req.user.id, now = Date.now();
+  if (action === 'offer' && !theirs) {
+    if (row.draw_offer === req.user.id) return chessErr(res, 409, 'Você já propôs empate');
+    q.chessSetDrawOffer.run(req.user.id, now, row.id);
+  } else if (action === 'accept' || (action === 'offer' && theirs)) { // propor quando o outro já propôs = aceitar
+    if (!theirs) return chessErr(res, 409, 'Não há proposta de empate');
+    q.chessFinish.run(row.moves, '1/2-1/2', 'agreement', now, row.id);
+  } else if (action === 'decline') {
+    if (!theirs) return chessErr(res, 409, 'Não há proposta de empate');
+    q.chessSetDrawOffer.run(null, now, row.id);
+  } else return chessErr(res, 400, 'Ação inválida');
+  res.json(chessEmit(row.id));
 });
 
 // ---------- GIFs (Klipy) ----------
