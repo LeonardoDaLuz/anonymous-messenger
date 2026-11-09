@@ -503,3 +503,73 @@ button.rec-cancel { font-size: 18px; }
 .msg-body .md-table { border-collapse: collapse; font-size: .95em; }
 .msg-body .md-table th, .msg-body .md-table td { border: 2px solid var(--md-line, #3f4147); padding: 4px 10px; text-align: left; vertical-align: top; }
 .msg-body .md-table th { background: rgba(255,255,255,.08); }
+
+/* ===== Notas do servidor (estilo Notion) ===== */
+.notes-tree { margin: 2px 0 6px; padding-bottom: 2px; }
+.notes-tree ul { list-style: none; margin: 0; padding: 0; overflow: visible; }
+.notes-tree .hint { margin: 4px 10px; font-size: 12px; opacity: .6; }
+aside li.note-node { display: block; padding: 0; cursor: default; }
+aside li.note-node:hover { background: none; box-shadow: none; }
+.note-row { display: flex; align-items: center; gap: 4px; padding: 5px 6px; cursor: pointer; position: relative; min-width: 0; }
+.note-row:hover, .note-row.active { background: var(--md-blue); box-shadow: inset 4px 0 0 var(--md-red); }
+.note-row .note-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.note-row button.note-caret, .note-row button.note-add { all: unset; cursor: pointer; width: 18px; text-align: center; color: var(--md-silver); font-size: 12px; flex-shrink: 0; }
+.note-row button.note-add { opacity: 0; font-size: 16px; color: var(--md-cyan); }
+.note-row:hover button.note-add { opacity: 1; }
+.note-row.drop-inside { background: rgba(0, 180, 255, .25); outline: 2px dashed var(--md-cyan); outline-offset: -2px; }
+.note-row.drop-before { box-shadow: inset 0 3px 0 var(--md-yellow); }
+.note-row.drop-after { box-shadow: inset 0 -3px 0 var(--md-yellow); }
+.notes-root-hint { display: none; margin: 4px 6px 0; padding: 6px; font-size: 11px; text-align: center; border: 2px dashed var(--md-line); color: var(--md-silver); }
+.notes-tree.drop-root .notes-root-hint { display: block; border-color: var(--md-yellow); color: var(--md-yellow); }
+@media (hover: none) { .note-row button.note-add { opacity: 1; } }
+
+.note-page { min-height: 0; }
+.note-page header .note-crumbs > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-page header .note-crumbs button.link { font-size: inherit; padding: 0; text-transform: none; letter-spacing: 0; font-family: inherit; }
+.note-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 32px 16px 120px; cursor: text; }
+.note-empty { text-align: center; color: var(--md-silver); margin-top: 20vh; }
+.note-doc { max-width: 760px; margin: 0 auto; cursor: auto; }
+.note-page textarea { display: block; width: 100%; resize: none; overflow: hidden; background: none; border: none; box-shadow: none !important; padding: 2px 0; color: inherit; font: inherit; line-height: 1.55; }
+.note-page textarea:focus { border: none; outline: none; }
+.note-page textarea::placeholder { color: #6c7290; }
+.note-page textarea.note-title-input { font-family: var(--pix); font-size: 22px; line-height: 1.5; color: var(--md-cyan); text-shadow: 2px 2px 0 var(--md-black); margin-bottom: 16px; }
+
+.nb { position: relative; display: flex; align-items: flex-start; gap: 6px; padding: 1px 0; }
+.nb-gutter { position: absolute; left: -46px; top: 2px; display: flex; gap: 2px; opacity: 0; transition: opacity .1s; }
+.nb:hover .nb-gutter, .nb:focus-within .nb-gutter { opacity: 1; }
+.nb-gutter button, .nb-handle { all: unset; width: 20px; height: 22px; display: flex; align-items: center; justify-content: center; color: #6c7290; cursor: pointer; font-size: 14px; }
+.nb-handle { cursor: grab; letter-spacing: -3px; font-size: 12px; }
+.nb-gutter button:hover, .nb-handle:hover { background: var(--md-panel2); color: var(--md-cyan); }
+.nb-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; padding: 2px 0; line-height: 1.55; }
+.nb-view { cursor: text; min-height: 1.55em; }
+.nb-mark { flex-shrink: 0; min-width: 18px; text-align: right; line-height: 1.55; padding-top: 2px; color: var(--md-cyan); }
+.nb-check { flex-shrink: 0; margin: 6px 2px 0; width: 16px; height: 16px; accent-color: var(--md-cyan); }
+.nb-todo.done .nb-text { text-decoration: line-through; opacity: .55; }
+.nb-h1 .nb-text, .nb-h2 .nb-text, .nb-h3 .nb-text { font-family: var(--pix); color: var(--md-cyan); line-height: 1.6 !important; }
+.nb-h1 { margin-top: 18px; } .nb-h1 .nb-text { font-size: 18px; }
+.nb-h2 { margin-top: 14px; } .nb-h2 .nb-text { font-size: 14px; }
+.nb-h3 { margin-top: 10px; } .nb-h3 .nb-text { font-size: 11px; color: var(--md-yellow); }
+.nb-quote .nb-text { border-left: 4px solid var(--md-silver); padding-left: 12px; font-style: italic; }
+.nb-callout { background: var(--md-panel2); border: 2px solid var(--md-line); padding: 8px 10px; margin: 4px 0; }
+.nb-code .nb-text { background: var(--md-black); border: 2px solid var(--md-line); padding: 10px 12px; font-size: 13px; white-space: pre; overflow-x: auto; }
+.nb-divider { padding: 8px 0; }
+.nb-divider hr { flex: 1; border: none; border-top: 2px solid var(--md-line); margin: 0; outline: none; }
+.nb-divider hr:focus { border-top-color: var(--md-cyan); }
+button.nb-pagelink { all: unset; cursor: pointer; display: block; padding: 4px 6px; margin: 1px 0; text-decoration: underline; text-decoration-color: var(--md-line); text-underline-offset: 3px; }
+button.nb-pagelink:hover, button.nb-pagelink:focus { background: var(--md-panel2); text-decoration-color: var(--md-cyan); }
+.nb.drop-before { box-shadow: 0 -3px 0 var(--md-yellow); }
+.nb.drop-after { box-shadow: 0 3px 0 var(--md-yellow); }
+.nb-slash { position: absolute; left: 0; top: 100%; z-index: 20; width: 260px; max-height: 300px; overflow-y: auto; background: var(--md-black); border: 2px solid var(--md-cyan); box-shadow: 4px 4px 0 var(--md-blue); padding: 4px; }
+.nb-slash button { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 8px; cursor: pointer; font-size: 13px; }
+.nb-slash button.on { background: var(--md-blue); }
+.nb-slash .ic { width: 26px; text-align: center; color: var(--md-cyan); font-size: 12px; }
+.nb-slash small { margin-left: auto; opacity: .55; font-size: 11px; }
+.note-sub { margin-top: 28px; border-top: 2px solid var(--md-line); padding-top: 10px; }
+.note-sub h4 { margin: 0 0 6px; font-family: var(--pix); font-size: 9px; color: var(--md-silver); font-weight: 400; }
+button.link.note-new-sub { margin-top: 16px; font-size: 9px; }
+@media (max-width: 700px) {
+  .note-scroll { padding: 20px 12px 120px 34px; }
+  .nb-gutter { left: -30px; opacity: .6; }
+  .nb-gutter button { display: none; }
+  .note-page textarea.note-title-input { font-size: 16px; }
+}

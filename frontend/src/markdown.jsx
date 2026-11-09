@@ -86,3 +86,7 @@ export function Markdown({ text }) {
   flush();
   return blocks;
 }
+
+// Só a parte inline (negrito, itálico, código, links), para os blocos das notas.
+export const InlineMd = ({ text }) => inline(text);
+export const hasInline = (t) => /\*\*|~~|`|\[[^\]\n]+\]\(https?:|https?:\/\/|(?<![\w*])\*[^\s*]|(?<![\w_])_[^\s_]/.test(t);

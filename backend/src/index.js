@@ -199,6 +199,20 @@ db.exec(`CREATE TABLE IF NOT EXISTS reset_tokens (
   user_id INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 )`);
+// Notas do servidor (estilo Notion): árvore de páginas. Título (head) e conteúdo (body) chegam cifrados com a
+// chave do servidor; aqui só ficam a hierarquia (parent_id), a ordem entre irmãs (pos) e quem mexeu por último.
+db.exec(`CREATE TABLE IF NOT EXISTS notes (
+  id TEXT PRIMARY KEY,
+  server_id TEXT NOT NULL,
+  parent_id TEXT,
+  pos REAL NOT NULL,
+  head TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_by INTEGER NOT NULL,
+  updated_by INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS notes_server ON notes (server_id)');
 db.exec('CREATE INDEX IF NOT EXISTS files_conv ON files (conv, channel)');
 db.exec('CREATE INDEX IF NOT EXISTS files_message ON files (message_id)');
 db.exec('CREATE INDEX IF NOT EXISTS messages_conv_channel_ts ON messages (conv, channel, ts)');
@@ -377,6 +391,17 @@ const q = {
   insertServer: db.prepare('INSERT INTO servers (id, name, icon, color, owner_id) VALUES (?, ?, ?, ?, ?)'),
   serverById: db.prepare('SELECT * FROM servers WHERE id = ?'),
   deleteServer: db.prepare('DELETE FROM servers WHERE id = ?'),
+  notesOf: db.prepare('SELECT n.id, n.parent_id AS parent, n.pos, n.head, n.updated_at AS ts, u.login AS by FROM notes n LEFT JOIN users u ON u.id = n.updated_by WHERE n.server_id = ? ORDER BY n.pos'),
+  noteById: db.prepare('SELECT n.id, n.parent_id AS parent, n.pos, n.head, n.body, n.updated_at AS ts, u.login AS by FROM notes n LEFT JOIN users u ON u.id = n.updated_by WHERE n.id = ? AND n.server_id = ?'),
+  noteParent: db.prepare('SELECT parent_id AS parent FROM notes WHERE id = ? AND server_id = ?'),
+  countNotes: db.prepare('SELECT COUNT(*) AS n FROM notes WHERE server_id = ?'),
+  maxNotePos: db.prepare('SELECT MAX(pos) AS p FROM notes WHERE server_id = ? AND parent_id IS ?'),
+  insertNote: db.prepare('INSERT INTO notes (id, server_id, parent_id, pos, head, body, created_by, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+  updateNote: db.prepare('UPDATE notes SET head = ?, body = ?, updated_by = ?, updated_at = ? WHERE id = ? AND server_id = ?'),
+  moveNote: db.prepare('UPDATE notes SET parent_id = ?, pos = ? WHERE id = ? AND server_id = ?'),
+  childNotes: db.prepare('SELECT id FROM notes WHERE parent_id = ? AND server_id = ?'),
+  deleteNote: db.prepare('DELETE FROM notes WHERE id = ? AND server_id = ?'),
+  deleteNotesOfServer: db.prepare('DELETE FROM notes WHERE server_id = ?'),
   deleteServerMembers: db.prepare('DELETE FROM server_members WHERE server_id = ?'),
   serversOf: db.prepare(
     `SELECT s.id, s.name, s.icon, s.color, o.login AS owner
@@ -1601,10 +1626,74 @@ app.delete('/api/servers/:sid', auth, serverCtx, ownerOnly, (req, res) => {
   const logins = q.membersOf.all(server.id).map((m) => m.login);
   wipeConversation(conv);
   tx(() => {
+    q.deleteNotesOfServer.run(server.id);
     q.deleteServerMembers.run(server.id);
     q.deleteServer.run(server.id);
   });
   notifyServers(logins);
+  res.json({});
+});
+
+// ---------- notas do servidor ----------
+// Qualquer membro cria, edita, move e apaga. Apagar leva junto as notas de dentro. Quem mexe avisa os outros
+// pelo WebSocket ({type:'notes', id}); a edição simultânea fica com a última gravação.
+const MAX_NOTES = 1000, MAX_NOTE_HEAD = 4096, MAX_NOTE_BODY = 4 * 1024 * 1024;
+const limitNotes = rateLimit({ windowMs: MIN, max: 300, key: (req) => req.user.id });
+const noteStr = (v, max) => (typeof v === 'string' && v !== '' && v.length <= max ? v : null);
+// pai válido: null (raiz) ou uma nota do mesmo servidor
+const noteParentOk = (sid, parent) => parent === null || (typeof parent === 'string' && !!q.noteParent.get(parent, sid));
+
+app.get('/api/servers/:sid/notes', auth, serverCtx, (req, res) => res.json(q.notesOf.all(req.ctx.server.id)));
+
+app.get('/api/servers/:sid/notes/:id', auth, serverCtx, (req, res) => {
+  const note = q.noteById.get(req.params.id, req.ctx.server.id);
+  if (!note) return res.status(404).json({ error: 'Nota não encontrada' });
+  res.json(note);
+});
+
+app.post('/api/servers/:sid/notes', auth, serverCtx, limitNotes, (req, res) => {
+  const sid = req.ctx.server.id, parent = req.body?.parent ?? null;
+  const head = noteStr(req.body?.head, MAX_NOTE_HEAD), body = noteStr(req.body?.body, MAX_NOTE_BODY);
+  if (!head || !body) return res.status(400).json({ error: 'Nota inválida (ou grande demais)' });
+  if (!noteParentOk(sid, parent)) return res.status(404).json({ error: 'Nota não encontrada' });
+  if (q.countNotes.get(sid).n >= MAX_NOTES) return res.status(400).json({ error: `Limite de ${MAX_NOTES} notas por servidor` });
+  const id = crypto.randomUUID(), now = Date.now(), pos = (q.maxNotePos.get(sid, parent).p ?? 0) + 1;
+  q.insertNote.run(id, sid, parent, pos, head, body, req.user.id, req.user.id, now);
+  req.ctx.emit({ type: 'notes', id, from: req.user.login });
+  res.json({ id, parent, pos, ts: now });
+});
+
+app.put('/api/servers/:sid/notes/:id', auth, serverCtx, limitNotes, (req, res) => {
+  const sid = req.ctx.server.id;
+  const head = noteStr(req.body?.head, MAX_NOTE_HEAD), body = noteStr(req.body?.body, MAX_NOTE_BODY);
+  if (!head || !body) return res.status(400).json({ error: 'Nota inválida (ou grande demais)' });
+  const now = Date.now();
+  if (!q.updateNote.run(head, body, req.user.id, now, req.params.id, sid).changes) return res.status(404).json({ error: 'Nota não encontrada' });
+  req.ctx.emit({ type: 'notes', id: req.params.id, from: req.user.login });
+  res.json({ ts: now });
+});
+
+// mover: novo pai (null = raiz) e posição entre as irmãs. Não deixa colocar uma nota dentro dela mesma ou de uma filha.
+app.patch('/api/servers/:sid/notes/:id', auth, serverCtx, limitNotes, (req, res) => {
+  const sid = req.ctx.server.id, id = req.params.id, parent = req.body?.parent ?? null, pos = req.body?.pos;
+  if (!q.noteParent.get(id, sid)) return res.status(404).json({ error: 'Nota não encontrada' });
+  if (typeof pos !== 'number' || !Number.isFinite(pos) || !noteParentOk(sid, parent)) return res.status(400).json({ error: 'Posição inválida' });
+  for (let p = parent, n = 0; p !== null && n <= MAX_NOTES; p = q.noteParent.get(p, sid)?.parent ?? null, n++) {
+    if (p === id) return res.status(400).json({ error: 'Não dá para colocar uma nota dentro dela mesma' });
+  }
+  q.moveNote.run(parent, pos, id, sid);
+  req.ctx.emit({ type: 'notes', from: req.user.login });
+  res.json({});
+});
+
+app.delete('/api/servers/:sid/notes/:id', auth, serverCtx, limitNotes, (req, res) => {
+  const sid = req.ctx.server.id;
+  if (!q.noteParent.get(req.params.id, sid)) return res.status(404).json({ error: 'Nota não encontrada' });
+  tx(() => {
+    const drop = (id) => { q.childNotes.all(id, sid).forEach((c) => drop(c.id)); q.deleteNote.run(id, sid); };
+    drop(req.params.id);
+  });
+  req.ctx.emit({ type: 'notes', id: req.params.id, deleted: true, from: req.user.login });
   res.json({});
 });
 

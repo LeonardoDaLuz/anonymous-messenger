@@ -21,6 +21,7 @@ import { syncNotifyKeys, clearNotifyKeys } from './notifyKeys.js';
 import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob } from './avatar.js';
 import { typeIn } from './typewriter.js';
+import { NotesTree, NotePage, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
 import { transcribingStore, trackTranscription } from './transcribe.js';
 import { useP2P, P2PPanel } from './p2p.jsx';
 
@@ -1811,6 +1812,7 @@ function Messenger({ me, guest, onLogout }) {
   const [typingEv, setTypingEv] = useState(null);
   const [editEv, setEditEv] = useState(null);
   const [bgEv, setBgEv] = useState(null);
+  const [notesEv, setNotesEv] = useState(null); // alguém criou/editou/moveu/apagou uma nota de servidor
   const [deleteEv, setDeleteEv] = useState(null);
   const [avatars, setAvatars] = useState({});
   const [online, setOnline] = useState(() => new Set());
@@ -1951,7 +1953,7 @@ function Messenger({ me, guest, onLogout }) {
     const list = await convApi(targetOf(key)).channels();
     setChannelsBy((c) => ({ ...c, [key]: list }));
     // o canal aberto pode ter sido apagado pelo outro lado
-    setChannelOf((c) => (c[key] && !list.some((ch) => ch.id === c[key]) ? { ...c, [key]: 'main' } : c));
+    setChannelOf((c) => (c[key] && !noteIdOf(c[key]) && !list.some((ch) => ch.id === c[key]) ? { ...c, [key]: 'main' } : c));
   }, []);
 
   // "Chamar atenção" (como o MSN): chegou um nudge ao vivo, então a tela balança e toca um zumbido
@@ -2215,6 +2217,7 @@ function Messenger({ me, guest, onLogout }) {
         }
         if (ev.type === 'read') setReadEv(ev);
         if (ev.type === 'typing' && ev.from !== me) setTypingEv(ev);
+        if (ev.type === 'notes') setNotesEv({ ...ev, n: Date.now() });
         if (ev.type === 'channels' && (key === activeRef.current || key === viewKeyRef.current)) loadChannels(key).catch(() => {});
         if (ev.type === 'friend' || ev.type === 'request' || ev.type === 'servers') refresh().catch(() => {});
         if (ev.type === 'request' && permRef.current === 'granted' && !document.hasFocus()) {
@@ -2277,6 +2280,23 @@ function Messenger({ me, guest, onLogout }) {
   const members = view && serverInfo?.id === view.id ? serverInfo.members : [];
   const dmUnread = Object.keys(unread).reduce((a, k) => a + (isServerKey(k) ? 0 : friendUnread(k)), 0);
   const activeServer = isServerKey(active) ? servers.find((s) => serverKey(s.id) === active) ?? null : null;
+  // notas do servidor: usam a mesma chave do servidor (vale para todos os canais)
+  const notesSid = view?.id ?? activeServer?.id ?? null;
+  const notesSecret = notesSid ? secrets[serverKey(notesSid)] || DEFAULT_SECRET : '';
+  const [notes, reloadNotes] = useNotes(notesSid, notesSecret, notesEv);
+  const activeNote = activeServer ? noteIdOf(activeChannel) : null;
+  const openNote = (id) => (activeServer && active === serverKey(notesSid) ? openChannel(noteRoute(id)) : (setChannelOf((c) => ({ ...c, [serverKey(notesSid)]: noteRoute(id) })), openChat(serverKey(notesSid), noteRoute(id))));
+  const newNote = async (parent, open = true) => {
+    try {
+      const r = await createNote(notesSid, notesSecret, parent);
+      await reloadNotes();
+      if (open) openNote(r.id);
+      return r;
+    } catch (err) {
+      say(err.message, true);
+      return null;
+    }
+  };
 
   const pickAvatar = async (e) => {
     const file = e.target.files[0];
@@ -2470,6 +2490,11 @@ function Messenger({ me, guest, onLogout }) {
                 </li>
               ))}
             </ul>
+            <h3 className="side-title">
+              Notas
+              <button type="button" className="link" title="Nova nota" onClick={() => newNote(null)}><PlusIcon /></button>
+            </h3>
+            <NotesTree key={view.id} sid={view.id} notes={notes} activeId={active === viewKey ? noteIdOf(activeChannel) : null} onOpen={openNote} onCreate={(parent) => newNote(parent)} onError={(m) => say(m, true)} />
             <h3 className="side-title">Membros — {members.length}</h3>
             <ul>
               {members.map((m) => (
@@ -2551,7 +2576,23 @@ function Messenger({ me, guest, onLogout }) {
           </>
         )}
       </aside>
-      {active && (!isServerKey(active) || activeServer) ? (
+      {activeNote ? (
+        <ErrorBoundary global={false} key={`${active}/${activeChannel}`}>
+          <NotePage
+            key={`${activeNote}|${notesSecret}`}
+            sid={activeServer.id}
+            noteId={activeNote}
+            secret={notesSecret}
+            me={me}
+            notes={notes}
+            ev={notesEv}
+            onOpen={openNote}
+            onCreate={newNote}
+            onDeleted={(parent) => { reloadNotes().catch(() => {}); openChannel(parent ? noteRoute(parent) : 'main'); }}
+            onBack={() => setActive(null)}
+          />
+        </ErrorBoundary>
+      ) : active && (!isServerKey(active) || activeServer) ? (
         <ErrorBoundary global={false} key={`${active}/${activeChannel}`}>
         <Chat
           me={me}
