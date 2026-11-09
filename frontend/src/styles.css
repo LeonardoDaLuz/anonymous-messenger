@@ -735,8 +735,8 @@ button.chess-card.chip.mine { border-color: var(--md-green); animation: chessPul
 .cl-hint { margin: auto; max-width: 440px; text-align: center; color: var(--md-silver); line-height: 1.6; background: var(--md-panel); border: 2px solid var(--md-line); padding: 14px; }
 .cl-msg { display: flex; gap: 8px; max-width: min(760px, 92%); }
 .cl-msg.user { align-self: flex-end; }
-.cl-avatar { flex-shrink: 0; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; background: var(--md-panel2); border: 2px solid var(--md-cyan); font-size: 16px; }
-.cl-bubble { min-width: 0; padding: 8px 12px; background: var(--md-panel); border: 2px solid var(--md-line); line-height: 1.5; overflow-wrap: anywhere; }
+.cl-avatar { border-radius: 50% !important; flex-shrink: 0; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; background: var(--md-panel2); border: 2px solid var(--md-cyan); font-size: 16px; }
+.cl-bubble { min-width: 0; padding: 8px 16px; border-radius: 12px !important; background: var(--md-panel); border: 2px solid var(--md-line); line-height: 1.5; overflow-wrap: anywhere; }
 .cl-msg.user .cl-bubble { background: var(--md-blue); border-color: var(--md-cyan); white-space: pre-wrap; }
 .cl-msg.live .cl-bubble::after { content: '▌'; margin-left: 2px; color: var(--md-cyan); animation: clBlink 1s steps(2) infinite; }
 @keyframes clBlink { 50% { opacity: 0; } }
