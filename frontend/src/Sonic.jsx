@@ -258,8 +258,18 @@ function ballMake(stage, fx, a) {
   stage.appendChild(el);
   balls.push({ el, stage, x: fx * Math.max(0, stage.clientWidth - BALL), y: 4, vx: Math.cos(a) * BALL_SPEED, vy: Math.sin(a) * BALL_SPEED });
 }
-// rects = balões das mensagens. Anda em passos curtos (não atravessa nada) e rebate no eixo em que bateu.
-function ballsUpdate(stage, dt, rects) {
+// mantém a velocidade constante e nunca deixa ficar quase reta (senão fica indo e voltando na mesma linha)
+const BALL_MIN = Math.sin(Math.PI / 9); // ~20°
+function ballNormalize(b) {
+  const v = Math.hypot(b.vx, b.vy) || 1;
+  let ux = b.vx / v, uy = b.vy / v;
+  if (Math.abs(ux) < BALL_MIN) { ux = Math.sign(ux || 1) * BALL_MIN; uy = Math.sign(uy || 1) * Math.sqrt(1 - BALL_MIN ** 2); }
+  else if (Math.abs(uy) < BALL_MIN) { uy = Math.sign(uy || 1) * BALL_MIN; ux = Math.sign(ux || 1) * Math.sqrt(1 - BALL_MIN ** 2); }
+  b.vx = ux * BALL_SPEED; b.vy = uy * BALL_SPEED;
+}
+// rects = balões das mensagens (parados): anda em passos curtos (não atravessa nada) e rebate no eixo em que bateu.
+// dyn = coisas que se mexem (TV, mascotes): se encostou, empurra a bola para o lado mais próximo e ela sai dali.
+function ballsUpdate(stage, dt, rects, dyn) {
   const w = stage.clientWidth, bottom = stage.clientHeight - FLOOR_GAP + FEET_UP;
   const hits = (b, r) => b.x < r.r && b.x + BALL > r.l && b.y < r.bot && b.y + BALL > r.top;
   for (let i = balls.length - 1; i >= 0; i--) {
@@ -276,8 +286,27 @@ function ballsUpdate(stage, dt, rects) {
       if (b.y < 0) { b.y = 0; b.vy = Math.abs(b.vy); } else if (b.y > bottom - BALL) { b.y = bottom - BALL; b.vy = -Math.abs(b.vy); }
       else if (solid.some((r) => hits(b, r))) { b.y -= (b.vy * dt) / steps; b.vy = -b.vy; }
     }
-    b.el.style.transform = `translate(${b.x}px, ${b.y}px)`;
+    for (const r of dyn) {
+      if (!hits(b, r)) continue;
+      const push = [[r.l - BALL - b.x, 0], [r.r - b.x, 0], [0, r.top - BALL - b.y], [0, r.bot - b.y]]
+        .sort((p, q) => Math.abs(p[0] + p[1]) - Math.abs(q[0] + q[1]))[0];
+      b.x += push[0]; b.y += push[1];
+      if (push[0]) b.vx = Math.sign(push[0]) * Math.abs(b.vx); else b.vy = Math.sign(push[1]) * Math.abs(b.vy);
+    }
+    b.x = Math.min(Math.max(0, b.x), Math.max(0, w - BALL)); b.y = Math.min(Math.max(0, b.y), bottom - BALL);
   }
+  // bola com bola: choque elástico (massas iguais trocam a velocidade na linha entre os centros)
+  for (let i = 0; i < balls.length; i++) {
+    for (let j = i + 1; j < balls.length; j++) {
+      const p = balls[i], q = balls[j], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
+      if (!d || d >= BALL) continue;
+      const nx = dx / d, ny = dy / d, sep = (BALL - d) / 2;
+      p.x -= nx * sep; p.y -= ny * sep; q.x += nx * sep; q.y += ny * sep;
+      const k = (p.vx - q.vx) * nx + (p.vy - q.vy) * ny;
+      if (k > 0) { p.vx -= k * nx; p.vy -= k * ny; q.vx += k * nx; q.vy += k * ny; ballNormalize(p); ballNormalize(q); }
+    }
+  }
+  for (const b of balls) b.el.style.transform = `translate(${b.x}px, ${b.y}px)`;
 }
 let ballNext = 0;
 
@@ -572,7 +601,11 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
           ballMake(stage, fx, a);
           mascotBus.send?.({ type: 'mascot', ...t.conv, channel: t.channel, ab: { x: fx, a } });
         }
-        ballsUpdate(stage, dt, plats);
+        const dyn = []; // a bolinha também bate na TV, no seu mascote e nos dos outros (no corpo, sem a folga do sprite)
+        if (tv && tv.stage === stage && Number.isFinite(tv.x)) dyn.push({ l: tv.x, r: tv.x + TV_W, top: tv.y, bot: tv.y + TV_H });
+        if (!s.dead && s.fy !== null) dyn.push({ l: s.x + 14, r: s.x + W - 14, top: s.fy - HEAD, bot: s.fy });
+        states.current.forEach((st) => { if (st.px !== undefined && st.fy !== undefined && st.m !== 'x') dyn.push({ l: st.px - W / 2 + 14, r: st.px + W / 2 - 14, top: st.fy - HEAD, bot: st.fy }); });
+        ballsUpdate(stage, dt, plats, dyn);
         const tvg = tvUpdate(stage, dt, now, floor);
         if (s.fy === null) s.fy = floor;
         if (s.dead) { /* sem chão nem plataformas */ }
