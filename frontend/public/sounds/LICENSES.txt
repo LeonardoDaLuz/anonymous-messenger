@@ -8,3 +8,4 @@ Sons prontos, todos de domínio público / CC0 (Wikimedia Commons):
 - despertador.mp3 Alarm Clock (Directory.Audio).mp3 (CC0, Yoo-toob-FX)
 - gol.mp3         Narração de gol do Brasil, Copa 2002 (baixado do YouTube; NÃO é CC0, origem/direitos não verificados)
 - crash.mp3       Tema de Crash Bandicoot 1, cortado em 17s com fade-out (baixado do YouTube; NÃO é CC0, direitos não verificados)
+- robo.mp3       Trecho de 0:50 a 1:27 de um vídeo do YouTube (8sgycukafqQ), com fade rápido de entrada e saída (baixado do YouTube; NÃO é CC0, origem/direitos não verificados)

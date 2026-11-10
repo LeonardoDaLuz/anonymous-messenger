@@ -12,6 +12,7 @@ const BUILTIN = [
   { id: 'b-atencao', name: '⚠️ Atenção', file: 'atencao.mp3', duration: 1 },
   { id: 'b-crash', name: '🦊 Crash', file: 'crash.mp3', duration: 17 },
   { id: 'b-despertador', name: '⏰ Despertador', file: 'despertador.mp3', duration: 6 },
+  { id: 'b-robo', name: '🤖 Robô', file: 'robo.mp3', duration: 37 },
 ];
 const builtinUrl = (b) => `${import.meta.env.BASE_URL}sounds/${b.file}`;
 const withBlob = async (b) => ({ ...b, blob: new Blob([await (await fetch(builtinUrl(b))).arrayBuffer()], { type: 'audio/mpeg' }) });
