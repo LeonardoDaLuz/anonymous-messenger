@@ -1845,11 +1845,12 @@ const limitChess = rateLimit({ windowMs: MIN, max: 240, key: (req) => req.user.i
 const MAX_OPEN_GAMES = 10;
 const loginOf = (id) => q.userById.get(id)?.login;
 
-const GAMES = ['chess', 'checkers', 'fight']; // fight = luta em tempo real: o servidor só guarda convite e resultado
+const GAMES = ['chess', 'checkers', 'fight', 'tetris']; // fight e tetris = tempo real: o servidor só guarda convite e resultado
+const REALTIME = new Set(['fight', 'tetris']);
 function chessView(row) {
-  const checkers = row.game === 'checkers', fight = row.game === 'fight', g = fight ? { sans: [] } : checkers ? ck.replay(row.moves) : replay(row.moves);
+  const checkers = row.game === 'checkers', fight = REALTIME.has(row.game), g = fight ? { sans: [] } : checkers ? ck.replay(row.moves) : replay(row.moves);
   const out = {
-    id: row.id, game: fight ? 'fight' : checkers ? 'checkers' : 'chess', white: loginOf(row.white_id), black: loginOf(row.black_id), inviter: loginOf(row.inviter_id), status: row.status,
+    id: row.id, game: fight ? row.game : checkers ? 'checkers' : 'chess', white: loginOf(row.white_id), black: loginOf(row.black_id), inviter: loginOf(row.inviter_id), status: row.status,
     result: row.result, reason: row.reason, drawOffer: row.draw_offer ? loginOf(row.draw_offer) : null, moves: g.sans, ts: row.updated_at, created: row.created_at,
   };
   if (fight) return out;
@@ -1921,7 +1922,7 @@ app.post('/api/chess/games/:id/move', auth, limitChess, (req, res) => {
   const row = chessGame(req, res);
   if (!row) return;
   if (row.status !== 'active') return chessErr(res, 409, 'A partida não está em andamento');
-  if (row.game === 'fight') return chessErr(res, 400, 'Este jogo não usa jogadas');
+  if (REALTIME.has(row.game)) return chessErr(res, 400, 'Este jogo não usa jogadas');
   if (row.game === 'checkers') {
     const g = ck.replay(row.moves);
     if ((g.state.turn === 'w' ? row.white_id : row.black_id) !== req.user.id) return chessErr(res, 409, 'Não é a sua vez');
@@ -1948,9 +1949,9 @@ app.post('/api/chess/games/:id/resign', auth, limitChess, (req, res) => {
   if (row.status !== 'active') return chessErr(res, 409, 'A partida não está em andamento');
   // luta: o fim da partida (nocaute) é informado por quem a viu terminar; qualquer um dos dois pode apontar quem perdeu
   let loser = req.user.id, reason = 'resign';
-  if (row.game === 'fight' && req.body?.ko) {
+  if (REALTIME.has(row.game) && req.body?.ko) { // tetris: o primeiro a lotar o tabuleiro perde ('topout')
     const l = q.userByLogin.get(String(req.body.loser ?? ''));
-    if (l && (l.id === row.white_id || l.id === row.black_id)) { loser = l.id; reason = 'ko'; }
+    if (l && (l.id === row.white_id || l.id === row.black_id)) { loser = l.id; reason = row.game === 'tetris' ? 'topout' : 'ko'; }
   }
   q.chessFinish.run(row.moves, row.white_id === loser ? '0-1' : '1-0', reason, Date.now(), row.id);
   res.json(chessEmit(row.id));
@@ -2184,7 +2185,7 @@ function relayFight(user, ws, m) {
   let c = ws.fightGame;
   if (!c || c.id !== gid || now > c.until) {
     const row = q.chessById.get(gid);
-    if (!row || row.game !== 'fight' || row.status !== 'active' || (row.white_id !== user.id && row.black_id !== user.id)) return;
+    if (!row || !REALTIME.has(row.game) || row.status !== 'active' || (row.white_id !== user.id && row.black_id !== user.id)) return;
     c = ws.fightGame = { id: gid, peer: loginOf(row.white_id === user.id ? row.black_id : row.white_id), until: now + 5000 };
   }
   const d = {};
@@ -2194,7 +2195,7 @@ function relayFight(user, ws, m) {
     if (typeof v === 'number' && Number.isFinite(v)) d[k] = v;
     else if (typeof v === 'boolean') d[k] = v;
     else if (typeof v === 'string' && v.length <= 12) d[k] = v;
-    else if (Array.isArray(v) && v.length <= 4 && v.every((x) => typeof x === 'number' && Number.isFinite(x))) d[k] = v;
+    else if (Array.isArray(v) && v.length <= 24 && v.every((x) => typeof x === 'number' && Number.isFinite(x))) d[k] = v; // tetris manda o tabuleiro (20 linhas)
     else return;
   }
   ws.fightAt = now;
@@ -2226,9 +2227,10 @@ server.on('upgrade', (req, socket, head) => {
     else if (!wasOnline) announcePresence(session.user, true);
     ws.on('pong', () => { ws.alive = true; });
     ws.on('message', (raw) => { // o cliente informa se está ausente e o estado do mascote (efêmero)
-      if (raw.length > 400) return;
+      if (raw.length > 800) return;
       try {
         const m = JSON.parse(raw);
+        if (raw.length > 400 && m?.type !== 'fight') return; // só o estado dos jogos (tetris leva o tabuleiro) passa de 400 bytes
         if (m?.type === 'idle' && typeof m.idle === 'boolean') { ws.idle = m.idle; updateIdle(session.user); }
         else if (m?.type === 'mascot') relayMascot(session.user, ws, m);
         else if (m?.type === 'fight') relayFight(session.user, ws, m);

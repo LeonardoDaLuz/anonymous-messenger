@@ -36,9 +36,9 @@ export const fightBus = { // o App entrega aqui o que chega do servidor (reserva
 };
 
 // ---------- rede ----------
-class FightNet {
-  constructor({ gameId, peer, initiator, onMsg, onStatus }) {
-    Object.assign(this, { gameId, peer, initiator, onMsg, onStatus });
+export class FightNet { // também usada pelo Tetris (wsEvery = quantas chamadas de send() por mensagem enviada ao servidor)
+  constructor({ gameId, peer, initiator, onMsg, onStatus, wsEvery = 2 }) {
+    Object.assign(this, { gameId, peer, initiator, onMsg, onStatus, wsEvery });
     this.dev = rid(); this.n = 0; this.rn = 0; this.tries = 0; this.tick = 0;
     this.pc = null; this.dc = null; this.open = false; this.remoteDev = null; this.early = [];
   }
@@ -135,7 +135,7 @@ class FightNet {
 
   send(d) {
     if (this.open && this.dc?.readyState === 'open') { try { this.dc.send(JSON.stringify(d)); return; } catch {} }
-    if ((this.tick++ & 1) === 0) mascotBus.send?.({ type: 'fight', game: this.gameId, d }); // pelo servidor: 30/s bastam
+    if (this.tick++ % this.wsEvery === 0) mascotBus.send?.({ type: 'fight', game: this.gameId, d }); // pelo servidor: luta 30/s
   }
 }
 
