@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api } from './api.js';
 import { Markdown } from './markdown.jsx';
+import { speechSupported } from './speech.js';
 
 // O Claude aparece como um "amigo" na lista, para as contas liberadas. O navegador fala direto com o container
 // claude-interceptor (pelo nginx, em /claude/): pega um JWT de curta duração no backend, manda em Authorization e
@@ -114,7 +115,7 @@ export function ClaudeFriend({ active, onOpen }) {
 }
 
 // ---------- a conversa ----------
-export function ClaudeChat({ onBack }) {
+export function ClaudeChat({ onBack, speak = false, onSpeak }) {
   const c = useClaude();
   const [text, setText] = useState('');
   const [error, setError] = useState('');
@@ -140,6 +141,14 @@ export function ClaudeChat({ onBack }) {
       <header>
         <button type="button" className="link back" onClick={onBack}>←</button>
         <strong>🤖 Claude<small className={`status${c.connected ? (busy ? ' away' : ' on') : ''}`}>{status}</small></strong>
+        {speechSupported && onSpeak && (
+          <button type="button" className={`link cl-voice${speak ? ' on' : ''}`} aria-pressed={speak} title={speak ? 'Voz ligada: as respostas são lidas em voz alta (clique para desligar)' : 'Voz desligada (clique para o Claude falar as respostas)'} onClick={() => onSpeak(!speak)}>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 9v6h4l5 4V5L7 9z" fill="currentColor" />
+              {speak ? <path d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13" /> : <path d="M16 9l5 6M21 9l-5 6" />}
+            </svg>
+          </button>
+        )}
         {busy && <button type="button" className="secondary danger" onClick={() => run(() => claudeStore.stop())}>⏹ Parar</button>}
         <button type="button" className="secondary" disabled={busy} title="Apaga esta conversa e começa outra" onClick={() => window.confirm('Apagar a conversa e começar do zero? O Claude esquece o que vocês falaram.') && run(() => claudeStore.reset())}>Nova conversa</button>
       </header>

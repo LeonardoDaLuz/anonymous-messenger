@@ -2100,6 +2100,20 @@ function Messenger({ me, guest, onLogout }) {
     const said = media ? (media.kind === 'audio' ? (media.transcript || 'enviou um áudio') : media.kind === 'video' ? 'enviou um vídeo' : media.kind === 'file' ? 'enviou um arquivo' : 'enviou uma imagem') : inner;
     speak(me, m.from, said);
   }, [me]);
+  // respostas do Claude (Anon Builder) também são lidas em voz alta quando a voz está ligada no chat dele.
+  // O histórico que já existia ao conectar não é falado; só o que chega depois.
+  const claudeSpoken = useRef(null);
+  useEffect(() => {
+    if (!claude.connected) return;
+    if (!claudeSpoken.current) { claudeSpoken.current = new Set(claude.messages.map((m) => m.id)); return; }
+    for (const m of claude.messages) {
+      if (claudeSpoken.current.has(m.id)) continue;
+      claudeSpoken.current.add(m.id);
+      if (m.role !== 'assistant' || !behaviorsRef.current[CLAUDE_KEY]?.speak || quiet.on || idleRef.current || document.visibilityState !== 'visible') continue;
+      const text = String(m.text || '').replace(/```[\s\S]*?```/g, ' trecho de código. ').replace(/[`*_#>|~]/g, ' ');
+      speak(me, CLAUDE_KEY, text, 800);
+    }
+  }, [claude.messages, claude.connected]);
   // mensagens são decifradas e enfileiradas uma de cada vez, para falar na ordem em que chegaram
   const speakChain = useRef(Promise.resolve());
   const speakMessage = useCallback((m, replay = false) => {
@@ -2722,7 +2736,7 @@ function Messenger({ me, guest, onLogout }) {
         )}
       </aside>
       {active === CLAUDE_KEY ? (
-        claude.allowed ? <ClaudeChat onBack={() => setActive(null)} /> : <section className="chat empty">{claude.ready ? 'Você não tem acesso ao Claude' : 'Conectando ao Claude…'}</section>
+        claude.allowed ? <ClaudeChat onBack={() => setActive(null)} speak={!!behaviors[CLAUDE_KEY]?.speak} onSpeak={(v) => setBehavior(CLAUDE_KEY, { speak: v })} /> : <section className="chat empty">{claude.ready ? 'Você não tem acesso ao Claude' : 'Conectando ao Claude…'}</section>
       ) : activeBoard ? (
         <ErrorBoundary global={false} key={`${active}/board:${activeBoard.board}`}>
           <BoardPage

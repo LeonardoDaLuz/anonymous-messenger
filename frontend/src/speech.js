@@ -72,9 +72,9 @@ const live = new Set();
 export const quiet = { on: false };
 let playingNow = null;
 
-export function speak(me, friend, text) {
+export function speak(me, friend, text, max = 300) {
   if (quiet.on || !speechSupported || !text) return;
-  const clean = text.replace(/https?:\/\/\S+/g, ' link ').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const clean = text.replace(/https?:\/\/\S+/g, ' link ').replace(/\s+/g, ' ').trim().slice(0, max);
   if (!clean) return;
   enqueue(friend, (setCancel) => new Promise((resolve) => {
     const { voice, pitch, rate } = voiceFor(me, friend);

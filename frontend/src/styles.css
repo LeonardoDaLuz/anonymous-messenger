@@ -770,6 +770,7 @@ button.chess-card.chip.mine { border-color: var(--md-green); animation: chessPul
 .claude-chat { min-height: 0; }
 .cl-list { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; background-color: #05051a; background-image: conic-gradient(#0b0b30 25%, transparent 0 50%, #0b0b30 0 75%, transparent 0); background-size: 32px 32px; }
 .cl-notice { margin: 0; padding: 8px 16px; background: var(--md-panel2); border-bottom: 2px solid var(--md-line); color: var(--md-silver); font-size: 13px; line-height: 1.4; }
+.cl-voice { padding: 0 6px; line-height: 0; color: var(--md-silver); } .cl-voice.on { color: var(--md-green); }
 .cl-notice small { display: block; opacity: .75; font-size: 11px; }
 .cl-hint { margin: auto; max-width: 440px; text-align: center; color: var(--md-silver); line-height: 1.6; background: var(--md-panel); border: 2px solid var(--md-line); padding: 14px; }
 .cl-msg { display: flex; gap: 8px; max-width: min(760px, 92%); }
