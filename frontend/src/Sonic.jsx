@@ -414,40 +414,6 @@ function Ghost({ stageRef, login, states, onGone }) {
   return <Sprite r={r} tag={login} skin={skin} />;
 }
 
-// Mestre: figura de túnica, barba e auréola que anda devagar de um lado a outro do chão. Também só depende do relógio (todos veem no mesmo lugar).
-const MASTER_W = 28, MASTER_H = 44, MASTER_SPEED = 28;
-function Master({ stageRef }) {
-  const el = useRef(null);
-  useEffect(() => {
-    let raf;
-    const tick = () => {
-      const stage = stageRef.current, node = el.current;
-      if (stage && node) {
-        const range = Math.max(1, stage.clientWidth - MASTER_W), cycle = range / MASTER_SPEED, t = ((Date.now() / 1000) + cycle * 0.5) % (2 * cycle);
-        const right = t < cycle, x = (right ? t : 2 * cycle - t) * MASTER_SPEED;
-        const bob = Math.abs(Math.sin(Date.now() / 1000 * Math.PI * 0.9)) * 2;
-        node.style.transform = `translate(${x}px, ${stage.clientHeight - FLOOR_GAP + FEET_UP - MASTER_H - bob}px) scaleX(${right ? 1 : -1})`;
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [stageRef]);
-  return (
-    <svg className="master" ref={el} width={MASTER_W} height={MASTER_H} viewBox="0 0 28 44" aria-hidden="true">
-      <ellipse cx="14" cy="4" rx="7" ry="2.2" fill="none" stroke="#ffd84a" strokeWidth="1.6" />
-      <path d="M6 12 Q6 5 14 5 Q22 5 22 12 L22 22 L18 20 L10 20 L6 22 Z" fill="#5a3a22" />
-      <ellipse cx="14" cy="13" rx="5" ry="6" fill="#e8b890" />
-      <path d="M9 14 Q14 24 19 14 Q19 20 14 22 Q9 20 9 14 Z" fill="#5a3a22" />
-      <circle cx="12" cy="12" r=".8" fill="#222" /><circle cx="16" cy="12" r=".8" fill="#222" />
-      <path d="M9 20 L19 20 L24 42 L4 42 Z" fill="#f4f1ea" />
-      <path d="M12 20 L14 42 L16 20 Z" fill="#c9302c" opacity=".85" />
-      <path d="M9 22 L4 32" stroke="#e8b890" strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M4 42 L24 42" stroke="#8b6b43" strokeWidth="2" />
-    </svg>
-  );
-}
-
 // `conv`: { friend } ou { server } (para quem o estado é enviado) e `channel`.
 export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, onSmash, noTv, noLightning, noBall, noTypeJump }) {
   const me = useSpriteRefs();
@@ -788,7 +754,6 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
         <span className="ring-icon" style={{ backgroundImage: `url(${RING_SHEET.src})`, backgroundSize: `${RING_SHEET.w * 2}px ${RING_SHEET.h * 2}px`, backgroundPosition: `-${RING_FRAMES[0].x * 2}px -${RING_FRAMES[0].y * 2}px` }} />
         <b>{ringCount}</b>
       </div>
-      <Master stageRef={stageRef} />
       <Sprite r={me} skin={mySkin === 't' ? SKIN_TAILS : SKIN_SONIC} />{/* por último: o seu fica na frente dos outros */}
     </>
   );
