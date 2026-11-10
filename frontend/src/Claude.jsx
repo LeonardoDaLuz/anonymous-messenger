@@ -97,6 +97,14 @@ export const claudeStore = {
   },
   setVisible(v) { set({ visible: v, ...(v && { unread: 0 }) }); },
   send: (text) => call('POST', '/send', { text }),
+  async upload(file) { // manda o arquivo cru; devolve { path } (relativo à pasta do projeto)
+    const res = await fetch(`${BASE}/upload?name=${encodeURIComponent(file.name)}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${await freshToken()}`, 'Content-Type': file.type || 'application/octet-stream' }, body: file,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || `Erro ${res.status}`);
+    return json;
+  },
   stop: () => call('POST', '/stop', {}),
   reset: () => call('POST', '/reset', {}),
 };
@@ -128,11 +136,27 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
   useEffect(() => { if (typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); }, []);
 
   const run = async (fn) => { setError(''); try { await fn(); return true; } catch (e) { setError(e.message); return false; } };
+  const [files, setFiles] = useState([]); // anexos já enviados: { name, path }
+  const [uploading, setUploading] = useState(false);
+  const picker = useRef(null);
+  const attach = async (list) => {
+    setError(''); setUploading(true);
+    try {
+      for (const f of list) {
+        if (f.size > 50 * 1024 * 1024) throw new Error(`${f.name}: maior que 50 MB`);
+        const out = await claudeStore.upload(f);
+        setFiles((cur) => [...cur, { name: f.name, path: out.path }]);
+      }
+    } catch (e) { setError(e.message); } finally { setUploading(false); }
+  };
   const submit = async () => {
     const t = text.trim();
-    if (!t || busy) return;
-    setText(''); stick.current = true;
-    if (!(await run(() => claudeStore.send(t)))) setText(t);
+    if ((!t && !files.length) || busy || uploading) return;
+    const sent = files;
+    const msg = [...sent.map((f) => `[arquivo anexado: ${f.path}]`), t || 'Recebeu o arquivo? Veja o que é.'].join('\n');
+    setText(''); setFiles([]); stick.current = true;
+    if (input.current) input.current.style.height = '';
+    if (!(await run(() => claudeStore.send(msg)))) { setText(t); setFiles(sent); }
   };
 
   // Áudio para o Claude: grava no microfone, o backend transcreve (Whisper) e o texto vai como mensagem para ele.
@@ -232,7 +256,15 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
         )}
       </div>
       {error && <p className="error cl-error">{error}</p>}
+      {(files.length > 0 || uploading) && (
+        <div className="cl-files">
+          {files.map((f) => <span key={f.path} className="cl-file">📎 {f.name} <button type="button" className="link" aria-label="Remover anexo" onClick={() => setFiles((cur) => cur.filter((x) => x.path !== f.path))}>✕</button></span>)}
+          {uploading && <span className="cl-file">enviando…</span>}
+        </div>
+      )}
       <form className="cl-composer" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <input ref={picker} type="file" multiple hidden onChange={(e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) attach(l); }} />
+        {!rec && <button type="button" className="round secondary cl-attach" title="Enviar arquivo para o Claude (até 50 MB)" aria-label="Anexar arquivo" disabled={!c.connected || busy || uploading} onClick={() => picker.current?.click()}>📎</button>}
         {rec ? (
           <div className="cl-rec" role="status">
             {recording ? (
@@ -247,7 +279,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
           />
         )}
-        {!text.trim() || rec ? (
+        {(!text.trim() && !files.length) || rec ? (
           <button
             type="button" className={`round cl-mic${recording ? ' on' : ''}`} aria-label={recording ? 'Parar e enviar o áudio' : 'Gravar áudio para o Claude'}
             title={recording ? 'Parar e enviar' : 'Gravar um áudio: ele é transcrito (Whisper) e enviado ao Claude como texto'}
@@ -261,7 +293,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
             )}
           </button>
         ) : (
-          <button type="submit" className="round" title="Enviar" aria-label="Enviar" disabled={!c.connected || busy || !text.trim()}>➤</button>
+          <button type="submit" className="round" title="Enviar" aria-label="Enviar" disabled={!c.connected || busy || uploading || (!text.trim() && !files.length)}>➤</button>
         )}
       </form>
     </section>

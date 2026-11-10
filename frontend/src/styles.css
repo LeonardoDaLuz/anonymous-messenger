@@ -804,3 +804,6 @@ button.chess-card.chip.mine { border-color: var(--md-green); animation: chessPul
 .cl-composer { display: flex; gap: 8px; align-items: flex-end; padding: 10px 12px; background: var(--md-panel); border-top: 4px solid var(--md-blue); }
 .cl-composer textarea { flex: 1; resize: none; max-height: 200px; line-height: 1.5; padding: 8px 10px; }
 @media (max-width: 700px) { .cl-list { padding: 10px 8px; } .cl-msg { max-width: 98%; } .cl-tool { margin-left: 10px; } }
+.cl-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px 0; background: var(--md-panel); }
+.cl-file { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 8px; font-size: 12px; background: var(--md-panel2); border: 2px solid var(--md-line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-attach { flex: none; }

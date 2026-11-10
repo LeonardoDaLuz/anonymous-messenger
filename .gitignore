@@ -7,3 +7,6 @@ dist
 deploy/requests/
 deploy/results/
 deploy/.agent.lock
+
+# arquivos enviados pelo chat do Claude
+uploads/

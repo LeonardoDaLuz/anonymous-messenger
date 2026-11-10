@@ -296,6 +296,16 @@ const rateOk = (login) => {
   return true;
 };
 
+const MAX_UPLOAD = 50 * 1024 * 1024; // tamanho máximo de um arquivo enviado pelo chat
+const uploads = new Map(); // login -> horários dos últimos envios de arquivo
+const uploadRateOk = (login) => {
+  const now = Date.now(), list = (uploads.get(login) ?? []).filter((t) => now - t < 10 * 60_000);
+  if (list.length >= 20) return false;
+  list.push(now); uploads.set(login, list);
+  return true;
+};
+const safeName = (raw) => path.basename(String(raw ?? '')).replace(/[^\p{L}\p{N}._-]+/gu, '_').replace(/^\.+/, '').slice(-80) || 'arquivo';
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const route = url.pathname.replace(/\/+$/, '') || '/';
@@ -321,6 +331,26 @@ const server = http.createServer(async (req, res) => {
       const ping = setInterval(() => res.write(': ping\n\n'), 20_000);
       const expire = setTimeout(() => res.end(), Math.max(1000, user.exp * 1000 - Date.now())); // o token venceu: encerra, o navegador reconecta com um novo
       req.on('close', () => { clearInterval(ping); clearTimeout(expire); clients.get(login)?.delete(res); });
+      return undefined;
+    }
+
+    // Envio de arquivo: o corpo é o arquivo cru (não JSON); fica em WORKDIR/uploads/ (fora do git) para o Claude ler/usar.
+    if (req.method === 'POST' && route === '/upload') {
+      if (!uploadRateOk(login)) return json(res, 429, { error: 'Arquivos demais; espere alguns minutos' });
+      const len = Number(req.headers['content-length']);
+      if (!Number.isFinite(len) || len <= 0) return json(res, 411, { error: 'Arquivo vazio ou sem tamanho' });
+      if (len > MAX_UPLOAD) return json(res, 413, { error: `Arquivo maior que ${MAX_UPLOAD / 1024 / 1024} MB` });
+      const dir = path.join(WORKDIR, 'uploads');
+      fs.mkdirSync(dir, { recursive: true });
+      const rel = `uploads/${Date.now()}-${safeName(url.searchParams.get('name'))}`, file = path.join(WORKDIR, rel);
+      let n = 0, failed = false;
+      const out = fs.createWriteStream(file, { flags: 'wx' });
+      const fail = (status, msg) => { if (failed) return; failed = true; out.destroy(); fs.rm(file, { force: true }, () => {}); if (!res.headersSent) json(res, status, { error: msg }); };
+      req.on('data', (c) => { n += c.length; if (n > MAX_UPLOAD) { fail(413, 'Arquivo grande demais'); req.destroy(); } });
+      req.on('aborted', () => fail(400, 'Envio interrompido'));
+      out.on('error', () => fail(500, 'Não foi possível salvar o arquivo'));
+      out.on('finish', () => { if (!failed) json(res, 200, { ok: true, path: rel, size: n }); });
+      req.pipe(out);
       return undefined;
     }
 
