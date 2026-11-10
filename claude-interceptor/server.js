@@ -24,7 +24,7 @@ const ALLOWED = new Set((env.ALLOWED_EMAILS || '').split(',').map((s) => s.trim(
 const CLAUDE_BIN = env.CLAUDE_BIN || 'claude';
 const WORKDIR = env.WORKDIR || '/home/anonymous-messenger';
 const DATA_DIR = env.DATA_DIR || '/data';
-const PERMISSION_MODE = env.CLAUDE_PERMISSION_MODE || 'acceptEdits';
+const PERMISSION_MODE = env.CLAUDE_PERMISSION_MODE || 'bypassPermissions'; // sem pedir aprovação de nada; as regras "deny" abaixo continuam valendo
 // O que o Claude pode fazer sem perguntar (no modo -p não há quem responda a uma pergunta, então o que não estiver aqui
 // e não for leitura é negado). "none" = só o que o modo de permissão já libera.
 // Bash liberado para qualquer comando (yt-dlp, ffmpeg, pip, python...). Atenção: os bloqueios de Read/Edit/Write abaixo NÃO valem

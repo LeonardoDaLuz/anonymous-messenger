@@ -44,7 +44,7 @@ services:
       - ALLOWED_EMAILS=${CLAUDE_ALLOWED_EMAILS:-leohotluz@gmail.com,sysware@sysware.com.br}
       - WORKDIR=/home/anonymous-messenger
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      - CLAUDE_PERMISSION_MODE=${CLAUDE_PERMISSION_MODE:-acceptEdits}
+      - CLAUDE_PERMISSION_MODE=${CLAUDE_PERMISSION_MODE:-bypassPermissions}
       - CLAUDE_ALLOWED_TOOLS=${CLAUDE_ALLOWED_TOOLS:-Read,Glob,Grep,Edit,Write,Bash} # vazio = padrão do serviço (edição, git, npm, docker compose...); "none" = nenhuma extra
       - CLAUDE_MODEL=${CLAUDE_MODEL:-sonnet} # sonnet (padrão), opus, haiku ou um id completo de modelo
       - GIT_AUTHOR_NAME=${CLAUDE_GIT_NAME:-Claude}
