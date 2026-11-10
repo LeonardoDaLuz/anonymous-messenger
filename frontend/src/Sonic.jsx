@@ -355,14 +355,18 @@ function paint(r, mode, dir, run, spin) {
 }
 
 // Mascote de outra pessoa da conversa: segue o estado recebido pelo WebSocket, suavizado.
+const skinOf = (k) => (k === 't' ? SKIN_TAILS : SKIN_SONIC); // k vem no estado do mascote: 's' Sonic · 't' Tails
 function Ghost({ stageRef, login, states, onGone }) {
   const r = useSpriteRefs();
+  const [skin, setSkin] = useState(() => skinOf(states.current.get(login)?.k));
   useEffect(() => {
-    let raf, last = performance.now(), x = null, fy = null;
+    let raf, last = performance.now(), x = null, fy = null, cur = skin;
     const tick = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       const st = states.current.get(login), stage = stageRef.current;
       if (!st || now - st.at > GHOST_TTL) return onGone(login);
+      const want = skinOf(st.k);
+      if (want !== cur) { cur = want; setSkin(want); } // o personagem dele mudou (desempate de quem entrou junto)
       if (stage && r.wrap.current) {
         const maxX = Math.max(0, stage.clientWidth - W), floor = stage.clientHeight - FLOOR_GAP;
         let base = floor; // chão em que ele está: a linha (mesma mensagem, mesmo deslocamento) ou o fundo do palco
@@ -386,7 +390,7 @@ function Ghost({ stageRef, login, states, onGone }) {
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [stageRef, login, states, onGone]);
-  return <Sprite r={r} tag={login} skin={SKIN_TAILS} />;
+  return <Sprite r={r} tag={login} skin={skin} />;
 }
 
 // Mestre: figura de túnica, barba e auréola que anda devagar de um lado a outro do chão. Também só depende do relógio (todos veem no mesmo lugar).
@@ -454,8 +458,24 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
   const [ghosts, setGhosts] = useState([]);
   const [ringCount, setRingCount] = useState(START_RINGS);
   const dropGhost = useRef((login) => { states.current.delete(login); setGhosts((g) => g.filter((l) => l !== login)); });
+  // Quem é o Sonic e quem é o Tails: o primeiro a entrar é o Sonic; quem entra depois vira o Tails; se só há Tails na
+  // conversa, quem entra vira o Sonic. Ao entrar, espera ver quem já está (os estados chegam em até ~1 s) para escolher.
+  // Dois que entram juntos escolhem Sonic; o de maior login passa a Tails (desempate igual nas duas telas).
+  const skinCtl = useRef({ skin: null, joinAt: 0 });
+  const [mySkin, setMySkin] = useState(null);
+  const pickSkin = (now) => {
+    const c = skinCtl.current, others = [...states.current.values()];
+    if (!c.skin && (others.length || now - c.joinAt > 1300)) {
+      c.skin = others.some((o) => (o.k ?? 's') === 's') ? 't' : 's';
+      setMySkin(c.skin);
+    } else if (c.skin === 's') {
+      for (const [who, o] of states.current) if ((o.k ?? 's') === 's' && who < loginRef.current) { c.skin = 't'; setMySkin('t'); break; }
+    }
+    return c.skin;
+  };
 
   useEffect(() => {
+    skinCtl.current = { skin: null, joinAt: performance.now() }; setMySkin(null);
     states.current.clear();
     setGhosts([]);
     clearRings();
@@ -563,7 +583,7 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
 
     // manda o estado aos outros: ao mudar (no máximo ~15x/s) e como sinal de vida a cada segundo
     const sync = (now, state) => {
-      const key = `${state.x}|${state.h}|${state.m}|${state.v}|${state.d}|${state.a?.[0]}|${state.a?.[1]}`;
+      const key = `${state.x}|${state.h}|${state.m}|${state.v}|${state.d}|${state.a?.[0]}|${state.a?.[1]}|${state.k}`;
       if (now - s.sentAt < SEND_EVERY || (key === s.sentKey && now - s.sentAt < HEARTBEAT)) return;
       s.sentAt = now; s.sentKey = key;
       const t = target.current;
@@ -730,7 +750,9 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
           h = Math.round(base - s.fy);
         }
         const a = s.lastAnchor?.el.isConnected && s.lastAnchor.el.id ? [s.lastAnchor.el.id.slice(4), Math.round(s.lastAnchor.off)] : null;
-        sync(now, { x: maxX ? Math.round((s.x / maxX) * 1000) / 1000 : 0, h, m: mode, v: now < mePos.current.invUntil ? 1 : 0, d: s.dir, a });
+        const skin = pickSkin(now);
+        el.style.visibility = skin ? '' : 'hidden'; // até escolher o personagem, não aparece (nem avisa os outros)
+        if (skin) sync(now, { x: maxX ? Math.round((s.x / maxX) * 1000) / 1000 : 0, h, m: mode, v: now < mePos.current.invUntil ? 1 : 0, d: s.dir, a, k: skin });
       }
       raf = requestAnimationFrame(tick);
     };
@@ -746,7 +768,7 @@ export default function Sonic({ stageRef, me: login, conv, channel, onLookUp, on
         <b>{ringCount}</b>
       </div>
       <Master stageRef={stageRef} />
-      <Sprite r={me} />{/* por último: o seu fica na frente dos outros */}
+      <Sprite r={me} skin={mySkin === 't' ? SKIN_TAILS : SKIN_SONIC} />{/* por último: o seu fica na frente dos outros */}
     </>
   );
 }

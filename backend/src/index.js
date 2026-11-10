@@ -2116,7 +2116,7 @@ function cleanMascot(s) {
     const id = shortStr(s.a[0]), off = num(s.a[1], -5000, 5000);
     if (id && off !== null) a = [id, off];
   }
-  return { x, h, m: s.m, v: s.v ? 1 : 0, d: s.d === -1 ? -1 : 1, a };
+  return { x, h, m: s.m, v: s.v ? 1 : 0, d: s.d === -1 ? -1 : 1, a, k: s.k === 't' ? 't' : 's' }; // k: personagem (s = Sonic, t = Tails)
 }
 
 function relayMascot(user, ws, m) {
