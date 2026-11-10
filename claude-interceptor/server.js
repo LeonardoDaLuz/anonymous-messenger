@@ -27,8 +27,9 @@ const DATA_DIR = env.DATA_DIR || '/data';
 const PERMISSION_MODE = env.CLAUDE_PERMISSION_MODE || 'acceptEdits';
 // O que o Claude pode fazer sem perguntar (no modo -p não há quem responda a uma pergunta, então o que não estiver aqui
 // e não for leitura é negado). "none" = só o que o modo de permissão já libera.
-// Sem cat/ls/grep/find/curl no shell: para ler e buscar ele usa Read/Glob/Grep, que respeitam o limite da pasta e os bloqueios.
-const DEFAULT_TOOLS = 'Read,Glob,Grep,Edit,Write,Bash(git *),Bash(npm *),Bash(npx *),Bash(node *),Bash(./deploy/request *)';
+// Bash liberado para qualquer comando (yt-dlp, ffmpeg, pip, python...). Atenção: os bloqueios de Read/Edit/Write abaixo NÃO valem
+// para o shell; o isolamento real é o do container (sistema de arquivos só leitura, sem docker, só a pasta do projeto gravável).
+const DEFAULT_TOOLS = 'Read,Glob,Grep,Edit,Write,Bash';
 const ALLOWED_TOOLS = env.CLAUDE_ALLOWED_TOOLS === 'none' ? '' : env.CLAUDE_ALLOWED_TOOLS || DEFAULT_TOOLS;
 const MODEL = env.CLAUDE_MODEL || 'sonnet'; // alias: sempre o Sonnet mais recente; troque por 'opus', 'haiku' ou um id completo em CLAUDE_MODEL
 const RUN_TIMEOUT_MS = (Number(env.CLAUDE_RUN_TIMEOUT_MIN) || 30) * 60_000;
@@ -39,7 +40,7 @@ const SETTINGS = JSON.stringify({
     deny: [
       `Read(${abs}/.env)`, `Edit(${abs}/.env)`, `Write(${abs}/.env)`,
       'Read(//home/claude/**)', 'Edit(//home/claude/**)', 'Write(//home/claude/**)', // login do Claude e configuração dele
-      'Read(//data/**)', 'Read(//etc/**)', 'Read(//proc/**)', 'Read(//run/secrets/**)', 'Bash(sudo *)',
+      'Read(//data/**)', 'Read(//etc/**)', 'Read(//proc/**)', 'Read(//run/secrets/**)', 'Bash(sudo *)', 'Bash(*.env*)', 'Bash(*/home/claude*)', 'Bash(*/data/*)', // best-effort: o shell ainda pode contornar
     ],
   },
 });
