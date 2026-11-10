@@ -304,6 +304,13 @@ button.emoji { touch-action: manipulation; -webkit-user-select: none; user-selec
 .sound-send { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .sound-send small { margin-left: 8px; opacity: .55; }
 .sound-add { align-self: flex-start; cursor: pointer; }
+.sticker-picker { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; background: #232428; border-top: 1px solid #3f4147; }
+.sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; max-height: min(240px, 40dvh); overflow-y: auto; }
+.sticker-grid .gif-note { grid-column: 1 / -1; }
+.sticker-item { position: relative; }
+.sticker-pick { width: 100%; aspect-ratio: 1; padding: 4px; background: rgba(255, 255, 255, .05); border-radius: 8px; cursor: pointer; }
+.sticker-pick img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.sticker-del { position: absolute; top: 2px; right: 2px; font-size: 11px; padding: 2px 5px; background: rgba(0, 0, 0, .55); border-radius: 50%; }
 
 @keyframes nudge {
   0%, 100% { transform: translate(0, 0) rotate(0); }

@@ -2,6 +2,7 @@ import { Fragment, createContext, forwardRef, useCallback, useContext, useEffect
 import { api, convApi, setUnauthorizedHandler } from './api.js';
 import { takeShare } from './share.js';
 import GifPicker from './GifPicker.jsx';
+import StickerPicker from './StickerPicker.jsx';
 import SoundPicker from './SoundPicker.jsx';
 import { loadFavs, saveFavs } from './favorites.js';
 import ErrorBoundary from './ErrorBoundary.jsx';
@@ -1191,6 +1192,14 @@ function Chat({
     }
   };
 
+  // sticker: vai como mensagem de imagem comum (data URL PNG/GIF), cifrada como as outras
+  const sendSticker = guard(async (s) => {
+    if (!secret) return setError('Informe a chave da conversa para enviar');
+    setPicker(null);
+    await conv.send(channel, await encrypt(withReply(s.src, replyTo)));
+    setReplyTo(null);
+  });
+
   // som pronto: vai como mensagem de áudio comum (o nome do som faz as vezes de transcrição)
   const sendSound = guard(async (s) => {
     if (!secret) return setError('Informe a chave da conversa para enviar');
@@ -1706,11 +1715,13 @@ function Chat({
           <button type="button" className={`chip${pickerTab === 'gif' ? ' active' : ''}`} onClick={() => setPickerTab('gif')}>GIF</button>
           <button type="button" className={`chip${pickerTab === 'emoji' ? ' active' : ''}`} onClick={() => setPickerTab('emoji')}>Emoji</button>
           <button type="button" className={`chip${pickerTab === 'sound' ? ' active' : ''}`} onClick={() => setPickerTab('sound')}>Sons</button>
+          <button type="button" className={`chip${pickerTab === 'sticker' ? ' active' : ''}`} onClick={() => setPickerTab('sticker')}>Stickers</button>
         </div>
       )}
+      {picker === 'compose' && pickerTab === 'sticker' && <StickerPicker me={me} onSend={sendSticker} />}
       {picker === 'compose' && pickerTab === 'gif' && <GifPicker onPick={sendGif} favs={favs} onToggleFav={toggleGifFav} />}
       {picker === 'compose' && pickerTab === 'sound' && <SoundPicker me={me} onSend={sendSound} />}
-      {picker && !(picker === 'compose' && (pickerTab === 'gif' || pickerTab === 'sound')) && (
+      {picker && !(picker === 'compose' && (pickerTab === 'gif' || pickerTab === 'sound' || pickerTab === 'sticker')) && (
         <EmojiPanel favs={favs} onPick={pickEmoji} onFav={toggleEmojiFav} />
       )}
       {rec && rec !== 'sending' && (
