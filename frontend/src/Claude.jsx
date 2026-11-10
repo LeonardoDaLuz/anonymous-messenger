@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api } from './api.js';
 import { Markdown } from './markdown.jsx';
-import { speechSupported } from './speech.js';
+import { speechSupported, setQuiet } from './speech.js';
 
 // O Claude aparece como um "amigo" na lista, para as contas liberadas. O navegador fala direto com o container
 // claude-interceptor (pelo nginx, em /claude/): pega um JWT de curta duração no backend, manda em Authorization e
@@ -134,6 +134,60 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
     setText(''); stick.current = true;
     if (!(await run(() => claudeStore.send(t)))) setText(t);
   };
+
+  // Áudio para o Claude: grava no microfone, o backend transcreve (Whisper) e o texto vai como mensagem para ele.
+  const [rec, setRec] = useState(null); // null | { seconds } | 'transcribing'
+  const recorder = useRef(null);
+  const recording = !!rec && rec !== 'transcribing';
+  useEffect(() => { // gravando: nada toca (a voz do Claude não vaza no microfone)
+    if (!recording) return undefined;
+    setQuiet(true);
+    return () => setQuiet(false);
+  }, [recording]);
+  useEffect(() => () => { const r = recorder.current; if (r) { r.cancelled = true; try { r.mr.stop(); } catch {} } }, []);
+  const startRec = async () => {
+    if (recorder.current || busy || !c.connected) return;
+    setError('');
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (err) {
+      return setError(err?.name === 'NotAllowedError' ? 'Permissão do microfone negada' : 'Não foi possível acessar o microfone');
+    }
+    const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t));
+    const mr = new MediaRecorder(stream, { ...(mimeType && { mimeType }), audioBitsPerSecond: 32000 });
+    const r = { mr, chunks: [], started: Date.now(), cancelled: false, timer: null };
+    recorder.current = r;
+    mr.ondataavailable = (e) => e.data.size && r.chunks.push(e.data);
+    mr.onstop = async () => {
+      clearInterval(r.timer);
+      stream.getTracks().forEach((t) => t.stop());
+      recorder.current = null;
+      if (r.cancelled || (Date.now() - r.started) / 1000 < 0.7) return setRec(null);
+      setRec('transcribing');
+      try {
+        const out = await api.transcribe(new Blob(r.chunks, { type: mr.mimeType || mimeType || 'audio/webm' }));
+        const said = (out.text || '').trim();
+        if (!said) throw new Error('Não consegui entender o áudio. Tente de novo.');
+        stick.current = true;
+        await claudeStore.send(`[áudio transcrito] ${said}`); // o prefixo avisa o Claude que pode haver erros de transcrição
+      } catch (e) {
+        setError(e.message);
+      } finally {
+        setRec(null);
+      }
+    };
+    mr.start(1000);
+    setRec({ seconds: 0 });
+    r.timer = setInterval(() => {
+      const seconds = Math.floor((Date.now() - r.started) / 1000);
+      setRec({ seconds });
+      if (seconds >= 180) mr.stop();
+    }, 500);
+  };
+  const stopRec = (cancel) => { const r = recorder.current; if (!r) return; r.cancelled = cancel; r.mr.stop(); };
+  const fmtSec = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
   const status = !c.connected ? 'reconectando…' : c.status.state === 'running' ? 'trabalhando…' : c.status.state === 'queued' ? `na fila (${c.status.ahead} na frente)` : 'online';
 
   return (
@@ -179,13 +233,36 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
       </div>
       {error && <p className="error cl-error">{error}</p>}
       <form className="cl-composer" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <textarea
-          ref={input} rows={1} value={text} disabled={!c.connected} maxLength={20000}
-          placeholder={!c.connected ? 'Conectando ao Claude…' : busy ? 'Claude trabalhando…' : 'Peça algo ao Claude…'}
-          onChange={(e) => { setText(e.target.value); e.target.style.height = '0'; e.target.style.height = `${Math.min(e.target.scrollHeight, 200)}px`; }}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
-        />
-        <button type="submit" className="round" title="Enviar" aria-label="Enviar" disabled={!c.connected || busy || !text.trim()}>➤</button>
+        {rec ? (
+          <div className="cl-rec" role="status">
+            {recording ? (
+              <><i className="cl-rec-dot" /> Gravando {fmtSec(rec.seconds)} <button type="button" className="link" onClick={() => stopRec(true)}>Cancelar</button></>
+            ) : 'Transcrevendo o áudio…'}
+          </div>
+        ) : (
+          <textarea
+            ref={input} rows={1} value={text} disabled={!c.connected} maxLength={20000}
+            placeholder={!c.connected ? 'Conectando ao Claude…' : busy ? 'Claude trabalhando…' : 'Peça algo ao Claude…'}
+            onChange={(e) => { setText(e.target.value); e.target.style.height = '0'; e.target.style.height = `${Math.min(e.target.scrollHeight, 200)}px`; }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
+          />
+        )}
+        {!text.trim() || rec ? (
+          <button
+            type="button" className={`round cl-mic${recording ? ' on' : ''}`} aria-label={recording ? 'Parar e enviar o áudio' : 'Gravar áudio para o Claude'}
+            title={recording ? 'Parar e enviar' : 'Gravar um áudio: ele é transcrito (Whisper) e enviado ao Claude como texto'}
+            disabled={!c.connected || (busy && !recording) || rec === 'transcribing' || typeof MediaRecorder === 'undefined'}
+            onClick={() => (recording ? stopRec(false) : startRec())}
+          >
+            {recording ? (
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1" /></svg>
+            ) : (
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" /><path d="M5 11a7 7 0 0014 0M12 18v3" /></svg>
+            )}
+          </button>
+        ) : (
+          <button type="submit" className="round" title="Enviar" aria-label="Enviar" disabled={!c.connected || busy || !text.trim()}>➤</button>
+        )}
       </form>
     </section>
   );
