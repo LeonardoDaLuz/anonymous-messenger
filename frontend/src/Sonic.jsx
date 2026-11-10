@@ -191,14 +191,35 @@ export const clearLightning = () => { lightningEls.forEach((el) => { el.remove()
 function thunder(delay) { // trovão sintetizado: ruído grave que abafa devagar (sem arquivo de áudio)
   if (quiet.on) return;
   try {
-    const ac = new (window.AudioContext || window.webkitAudioContext)();
-    const len = ac.sampleRate * 2.2, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5 * (1 - i / len) ** 1.5; }
-    const src = ac.createBufferSource(), lp = ac.createBiquadFilter(), gain = ac.createGain();
-    src.buffer = buf; lp.type = 'lowpass'; lp.frequency.value = 220; gain.gain.value = 0.9;
-    src.connect(lp); lp.connect(gain); gain.connect(ac.destination);
-    src.start(ac.currentTime + delay); src.onended = () => ac.close();
+    const ac = new (window.AudioContext || window.webkitAudioContext)(), sr = ac.sampleRate, dur = 5.5;
+    const t0 = ac.currentTime + delay;
+    // ruído marrom (grave e encorpado) com envelope de "ondas" de rumor: estalo, estrondo e ecos que vão morrendo
+    const len = Math.floor(sr * dur), buf = ac.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch); let last = 0;
+      const bumps = Array.from({ length: 5 }, (_, i) => ({ at: 0.35 + i * 0.55 + Math.random() * 0.4, w: 0.25 + Math.random() * 0.3, a: 0.7 * 0.7 ** i }));
+      for (let i = 0; i < len; i++) {
+        const t = i / sr; last = (last + 0.03 * (Math.random() * 2 - 1)) / 1.03;
+        let env = Math.min(1, t / 0.04) * Math.exp(-t * 0.75); // ataque rápido + queda lenta
+        for (const b of bumps) env += b.a * Math.exp(-(((t - b.at) / b.w) ** 2)) * Math.exp(-t * 0.5);
+        d[i] = last * 6 * env;
+      }
+    }
+    // reverb simples: ruído com decaimento exponencial
+    const irLen = Math.floor(sr * 2.5), ir = ac.createBuffer(2, irLen, sr);
+    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < irLen; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / irLen) ** 3; }
+    const src = ac.createBufferSource(), lp = ac.createBiquadFilter(), gain = ac.createGain(), conv = ac.createConvolver(), wet = ac.createGain();
+    src.buffer = buf; conv.buffer = ir; wet.gain.value = 0.35;
+    lp.type = 'lowpass'; lp.frequency.setValueAtTime(1400, t0); lp.frequency.exponentialRampToValueAtTime(120, t0 + dur); // fica mais abafado com a distância
+    gain.gain.value = 0.95;
+    src.connect(lp); lp.connect(gain); gain.connect(ac.destination); lp.connect(conv); conv.connect(wet); wet.connect(ac.destination);
+    // estalo seco no começo (rachadura do raio)
+    const cl = Math.floor(sr * 0.25), cb = ac.createBuffer(1, cl, sr), cd = cb.getChannelData(0);
+    for (let i = 0; i < cl; i++) cd[i] = (Math.random() * 2 - 1) * Math.exp(-i / sr * 28);
+    const crack = ac.createBufferSource(), bp = ac.createBiquadFilter(), cg = ac.createGain();
+    crack.buffer = cb; bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.6; cg.gain.value = 0.5;
+    crack.connect(bp); bp.connect(cg); cg.connect(ac.destination); cg.connect(conv);
+    crack.start(t0); src.start(t0); src.onended = () => ac.close();
   } catch {}
 }
 function strikeAt(stage, fx, seed) {
