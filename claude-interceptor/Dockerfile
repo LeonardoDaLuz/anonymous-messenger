@@ -1,10 +1,13 @@
 FROM node:24-slim
 
-# git para o Claude commitar; python3 para scripts de edição; ripgrep e procps ajudam as ferramentas dele; o CLI do docker (e o compose) só funciona
+# git para o Claude commitar; python3/pip e ffmpeg para scripts e cortes de áudio; ripgrep e procps ajudam as ferramentas dele; o CLI do docker (e o compose) só funciona
 # se o socket do docker for montado (veja o docker-compose.yml)
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git ca-certificates openssh-client curl ripgrep procps python3 \
+ && apt-get install -y --no-install-recommends git ca-certificates openssh-client curl ripgrep procps python3 python3-pip python3-venv ffmpeg \
  && rm -rf /var/lib/apt/lists/*
+# yt-dlp para baixar áudio/vídeo; PIP_BREAK_SYSTEM_PACKAGES deixa o `pip install` funcionar direto (Debian bloqueia por padrão, PEP 668)
+ENV PIP_BREAK_SYSTEM_PACKAGES=1
+RUN pip install --no-cache-dir yt-dlp
 COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker:27-cli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
 
