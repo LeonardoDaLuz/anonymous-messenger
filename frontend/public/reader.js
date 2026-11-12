@@ -9,14 +9,18 @@ let page = 0, total = 1;
 const style = document.createElement('style');
 style.id = 'am-theme';
 const send = (m) => parent.postMessage(m, '*');
-const sw = () => document.scrollingElement || document.documentElement;
-const vw = () => document.documentElement.clientWidth || innerWidth;
+// Tudo em pixels inteiros: com larguras fracionárias (100vw em telas de alta densidade) o passo entre colunas e a página
+// deixavam de coincidir e as páginas iam ficando deslocadas.
+const dims = () => ({ W: Math.floor(document.documentElement.clientWidth || innerWidth), H: Math.floor(innerHeight) });
+const vw = () => dims().W;
 
 const css = () => {
-  const base = `html{font-size:${theme.size}%!important;overflow:hidden!important;height:100%!important;-webkit-text-size-adjust:none}`
-    + 'body{--px:max(24px,calc((100vw - 46rem)/2));box-sizing:border-box!important;width:100vw!important;height:100vh!important;max-width:none!important;margin:0!important;padding:28px var(--px)!important;'
-    + 'column-width:calc(100vw - 2*var(--px))!important;column-gap:calc(2*var(--px))!important;column-fill:auto!important;line-height:1.6!important;overflow-wrap:anywhere}'
-    + 'img,svg,video{max-width:100%!important;max-height:calc(100vh - 70px)!important;height:auto;object-fit:contain;break-inside:avoid}'
+  const { W, H } = dims();
+  const px = Math.max(24, Math.floor((W - 46 * 16 * (theme.size / 100)) / 2)); // margem lateral: limita a coluna a ~46 letras "m"
+  const base = `html{font-size:${theme.size}%!important;overflow:hidden!important;height:${H}px!important;width:${W}px!important;-webkit-text-size-adjust:none}`
+    + `body{box-sizing:border-box!important;width:${W}px!important;height:${H}px!important;max-width:none!important;min-width:0!important;margin:0!important;padding:28px ${px}px!important;position:static!important;`
+    + `column-width:${W - 2 * px}px!important;column-gap:${2 * px}px!important;column-fill:auto!important;column-count:auto!important;line-height:1.6!important;overflow-wrap:anywhere}`
+    + `body *{max-width:${W - 2 * px}px}img,svg,video{max-width:100%!important;max-height:${H - 70}px!important;height:auto;object-fit:contain;break-inside:avoid}`
     + 'h1,h2,h3,h4,h5,h6{break-after:avoid}p,li,blockquote{orphans:2;widows:2}pre{white-space:pre-wrap!important}table{max-width:100%}'
     + 'a[data-epub]{cursor:pointer;text-decoration:underline}';
   const night = 'html{background:#101114!important;color-scheme:dark}body,body *{background-color:transparent!important;color:#d6d6d6!important;border-color:#444!important;text-shadow:none!important}a[data-epub],a[data-epub] *{color:#8ab4ff!important}img,svg{filter:brightness(.85) contrast(1.05)}';
@@ -24,8 +28,12 @@ const css = () => {
   style.textContent = base + (theme.night ? night : day);
 };
 
-const apply = () => { sw().scrollLeft = page * vw(); send({ k: 'pages', page, total }); };
-const measure = () => Math.max(1, Math.ceil((sw().scrollWidth - 1) / vw()));
+// A página é mostrada deslocando o corpo (transform), não por rolagem: a rolagem trava no fim do conteúdo e deixaria a última página fora do lugar.
+const apply = () => { document.body.style.transform = `translateX(${-page * vw()}px)`; send({ k: 'pages', page, total }); };
+const measure = () => {
+  document.body.style.transform = 'none';
+  return Math.max(1, Math.ceil((document.documentElement.scrollWidth - 2) / vw()));
+};
 // recalcula o número de páginas (a letra, o tema ou o tamanho da janela mudaram, ou uma imagem terminou de carregar), mantendo o ponto de leitura
 let want = null; // { frag } ou { at:'last' } pendente até o layout assentar
 const layout = (keepFraction = true) => {
@@ -34,7 +42,7 @@ const layout = (keepFraction = true) => {
   if (want?.at === 'last') page = total - 1;
   else if (want?.frag) {
     const el = document.getElementById(want.frag);
-    page = el ? Math.max(0, Math.min(total - 1, Math.floor((el.getBoundingClientRect().left + sw().scrollLeft) / vw()))) : 0;
+    page = el ? Math.max(0, Math.min(total - 1, Math.floor((el.getBoundingClientRect().left + 1) / vw()))) : 0;
   } else if (keepFraction) page = Math.max(0, Math.min(total - 1, Math.round(oldFrac * total)));
   apply();
 };
@@ -45,7 +53,7 @@ const flip = (dir) => {
 
 let settle = 0;
 const relayout = () => { clearTimeout(settle); settle = setTimeout(() => layout(true), 60); };
-addEventListener('resize', relayout);
+addEventListener('resize', () => { css(); relayout(); });
 document.addEventListener('load', relayout, true); // imagens que terminam de carregar mudam o número de páginas
 document.fonts?.ready.then(relayout);
 
