@@ -11,3 +11,19 @@ export function loadFavs(me) {
 export function saveFavs(me, favs) {
   try { localStorage.setItem(key(me), JSON.stringify(favs)); } catch {}
 }
+
+// Emojis usados recentemente, por usuário (mais recente primeiro).
+const rkey = (me) => `am:recent-emojis:${me}`;
+export function loadRecent(me) {
+  try {
+    const v = JSON.parse(localStorage.getItem(rkey(me)));
+    return Array.isArray(v) ? v.filter((e) => typeof e === 'string').slice(0, 32) : [];
+  } catch {
+    return [];
+  }
+}
+export function pushRecent(me, emoji) {
+  const next = [emoji, ...loadRecent(me).filter((e) => e !== emoji)].slice(0, 32);
+  try { localStorage.setItem(rkey(me), JSON.stringify(next)); } catch {}
+  return next;
+}

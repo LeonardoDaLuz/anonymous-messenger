@@ -4,7 +4,7 @@ import { takeShare } from './share.js';
 import GifPicker from './GifPicker.jsx';
 import StickerPicker from './StickerPicker.jsx';
 import SoundPicker from './SoundPicker.jsx';
-import { loadFavs, saveFavs } from './favorites.js';
+import { loadFavs, saveFavs, loadRecent, pushRecent } from './favorites.js';
 import ErrorBoundary from './ErrorBoundary.jsx';
 import { useCall } from './useCall.js';
 import { blockUpdate } from './updater.js';
@@ -53,6 +53,7 @@ function Avatar({ login, size = 40 }) {
 }
 
 const ICON = {
+  camera: 'M9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z',
   smile: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z',
   reply: 'M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z',
   edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
@@ -661,7 +662,7 @@ const DEFAULT_CHANNELS = [{ id: 'main', name: 'geral' }];
 
 // Emoji do seletor: clique escolhe; segurar (toque) ou botão direito favorita/desfavorita.
 // Painel de emojis: busca por nome/palavra-chave (pt) e a lista completa por categoria.
-function EmojiPanel({ favs, onPick, onFav }) {
+function EmojiPanel({ favs, recent = [], onPick, onFav }) {
   const [data, setData] = useState(null);
   const [q, setQ] = useState('');
   useEffect(() => { loadEmojis().then(setData).catch(() => setData(false)); }, []);
@@ -674,6 +675,12 @@ function EmojiPanel({ favs, onPick, onFav }) {
         <>
           {favs.emojis.map((e) => <EmojiBtn key={`f${e}`} emoji={e} fav onPick={onPick} onFav={onFav} />)}
           <hr className="emoji-sep" />
+        </>
+      )}
+      {!results && recent.length > 0 && (
+        <>
+          <p className="emoji-group">Usados recentemente</p>
+          {recent.map((e) => btn(e, `r${e}`))}
         </>
       )}
       {results ? (
@@ -932,6 +939,7 @@ function Chat({
   const dragDepth = useRef(0);
   const [pickerTab, setPickerTab] = useState('gif');
   const [favs, setFavs] = useState(() => loadFavs(me));
+  const [recent, setRecent] = useState(() => loadRecent(me));
   const updateFavs = (fn) => setFavs((f) => { const n = fn(f); saveFavs(me, n); return n; });
   const toggleEmojiFav = (e) => updateFavs((f) => ({ ...f, emojis: f.emojis.includes(e) ? f.emojis.filter((x) => x !== e) : [e, ...f.emojis] }));
   const toggleGifFav = (g) => updateFavs((f) => ({
@@ -1219,6 +1227,7 @@ function Chat({
   // a TV do mascote foi destruída: chama a atenção da conversa (sem erro na tela se ainda não pode)
 
   const pickEmoji = (emoji) => {
+    setRecent(pushRecent(me, emoji));
     if (picker === 'compose') return addEmoji(emoji);
     setPicker(null);
     react(picker, emoji);
@@ -1690,7 +1699,6 @@ function Chat({
                     ))}
                   </div>
                 )}
-              </div>
               {!isEditing && (
                 <div className="msg-actions" role="toolbar">
                   <button type="button" title="Reagir" aria-label="Reagir" onClick={() => { setSelected(null); setPicker(picker === m.id ? null : m.id); }}><Icon name="smile" /></button>
@@ -1699,6 +1707,7 @@ function Chat({
                   {canDelete(m) && <button type="button" className="danger" title="Apagar" aria-label="Apagar" onClick={() => remove(m)}><Icon name="trash" /></button>}
                 </div>
               )}
+              </div>
             </div>
           );
         })}
@@ -1724,7 +1733,7 @@ function Chat({
       {picker === 'compose' && pickerTab === 'gif' && <GifPicker onPick={sendGif} favs={favs} onToggleFav={toggleGifFav} />}
       {picker === 'compose' && pickerTab === 'sound' && <SoundPicker me={me} onSend={sendSound} />}
       {picker && !(picker === 'compose' && (pickerTab === 'gif' || pickerTab === 'sound' || pickerTab === 'sticker')) && (
-        <EmojiPanel favs={favs} onPick={pickEmoji} onFav={toggleEmojiFav} />
+        <EmojiPanel favs={favs} recent={recent} onPick={pickEmoji} onFav={toggleEmojiFav} />
       )}
       {rec && rec !== 'sending' && (
         <p className="notice rec-notice">
@@ -1782,7 +1791,7 @@ function Chat({
           <input type="file" hidden disabled={!secret} onChange={pick} />
         </label>
         {!!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined' && !rec && (
-          <button type="button" className="attach cam-btn" title="Tirar foto ou gravar vídeo" aria-label="Abrir a câmera" disabled={!secret} onClick={() => setCamera(true)}>📷</button>
+          <button type="button" className="attach cam-btn" title="Tirar foto ou gravar vídeo" aria-label="Abrir a câmera" disabled={!secret} onClick={() => setCamera(true)}><Icon name="camera" /></button>
         )}
         {hasText && !rec ? (
           <button type="submit" className="round" title="Enviar" aria-label="Enviar" disabled={!secret}>
