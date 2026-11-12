@@ -2,19 +2,29 @@
 // nos títulos principais. Devolve a mesma interface de epubBook.js: { title, count, toc, chapter(i) }.
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+const safeUrl = (u) => { try { const x = new URL(u); return x.protocol === 'http:' || x.protocol === 'https:' ? x.href : null; } catch { return null; } };
+
+// Links externos viram <a data-ext="..."> : o leitor (reader.js) avisa o app, que abre o endereço numa aba nova.
 function inline(raw) {
-  const codes = [];
-  let t = raw.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, __, c) => { codes.push(`<code>${esc(c.trim())}</code>`); return `\u0000${codes.length - 1}\u0000`; });
-  t = esc(t);
+  const hold = [];
+  const keep = (html) => { hold.push(html); return `\u0000${hold.length - 1}\u0000`; };
+  let t = raw.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, __, c) => keep(`<code>${esc(c.trim())}</code>`));
   t = t
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, a) => (a ? `<em>[${a}]</em>` : '')) // imagens não carregam (sem rede): mostra o texto alternativo
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '<u>$1</u>') // links não navegam dentro do leitor
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, a) => keep(a ? `<em>[${esc(a)}]</em>` : '')) // imagens não carregam (sem rede): mostra o texto alternativo
+    .replace(/\[([^\]]+)\]\(\s*<?((?:[^()\s>]|\([^()\s]*\))+)>?(?:\s+"[^"]*")?\s*\)/g, (m, text, url) => {
+      const href = safeUrl(url);
+      return keep(href ? `<a data-ext="${esc(href)}">${inline(text)}</a>` : `<u>${inline(text)}</u>`);
+    })
+    .replace(/<(https?:\/\/[^\s<>]+)>/g, (m, url) => { const href = safeUrl(url); return href ? keep(`<a data-ext="${esc(href)}">${esc(url)}</a>`) : m; })
+    .replace(/(?<![\w"=])(https?:\/\/[^\s<>]+[^\s<>.,;:!?)\]'"])/g, (m, url) => { const href = safeUrl(url); return href ? keep(`<a data-ext="${esc(href)}">${esc(url)}</a>`) : m; });
+  t = esc(t)
     .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '<strong>$2</strong>')
     .replace(/(?<![\w*])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![\w*])/g, '<em>$1</em>')
     .replace(/(?<![\w_])_(?=[^\s_])([^_\n]*?[^\s_])_(?![\w_])/g, '<em>$1</em>')
     .replace(/~~(?=\S)([\s\S]*?\S)~~/g, '<s>$1</s>')
     .replace(/ {2,}\n|\\\n/g, '<br>');
-  return t.replace(/\u0000(\d+)\u0000/g, (_, n) => codes[Number(n)]);
+  for (let n = 0; n < 4 && t.includes('\u0000'); n++) t = t.replace(/\u0000(\d+)\u0000/g, (_, k) => hold[Number(k)]);
+  return t;
 }
 
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;

@@ -120,6 +120,7 @@ export async function openEpub(blob) {
     doc.querySelectorAll('a[href]').forEach((a) => { // links entre capítulos viram data-epub; os externos perdem o destino
       const href = a.getAttribute('href');
       a.removeAttribute('href');
+      if (/^https?:\/\//i.test(href)) { a.setAttribute('data-ext', href); return; } // links externos: o app abre numa aba nova
       if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return;
       const [path, frag] = href.split('#');
       const target = path ? resolve(item.href, path) : item.href;

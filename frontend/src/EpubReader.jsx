@@ -105,6 +105,7 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
       const d = e.data;
       if (d.k === 'ready') { ready.current = true; show(); }
       else if (d.k === 'key') goRef.current(d.key);
+      else if (d.k === 'open' && typeof d.url === 'string') { try { const u = new URL(d.url); if (u.protocol === 'http:' || u.protocol === 'https:') window.open(u.href, '_blank', 'noopener,noreferrer'); } catch {} }
       else if (d.k === 'pages') { if (d.user) dirty.current = true; setPg({ page: d.page, total: d.total }); }
       else if (d.k === 'edge') { if (d.dir === 'next') go(index + 1); else go(index - 1, true); }
       else if (d.k === 'go' && typeof d.href === 'string') { dirty.current = true; const [i, f] = d.href.split('#'); frag.current = f || ''; if (Number(i) === index) show(); else setIndex(Number(i)); }

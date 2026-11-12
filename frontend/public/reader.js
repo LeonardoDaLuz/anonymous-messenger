@@ -3,7 +3,7 @@
 // O texto é paginado em colunas CSS (uma coluna = uma página, sem rolagem): virar a página é deslocar a janela para a coluna seguinte.
 // O app manda: { k:'doc', html, frag, at, frac } troca o capítulo (at:'last' abre na última página); { k:'theme', night, size };
 // { k:'page', dir:'next'|'prev' } vira a página. Daqui voltam: 'ready', 'pages' {page,total}, 'edge' {dir} (acabou o capítulo),
-// 'go' {href} (link entre capítulos) e 'key' {key}.
+// 'go' {href} (link entre capítulos), 'open' {url} (link externo) e 'key' {key}.
 let theme = { night: false, size: 100 };
 let page = 0, total = 1, pitch = 0, col0 = 0; // pitch: distância REAL entre o início de duas colunas (medida, não presumida)
 const style = document.createElement('style');
@@ -22,8 +22,8 @@ const css = () => {
     + `column-width:${W - 2 * px}px!important;column-gap:${2 * px}px!important;column-fill:auto!important;column-count:auto!important;line-height:1.6!important;overflow-wrap:anywhere}`
     + `body *{max-width:${W - 2 * px}px}img,svg,video{max-width:100%!important;max-height:${H - 70}px!important;height:auto;object-fit:contain;break-inside:avoid}`
     + 'h1,h2,h3,h4,h5,h6{break-after:avoid}p,li,blockquote{orphans:2;widows:2}pre{white-space:pre-wrap!important}table{max-width:100%}'
-    + 'html,body{touch-action:none!important;overscroll-behavior:none!important}a[data-epub]{cursor:pointer;text-decoration:underline}';
-  const night = 'html{background:#101114!important;color-scheme:dark}body,body *{background-color:transparent!important;color:#d6d6d6!important;border-color:#444!important;text-shadow:none!important}a[data-epub],a[data-epub] *{color:#8ab4ff!important}img,svg{filter:brightness(.85) contrast(1.05)}';
+    + 'html,body{touch-action:none!important;overscroll-behavior:none!important}a[data-epub],a[data-ext]{cursor:pointer;text-decoration:underline}';
+  const night = 'html{background:#101114!important;color-scheme:dark}body,body *{background-color:transparent!important;color:#d6d6d6!important;border-color:#444!important;text-shadow:none!important}a[data-epub],a[data-epub] *,a[data-ext],a[data-ext] *{color:#8ab4ff!important}img,svg{filter:brightness(.85) contrast(1.05)}';
   const day = 'html{background:#fbf7ee!important}body{background:#fbf7ee!important;color:#222!important}';
   style.textContent = base + (theme.night ? night : day);
 };
@@ -93,7 +93,7 @@ addEventListener('message', (e) => {
 
 addEventListener('click', (e) => {
   const a = e.target.closest?.('a');
-  if (a) { e.preventDefault(); if (a.dataset.epub) send({ k: 'go', href: a.dataset.epub }); return; }
+  if (a) { e.preventDefault(); if (a.dataset.epub) send({ k: 'go', href: a.dataset.epub }); else if (a.dataset.ext) send({ k: 'open', url: a.dataset.ext }); return; }
   const x = e.clientX / vw(); // toque no terço esquerdo volta, no direito avança
   if (x < 0.3) flip('prev'); else if (x > 0.7) flip('next');
 });
