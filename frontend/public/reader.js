@@ -5,7 +5,7 @@
 // { k:'page', dir:'next'|'prev' } vira a página. Daqui voltam: 'ready', 'pages' {page,total}, 'edge' {dir} (acabou o capítulo),
 // 'go' {href} (link entre capítulos) e 'key' {key}.
 let theme = { night: false, size: 100 };
-let page = 0, total = 1;
+let page = 0, total = 1, pitch = 0, col0 = 0; // pitch: distância REAL entre o início de duas colunas (medida, não presumida)
 const style = document.createElement('style');
 style.id = 'am-theme';
 const send = (m) => parent.postMessage(m, '*');
@@ -33,10 +33,22 @@ const css = () => {
 // quem muda de página é só o transform abaixo.
 const pin = () => { const e = document.scrollingElement; if (e && (e.scrollLeft || e.scrollTop)) e.scrollTo(0, 0); };
 addEventListener('scroll', pin, true);
-const apply = () => { pin(); document.body.style.transform = `translateX(${-page * vw()}px)`; send({ k: 'pages', page, total }); };
+const apply = () => { pin(); document.body.style.transform = `translateX(${-page * (pitch || vw())}px)`; send({ k: 'pages', page, total }); };
+// Mede o layout de verdade: dois marcadores forçados para colunas seguintes revelam o passo real entre colunas (que pode diferir
+// de W por arredondamentos do navegador e, somado página a página, empurrava o texto para a esquerda) e quantas colunas o capítulo tem.
 const measure = () => {
-  document.body.style.transform = 'none';
-  return Math.max(1, Math.ceil((document.documentElement.scrollWidth - 2) / vw()));
+  const b = document.body;
+  b.style.transform = 'none';
+  const W = vw();
+  col0 = b.getBoundingClientRect().left + parseFloat(getComputedStyle(b).paddingLeft || '0');
+  const mk = () => { const d = document.createElement('div'); d.style.cssText = 'display:block;width:1px;height:1px;margin:0;padding:0;border:0;break-before:column;column-span:none'; b.appendChild(d); return d; };
+  const p1 = mk(), p2 = mk();
+  const l1 = p1.getBoundingClientRect().left, l2 = p2.getBoundingClientRect().left;
+  p1.remove(); p2.remove();
+  let P = l2 - l1;
+  if (!(P > W * 0.5 && P < W * 1.5)) P = W;
+  pitch = P;
+  return Math.max(1, Math.round((l1 - col0) / P));
 };
 // recalcula o número de páginas (a letra, o tema ou o tamanho da janela mudaram, ou uma imagem terminou de carregar), mantendo o ponto de leitura
 let want = null; // { frag } ou { at:'last' } pendente até o layout assentar
@@ -46,7 +58,7 @@ const layout = (keepFraction = true) => {
   if (want?.at === 'last') page = total - 1;
   else if (want?.frag) {
     const el = document.getElementById(want.frag);
-    page = el ? Math.max(0, Math.min(total - 1, Math.floor((el.getBoundingClientRect().left + 1) / vw()))) : 0;
+    page = el ? Math.max(0, Math.min(total - 1, Math.floor((el.getBoundingClientRect().left - col0 + 1) / pitch))) : 0;
   } else if (keepFraction) page = Math.max(0, Math.min(total - 1, Math.round(oldFrac * total)));
   apply();
 };
