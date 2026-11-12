@@ -866,3 +866,6 @@ button.chess-card.chip.mine { border-color: var(--md-green); animation: chessPul
 .imged-error { margin: 0; padding: 4px 12px; }
 .imged-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 10px; overflow: hidden; }
 .imged-stage canvas { max-width: 100%; max-height: 100%; touch-action: none; cursor: crosshair; background: #222; box-shadow: 0 0 0 1px #444; }
+/* o tema retrô usa image-rendering: pixelated no body (herdado por tudo); fotos, vídeos e o editor precisam de filtro bilinear normal. Sprites têm regra própria. */
+img, video, .imged-stage canvas, .epub-body iframe { image-rendering: auto; }
+.sonic, .ring-icon { image-rendering: pixelated; }
