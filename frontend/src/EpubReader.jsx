@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { openEpub } from './epubBook.js';
+import { openMarkdown } from './mdBook.js';
 import { api } from './api.js';
 
 // Leitor de EPUB em tela cheia. O livro é aberto e preparado aqui (epubBook.js); cada capítulo é mostrado dentro de um
@@ -7,7 +8,7 @@ import { api } from './api.js';
 const NIGHT_KEY = 'am:epub:night', SIZE_KEY = 'am:epub:size';
 const readNum = (k, d) => { const n = Number(localStorage.getItem(k)); return Number.isFinite(n) && n > 0 ? n : d; };
 
-export default function EpubReader({ blob, name, id, onClose }) {
+export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
   const frame = useRef(null), book = useRef(null), ready = useRef(false);
   const [info, setInfo] = useState(null); // { title, count, toc }
   const localPos = () => { try { const v = JSON.parse(localStorage.getItem(`am:epub:pos2:${id}`)); return v && Number.isInteger(v.chapter) ? v : null; } catch { return null; } };
@@ -55,12 +56,12 @@ export default function EpubReader({ blob, name, id, onClose }) {
 
   useEffect(() => {
     let dead = false;
-    openEpub(blob).then((b) => {
+    (kind === 'md' ? openMarkdown(blob, name) : openEpub(blob)).then((b) => {
       if (dead) return;
       book.current = b;
       setInfo({ title: b.title, count: b.count, toc: b.toc });
       setIndex((i) => Math.min(Math.max(i, 0), b.count - 1));
-    }).catch((e) => !dead && setError(e.message || 'Não foi possível abrir o EPUB'));
+    }).catch((e) => !dead && setError(e.message || 'Não foi possível abrir o arquivo'));
     return () => { dead = true; };
   }, [blob]);
 

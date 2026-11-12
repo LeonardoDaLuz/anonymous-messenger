@@ -331,9 +331,12 @@ const isHtmlFile = (f) => f.generic && f.size <= HTML_PREVIEW_MAX && (f.mime ===
 // Arquivo .epub: o balão mostra o arquivo com um botão "Ler"; ao clicar ele é decifrado e abre o leitor em tela cheia.
 const EPUB_MAX = 150 * 1024 * 1024;
 const isEpubFile = (f) => f.generic && f.size <= EPUB_MAX && (f.mime === 'application/epub+zip' || /\.epub$/i.test(f.name));
+// .md abre no mesmo leitor (o Markdown vira páginas, como num livro)
+const isMdFile = (f) => f.generic && f.size <= 20 * 1024 * 1024 && /\.(md|markdown)$/i.test(f.name);
 
 function EpubCard({ media, conv, secret, saltA, saltB, onZoom }) {
   const f = media.file;
+  const kind = isMdFile(f) ? 'md' : 'epub';
   const blobRef = useRef(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -346,7 +349,7 @@ function EpubCard({ media, conv, secret, saltA, saltB, onZoom }) {
       if (!blobRef.current) {
         setBusy(true);
         const key = await deriveKey(secret, saltA, saltB);
-        blobRef.current = await fetchDecryptedBlob({ url: conv.fileUrl(f.id), fid: f.id, key, size: f.size, mime: 'application/epub+zip', onProgress: (b) => setPct(Math.min(100, Math.floor((b / f.size) * 100))) });
+        blobRef.current = await fetchDecryptedBlob({ url: conv.fileUrl(f.id), fid: f.id, key, size: f.size, mime: kind === 'md' ? 'text/markdown' : 'application/epub+zip', onProgress: (b) => setPct(Math.min(100, Math.floor((b / f.size) * 100))) });
       }
       setOpen(true);
     } catch (err) {
@@ -362,7 +365,7 @@ function EpubCard({ media, conv, secret, saltA, saltB, onZoom }) {
         extra={<button type="button" className="epub-read" disabled={busy} onClick={read}>{busy ? `Abrindo… ${pct}%` : '📖 Ler'}</button>}
       />
       {error && <small className="error">{error}</small>}
-      {open && <EpubReader blob={blobRef.current} name={f.name} id={f.id} onClose={() => setOpen(false)} />}
+      {open && <EpubReader blob={blobRef.current} name={f.name} id={f.id} kind={kind} onClose={() => setOpen(false)} />}
     </div>
   );
 }
@@ -1489,7 +1492,7 @@ function Chat({
     if (media.file && isHtmlFile(media.file)) {
       return <HtmlPreview media={media} conv={conv} secret={secret} saltA={saltA} saltB={saltB} />;
     }
-    if (media.file && isEpubFile(media.file)) {
+    if (media.file && (isEpubFile(media.file) || isMdFile(media.file))) {
       return <EpubCard media={media} conv={conv} secret={secret} saltA={saltA} saltB={saltB} onZoom={setZoom} />;
     }
     if (media.file) {
