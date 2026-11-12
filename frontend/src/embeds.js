@@ -1,4 +1,4 @@
-// Reconhece links (http/https), vídeos do YouTube e posts do Twitter/X dentro de um texto.
+// Reconhece links (http/https), vídeos do YouTube e posts do Twitter/X e do Instagram dentro de um texto.
 const URL_RE = /https?:\/\/[^\s<>"']+/gi;
 const HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtu.be']);
 const ID_RE = /^[\w-]{11}$/;
@@ -40,12 +40,29 @@ export function tweetOf(text) {
   return null;
 }
 
+const IG_HOSTS = new Set(['instagram.com', 'www.instagram.com', 'instagr.am', 'www.instagr.am']);
+
+// https://www.instagram.com/p/CODIGO/ , /reel/CODIGO/ , /tv/CODIGO/ (também /usuario/p/CODIGO/)
+export function instagramOf(text) {
+  if (typeof text !== 'string' || text.length > 4096) return null;
+  for (const raw of text.match(URL_RE) ?? []) {
+    let u;
+    try { u = new URL(raw); } catch { continue; }
+    if (!IG_HOSTS.has(u.hostname.toLowerCase())) continue;
+    const m = /^\/(?:[\w.]{1,30}\/)?(p|reels?|tv)\/([\w-]{5,20})(?:\/|$)/.exec(u.pathname);
+    if (m) return { type: m[1] === 'p' ? 'p' : m[1] === 'tv' ? 'tv' : 'reel', code: m[2] };
+  }
+  return null;
+}
+
 // { kind, ...dados } para o primeiro tipo de link reconhecido, ou null.
 export function embedOf(text) {
   const yt = youtubeOf(text);
   if (yt) return { kind: 'youtube', ...yt };
   const tw = tweetOf(text);
-  return tw ? { kind: 'tweet', ...tw } : null;
+  if (tw) return { kind: 'tweet', ...tw };
+  const ig = instagramOf(text);
+  return ig ? { kind: 'instagram', ...ig } : null;
 }
 
 // Quebra o texto em pedaços { link: false, text } e { link: true, text, href } para virar <a>.
