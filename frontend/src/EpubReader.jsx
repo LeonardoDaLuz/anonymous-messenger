@@ -18,6 +18,7 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
   const [night, setNight] = useState(() => (localStorage.getItem(NIGHT_KEY) ?? (matchMedia('(prefers-color-scheme: dark)').matches ? '1' : '0')) === '1');
   const [size, setSize] = useState(() => readNum(SIZE_KEY, 100));
   const [error, setError] = useState('');
+  const [progress, setProgress] = useState(0);
   const frag = useRef(''), at = useRef('');
   const [pg, setPg] = useState({ page: 0, total: 1 });
 
@@ -56,7 +57,7 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
 
   useEffect(() => {
     let dead = false;
-    (kind === 'md' ? openMarkdown(blob, name) : openEpub(blob)).then((b) => {
+    (kind === 'md' ? openMarkdown(blob, name) : kind === 'pdf' ? import('./pdfBook.js').then((m) => m.openPdf(blob, name, (p) => !dead && setProgress(p))) : openEpub(blob)).then((b) => {
       if (dead) return;
       book.current = b;
       setInfo({ title: b.title, count: b.count, toc: b.toc });
@@ -136,7 +137,7 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
         </button>
       </header>
       <div className="epub-body">
-        {error ? <p className="epub-msg">{error}</p> : !info || !start ? <p className="epub-msg">Abrindo o livro…</p> : null}
+        {error ? <p className="epub-msg">{error}</p> : !info || !start ? <p className="epub-msg">{kind === 'pdf' ? `Convertendo o PDF… ${Math.round(progress * 100)}%` : 'Abrindo o livro…'}</p> : null}
         <iframe ref={frame} title={name} sandbox="allow-scripts" referrerPolicy="no-referrer" src={`${import.meta.env.BASE_URL}reader.html`} style={{ visibility: info ? 'visible' : 'hidden' }} onLoad={() => { ready.current = true; show(); }} />
       </div>
       {info && (
