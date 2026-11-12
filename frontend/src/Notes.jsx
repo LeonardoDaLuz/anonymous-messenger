@@ -262,15 +262,17 @@ function NoteMedia({ sid, secret, b, onZoom }) {
       ? <img className="nb-media" src={url} alt={b.name} onClick={() => onZoom(url)} />
       : <div className="nb-media nb-placeholder" style={b.w && b.h ? { aspectRatio: `${b.w} / ${b.h}`, width: Math.min(b.w, 720) } : undefined}>Carregando imagem…</div>;
   }
-  if (b.type === 'video' && auto) {
-    return url ? <video className="nb-media" src={url} controls playsInline preload="metadata" /> : <div className="nb-media nb-placeholder">Carregando vídeo…</div>;
-  }
   const download = async () => {
     try {
       const u = url ?? await mediaUrl(sid, secret, b);
       const a = document.createElement('a'); a.href = u; a.download = b.name || 'arquivo'; document.body.appendChild(a); a.click(); a.remove();
     } catch (e) { setErr(e.message); }
   };
+  if (b.type === 'video' && auto) {
+    return url
+      ? <div className="nb-video"><video className="nb-media" src={url} controls playsInline preload="metadata" /><button type="button" className="link" onClick={download}>⬇ Baixar vídeo</button></div>
+      : <div className="nb-media nb-placeholder">Carregando vídeo…</div>;
+  }
   return (
     <div className="nb-media nb-file-card">
       <span>{b.type === 'video' ? '🎬' : '📎'} {b.name || 'arquivo'} · {fmtSize(b.size)}</span>

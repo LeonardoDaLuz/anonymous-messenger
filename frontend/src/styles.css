@@ -869,3 +869,5 @@ button.chess-card.chip.mine { border-color: var(--md-green); animation: chessPul
 /* o tema retrô usa image-rendering: pixelated no body (herdado por tudo); fotos, vídeos e o editor precisam de filtro bilinear normal. Sprites têm regra própria. */
 img, video, .imged-stage canvas, .epub-body iframe { image-rendering: auto; }
 .sonic, .ring-icon { image-rendering: pixelated; }
+
+.nb-video { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
