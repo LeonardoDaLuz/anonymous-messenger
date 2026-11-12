@@ -13,7 +13,8 @@ export default function EpubReader({ blob, name, id, onClose }) {
   const [night, setNight] = useState(() => (localStorage.getItem(NIGHT_KEY) ?? (matchMedia('(prefers-color-scheme: dark)').matches ? '1' : '0')) === '1');
   const [size, setSize] = useState(() => readNum(SIZE_KEY, 100));
   const [error, setError] = useState('');
-  const frag = useRef('');
+  const frag = useRef(''), at = useRef('');
+  const [pg, setPg] = useState({ page: 0, total: 1 });
 
   // fechar: o botão voltar do aparelho/navegador também fecha (entra no histórico ao abrir)
   const closing = useRef(false);
@@ -47,21 +48,24 @@ export default function EpubReader({ blob, name, id, onClose }) {
   const show = () => {
     if (!ready.current || !book.current) return;
     post({ k: 'theme', night, size });
-    try { post({ k: 'doc', html: book.current.chapter(index), frag: frag.current }); } catch (e) { setError(e.message); }
-    frag.current = '';
+    try { post({ k: 'doc', html: book.current.chapter(index), frag: frag.current, at: at.current }); } catch (e) { setError(e.message); }
+    frag.current = ''; at.current = '';
   };
   useEffect(show, [index, info]);
   useEffect(() => { post({ k: 'theme', night, size }); localStorage.setItem(NIGHT_KEY, night ? '1' : '0'); localStorage.setItem(SIZE_KEY, String(size)); }, [night, size]);
   useEffect(() => { if (info) localStorage.setItem(`am:epub:pos:${id}`, String(index)); }, [index, info]);
 
-  const go = (i) => { if (info && i >= 0 && i < info.count) { frag.current = ''; setIndex(i); } };
-  const goRef = useRef(); goRef.current = (key) => { if (key === 'ArrowRight') go(index + 1); else if (key === 'ArrowLeft') go(index - 1); else if (key === 'Escape') close(); };
+  const go = (i, last = false) => { if (info && i >= 0 && i < info.count) { frag.current = ''; at.current = last ? 'last' : ''; setIndex(i); } };
+  const flip = (dir) => post({ k: 'page', dir });
+  const goRef = useRef(); goRef.current = (key) => { if (key === 'ArrowRight' || key === 'PageDown' || key === ' ') flip('next'); else if (key === 'ArrowLeft' || key === 'PageUp') flip('prev'); else if (key === 'Escape') close(); };
   useEffect(() => {
     const onMsg = (e) => {
       if (e.source !== frame.current?.contentWindow || !e.data) return;
       const d = e.data;
       if (d.k === 'ready') { ready.current = true; show(); }
       else if (d.k === 'key') goRef.current(d.key);
+      else if (d.k === 'pages') setPg({ page: d.page, total: d.total });
+      else if (d.k === 'edge') { if (d.dir === 'next') go(index + 1); else go(index - 1, true); }
       else if (d.k === 'go' && typeof d.href === 'string') { const [i, f] = d.href.split('#'); frag.current = f || ''; if (Number(i) === index) show(); else setIndex(Number(i)); }
     };
     const onKey = (e) => { if (e.target.tagName !== 'SELECT' && ['ArrowLeft', 'ArrowRight', 'Escape'].includes(e.key)) goRef.current(e.key); };
@@ -95,9 +99,9 @@ export default function EpubReader({ blob, name, id, onClose }) {
       </div>
       {info && (
         <footer className="epub-bar epub-foot">
-          <button type="button" className="epub-btn" disabled={index <= 0} onClick={() => go(index - 1)} aria-label="Capítulo anterior">‹ Anterior</button>
-          <span className="epub-pos">{heading ? `${heading.slice(0, 40)} · ` : ''}{index + 1}/{info.count}</span>
-          <button type="button" className="epub-btn" disabled={index >= info.count - 1} onClick={() => go(index + 1)} aria-label="Próximo capítulo">Próximo ›</button>
+          <button type="button" className="epub-btn" disabled={index <= 0 && pg.page <= 0} onClick={() => flip('prev')} aria-label="Página anterior">‹ Anterior</button>
+          <span className="epub-pos">{heading ? `${heading.slice(0, 40)} · ` : ''}cap. {index + 1}/{info.count} · pág. {pg.page + 1}/{pg.total}</span>
+          <button type="button" className="epub-btn" disabled={index >= info.count - 1 && pg.page >= pg.total - 1} onClick={() => flip('next')} aria-label="Próxima página">Próximo ›</button>
         </footer>
       )}
     </div>
