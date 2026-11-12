@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { openEpub } from './epubBook.js';
+import { api } from './api.js';
 
 // Leitor de EPUB em tela cheia. O livro é aberto e preparado aqui (epubBook.js); cada capítulo é mostrado dentro de um
 // iframe isolado (public/reader.html). ← / Esc / botão voltar do aparelho fecham; ☾ liga o modo noturno.
@@ -9,7 +10,10 @@ const readNum = (k, d) => { const n = Number(localStorage.getItem(k)); return Nu
 export default function EpubReader({ blob, name, id, onClose }) {
   const frame = useRef(null), book = useRef(null), ready = useRef(false);
   const [info, setInfo] = useState(null); // { title, count, toc }
-  const [index, setIndex] = useState(() => readNum(`am:epub:pos:${id}`, 0));
+  const localPos = () => { try { const v = JSON.parse(localStorage.getItem(`am:epub:pos2:${id}`)); return v && Number.isInteger(v.chapter) ? v : null; } catch { return null; } };
+  const [index, setIndex] = useState(() => localPos()?.chapter ?? 0);
+  const [start, setStart] = useState(null); // posição de partida { chapter, frac } já decidida (servidor x local); null = ainda buscando
+  const startFrac = useRef(null);
   const [night, setNight] = useState(() => (localStorage.getItem(NIGHT_KEY) ?? (matchMedia('(prefers-color-scheme: dark)').matches ? '1' : '0')) === '1');
   const [size, setSize] = useState(() => readNum(SIZE_KEY, 100));
   const [error, setError] = useState('');
@@ -33,6 +37,22 @@ export default function EpubReader({ blob, name, id, onClose }) {
     return () => { window.removeEventListener('popstate', pop); document.body.style.overflow = prevOverflow; };
   }, []);
 
+  // ponto de leitura guardado na conta (vale em qualquer aparelho); vence o mais recente entre o do servidor e o deste navegador
+  useEffect(() => {
+    let dead = false;
+    const local = localPos();
+    const fin = (remote) => {
+      if (dead) return;
+      const best = remote && (!local || (remote.ts || 0) >= (local.ts || 0)) ? remote : local;
+      startFrac.current = best ? best.frac : null;
+      if (best) setIndex(best.chapter);
+      setStart(best || {});
+    };
+    const t = setTimeout(() => fin(null), 3000); // sem rede/servidor lento: abre pelo que há neste navegador
+    api.readingGet(id).then((r) => { clearTimeout(t); fin(Number.isInteger(r?.chapter) ? r : null); }).catch(() => { clearTimeout(t); fin(null); });
+    return () => { dead = true; clearTimeout(t); };
+  }, []);
+
   useEffect(() => {
     let dead = false;
     openEpub(blob).then((b) => {
@@ -46,17 +66,37 @@ export default function EpubReader({ blob, name, id, onClose }) {
 
   const post = (m) => frame.current?.contentWindow?.postMessage(m, '*');
   const show = () => {
-    if (!ready.current || !book.current) return;
+    if (!ready.current || !book.current || !start) return;
     post({ k: 'theme', night, size });
-    try { post({ k: 'doc', html: book.current.chapter(index), frag: frag.current, at: at.current }); } catch (e) { setError(e.message); }
-    frag.current = ''; at.current = '';
+    try { post({ k: 'doc', html: book.current.chapter(index), frag: frag.current, at: at.current, frac: !frag.current && !at.current ? startFrac.current : null }); } catch (e) { setError(e.message); }
+    frag.current = ''; at.current = ''; startFrac.current = null;
   };
-  useEffect(show, [index, info]);
+  useEffect(show, [index, info, start]);
   useEffect(() => { post({ k: 'theme', night, size }); localStorage.setItem(NIGHT_KEY, night ? '1' : '0'); localStorage.setItem(SIZE_KEY, String(size)); }, [night, size]);
-  useEffect(() => { if (info) localStorage.setItem(`am:epub:pos:${id}`, String(index)); }, [index, info]);
+  // salvar: só depois que a pessoa mexeu (virou página, mudou de capítulo...), com um pequeno atraso; ao fechar salva na hora
+  const dirty = useRef(false), saved = useRef(''), saveTimer = useRef(0), latest = useRef({});
+  latest.current = { index, pg, count: info?.count };
+  const save = (keepalive = false) => {
+    clearTimeout(saveTimer.current);
+    const { index: chapter, pg: p, count } = latest.current;
+    if (!dirty.current || !count) return;
+    const pos = { chapter, frac: p.total > 1 ? Math.min(1, p.page / p.total) : 0, ts: Date.now() };
+    const sig = `${pos.chapter}:${pos.frac.toFixed(4)}`;
+    if (sig === saved.current) return;
+    saved.current = sig;
+    try { localStorage.setItem(`am:epub:pos2:${id}`, JSON.stringify(pos)); } catch {}
+    api.readingPut(id, pos, keepalive).catch(() => { saved.current = ''; });
+  };
+  useEffect(() => { if (dirty.current) { clearTimeout(saveTimer.current); saveTimer.current = setTimeout(() => save(), 1200); } }, [index, pg.page, pg.total]);
+  useEffect(() => {
+    const hide = () => { if (document.visibilityState === 'hidden') save(true); };
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('pagehide', () => save(true));
+    return () => { document.removeEventListener('visibilitychange', hide); save(true); };
+  }, []);
 
-  const go = (i, last = false) => { if (info && i >= 0 && i < info.count) { frag.current = ''; at.current = last ? 'last' : ''; setIndex(i); } };
-  const flip = (dir) => post({ k: 'page', dir });
+  const go = (i, last = false) => { dirty.current = true; if (info && i >= 0 && i < info.count) { frag.current = ''; at.current = last ? 'last' : ''; setIndex(i); } };
+  const flip = (dir) => { dirty.current = true; post({ k: 'page', dir }); };
   const goRef = useRef(); goRef.current = (key) => { if (key === 'ArrowRight' || key === 'PageDown' || key === ' ') flip('next'); else if (key === 'ArrowLeft' || key === 'PageUp') flip('prev'); else if (key === 'Escape') close(); };
   useEffect(() => {
     const onMsg = (e) => {
@@ -64,9 +104,9 @@ export default function EpubReader({ blob, name, id, onClose }) {
       const d = e.data;
       if (d.k === 'ready') { ready.current = true; show(); }
       else if (d.k === 'key') goRef.current(d.key);
-      else if (d.k === 'pages') setPg({ page: d.page, total: d.total });
+      else if (d.k === 'pages') { if (d.user) dirty.current = true; setPg({ page: d.page, total: d.total }); }
       else if (d.k === 'edge') { if (d.dir === 'next') go(index + 1); else go(index - 1, true); }
-      else if (d.k === 'go' && typeof d.href === 'string') { const [i, f] = d.href.split('#'); frag.current = f || ''; if (Number(i) === index) show(); else setIndex(Number(i)); }
+      else if (d.k === 'go' && typeof d.href === 'string') { dirty.current = true; const [i, f] = d.href.split('#'); frag.current = f || ''; if (Number(i) === index) show(); else setIndex(Number(i)); }
     };
     const onKey = (e) => { if (e.target.tagName !== 'SELECT' && ['ArrowLeft', 'ArrowRight', 'Escape'].includes(e.key)) goRef.current(e.key); };
     window.addEventListener('message', onMsg);
@@ -82,7 +122,7 @@ export default function EpubReader({ blob, name, id, onClose }) {
         <button type="button" className="epub-btn" onClick={close} title="Fechar (Esc)" aria-label="Fechar o leitor">←</button>
         <strong className="epub-title" title={name}>{info?.title || name}</strong>
         {info && info.toc.length > 1 && (
-          <select className="epub-toc" aria-label="Índice" value={tocIndex} onChange={(e) => { const t = info.toc[Number(e.target.value)]; if (t) { frag.current = t.frag; if (t.index === index) show(); else setIndex(t.index); } }}>
+          <select className="epub-toc" aria-label="Índice" value={tocIndex} onChange={(e) => { const t = info.toc[Number(e.target.value)]; if (t) { dirty.current = true; frag.current = t.frag; if (t.index === index) show(); else setIndex(t.index); } }}>
             {tocIndex < 0 && <option value={-1}>Índice</option>}
             {info.toc.map((t, n) => <option key={n} value={n}>{t.title.slice(0, 80)}</option>)}
           </select>
@@ -94,7 +134,7 @@ export default function EpubReader({ blob, name, id, onClose }) {
         </button>
       </header>
       <div className="epub-body">
-        {error ? <p className="epub-msg">{error}</p> : !info ? <p className="epub-msg">Abrindo o livro…</p> : null}
+        {error ? <p className="epub-msg">{error}</p> : !info || !start ? <p className="epub-msg">Abrindo o livro…</p> : null}
         <iframe ref={frame} title={name} sandbox="allow-scripts" referrerPolicy="no-referrer" src={`${import.meta.env.BASE_URL}reader.html`} style={{ visibility: info ? 'visible' : 'hidden' }} onLoad={() => { ready.current = true; show(); }} />
       </div>
       {info && (

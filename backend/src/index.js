@@ -198,6 +198,16 @@ db.exec(`CREATE TABLE IF NOT EXISTS files (
   message_id TEXT,
   updated_at INTEGER NOT NULL
 )`);
+// Ponto de leitura de EPUB por usuário e arquivo: capítulo + fração dentro do capítulo (a paginação muda de aparelho
+// para aparelho, então não se guarda "página"). Só números e o id do arquivo; nada do conteúdo do livro.
+db.exec(`CREATE TABLE IF NOT EXISTS reading_pos (
+  user_id INTEGER NOT NULL,
+  fid TEXT NOT NULL,
+  chapter INTEGER NOT NULL,
+  frac REAL NOT NULL,
+  ts INTEGER NOT NULL,
+  PRIMARY KEY (user_id, fid)
+)`);
 db.exec(`CREATE TABLE IF NOT EXISTS reset_tokens (
   token_hash TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL,
@@ -1817,6 +1827,26 @@ app.delete('/api/servers/:sid/notes/:id', auth, serverCtx, limitNotes, (req, res
   });
   req.ctx.emit({ type: 'notes', id: req.params.id, deleted: true, from: req.user.login });
   res.json({});
+});
+
+// ---------- ponto de leitura (EPUB) ----------
+const FID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const limitReading = rateLimit({ windowMs: MIN, max: 120, key: (req) => req.user.id });
+const MAX_READING_ROWS = 500;
+app.get('/api/reading/:fid', auth, limitReading, (req, res) => {
+  if (!FID_RE.test(req.params.fid)) return res.status(400).json({ error: 'Arquivo inválido' });
+  const r = db.prepare('SELECT chapter, frac, ts FROM reading_pos WHERE user_id = ? AND fid = ?').get(req.user.id, req.params.fid);
+  res.json(r ? { chapter: Number(r.chapter), frac: Number(r.frac), ts: Number(r.ts) } : {});
+});
+app.put('/api/reading/:fid', auth, limitReading, (req, res) => {
+  const { chapter, frac, ts } = req.body ?? {};
+  if (!FID_RE.test(req.params.fid)) return res.status(400).json({ error: 'Arquivo inválido' });
+  if (!Number.isInteger(chapter) || chapter < 0 || chapter > 100000 || typeof frac !== 'number' || !(frac >= 0 && frac <= 1)) return res.status(400).json({ error: 'Posição inválida' });
+  const when = Number.isFinite(ts) ? Math.min(Math.floor(ts), Date.now() + 60_000) : Date.now();
+  db.prepare('INSERT INTO reading_pos (user_id, fid, chapter, frac, ts) VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, fid) DO UPDATE SET chapter = excluded.chapter, frac = excluded.frac, ts = excluded.ts WHERE excluded.ts >= reading_pos.ts')
+    .run(req.user.id, req.params.fid, chapter, frac, when);
+  db.prepare('DELETE FROM reading_pos WHERE user_id = ? AND fid NOT IN (SELECT fid FROM reading_pos WHERE user_id = ? ORDER BY ts DESC LIMIT ?)').run(req.user.id, req.user.id, MAX_READING_ROWS);
+  res.json({ ok: true });
 });
 
 // ---------- acesso ao Claude (claude-interceptor) ----------

@@ -138,6 +138,8 @@ export const api = {
   noteViewers: (sid) => request('GET', `/servers/${enc(sid)}/note-viewers`),
   lockNote: (sid, id, locked) => request('POST', `/servers/${enc(sid)}/notes/${enc(id)}/lock`, { locked }),
   linkNoteFile: (sid, id, fid) => request('POST', `/servers/${enc(sid)}/notes/${enc(id)}/files`, { fid }),
+  readingGet: (fid) => request('GET', `/reading/${enc(fid)}`), // ponto de leitura do EPUB: { chapter, frac, ts } ou {}
+  readingPut: (fid, pos, keepalive = false) => fetch(`${basePath}/api/reading/${enc(fid)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pos), keepalive }).then((r) => { if (!r.ok) throw new Error('Não foi possível salvar o ponto de leitura'); }),
   claudeToken: () => request('POST', '/claude/token'), // JWT de 10 min para falar com o claude-interceptor
   chessGames: () => request('GET', '/chess/games'),
   chessInvite: (login, game = 'chess') => request('POST', `/chess/invite/${enc(login)}`, { game }), // game: chess | checkers

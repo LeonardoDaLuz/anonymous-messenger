@@ -1,7 +1,7 @@
 // Moldura do leitor de EPUB. Isolamento igual ao da sandbox.js: o app a carrega em <iframe sandbox="allow-scripts"> (origem
 // opaca, sem acesso ao app), e o CSP desta página (nginx.conf) bloqueia rede e scripts do livro; imagens/fontes só em data:.
 // O texto é paginado em colunas CSS (uma coluna = uma página, sem rolagem): virar a página é deslocar a janela para a coluna seguinte.
-// O app manda: { k:'doc', html, frag, at } troca o capítulo (at:'last' abre na última página); { k:'theme', night, size };
+// O app manda: { k:'doc', html, frag, at, frac } troca o capítulo (at:'last' abre na última página); { k:'theme', night, size };
 // { k:'page', dir:'next'|'prev' } vira a página. Daqui voltam: 'ready', 'pages' {page,total}, 'edge' {dir} (acabou o capítulo),
 // 'go' {href} (link entre capítulos) e 'key' {key}.
 let theme = { night: false, size: 100 };
@@ -33,7 +33,7 @@ const css = () => {
 // quem muda de página é só o transform abaixo.
 const pin = () => { const e = document.scrollingElement; if (e && (e.scrollLeft || e.scrollTop)) e.scrollTo(0, 0); };
 addEventListener('scroll', pin, true);
-const apply = () => { pin(); document.body.style.transform = `translateX(${-page * (pitch || vw())}px)`; send({ k: 'pages', page, total }); };
+const apply = (user = false) => { pin(); document.body.style.transform = `translateX(${-page * (pitch || vw())}px)`; send({ k: 'pages', page, total, user }); };
 // Mede o layout de verdade: dois marcadores forçados para colunas seguintes revelam o passo real entre colunas (que pode diferir
 // de W por arredondamentos do navegador e, somado página a página, empurrava o texto para a esquerda) e quantas colunas o capítulo tem.
 const measure = () => {
@@ -56,6 +56,7 @@ const layout = (keepFraction = true) => {
   const oldFrac = total > 1 ? page / total : 0;
   total = measure();
   if (want?.at === 'last') page = total - 1;
+  else if (typeof want?.frac === 'number') page = Math.max(0, Math.min(total - 1, Math.floor(want.frac * total + 1e-6)));
   else if (want?.frag) {
     const el = document.getElementById(want.frag);
     page = el ? Math.max(0, Math.min(total - 1, Math.floor((el.getBoundingClientRect().left - col0 + 1) / pitch))) : 0;
@@ -63,8 +64,8 @@ const layout = (keepFraction = true) => {
   apply();
 };
 const flip = (dir) => {
-  if (dir === 'next') { if (page < total - 1) { page += 1; apply(); } else send({ k: 'edge', dir: 'next' }); }
-  else if (page > 0) { page -= 1; apply(); } else send({ k: 'edge', dir: 'prev' });
+  if (dir === 'next') { if (page < total - 1) { page += 1; apply(true); } else send({ k: 'edge', dir: 'next' }); }
+  else if (page > 0) { page -= 1; apply(true); } else send({ k: 'edge', dir: 'prev' });
 };
 
 let settle = 0;
@@ -85,7 +86,7 @@ addEventListener('message', (e) => {
   css();
   document.head.appendChild(style);
   page = 0; total = 1;
-  want = d.at === 'last' ? { at: 'last' } : d.frag ? { frag: d.frag } : null;
+  want = d.at === 'last' ? { at: 'last' } : typeof d.frac === 'number' ? { frac: d.frac } : d.frag ? { frag: d.frag } : null;
   layout(false);
   setTimeout(() => { layout(false); want = null; }, 400); // depois que imagens e fontes assentarem, o ponto de chegada continua o mesmo
 });
