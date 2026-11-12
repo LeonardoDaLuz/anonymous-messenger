@@ -2602,13 +2602,16 @@ function Messenger({ me, guest, onLogout }) {
               {share.files.length > 0 && <span>📎 {share.files.length} arquivo{share.files.length > 1 ? 's' : ''}</span>}
             </p>
             <ul>
+              <li onClick={() => { setSharePick({ friend: me, ...share }); setShare(null); openChat(me); }}>
+                <span>📝 Minhas notas <small>(só você vê)</small></span>
+              </li>
               {friends.map((f) => (
                 <li key={f} onClick={() => { setSharePick({ friend: f, ...share }); setShare(null); openChat(f); }}>
                   <span><i className={`presence${online.has(f) ? (idle.has(f) ? ' away' : ' on') : ''}`} />{f}</span>
                 </li>
               ))}
             </ul>
-            {!friends.length && <p className="share-what">Você ainda não tem amigos.</p>}
+            
             <button type="button" className="secondary" onClick={() => setShare(null)}>Cancelar</button>
           </div>
         </div>
