@@ -19,6 +19,7 @@ import { shatter, unshatter } from './shatter.js';
 import { loadEmojis, searchEmojis } from './emojiData.js';
 import { speak, playAudio, speechSupported, loadBehavior, saveBehavior, setQuiet, quiet, claimManual, releaseManual } from './speech.js';
 import { syncNotifyKeys, clearNotifyKeys } from './notifyKeys.js';
+import CameraCapture from './CameraCapture.jsx';
 import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob } from './avatar.js';
 import { typeIn } from './typewriter.js';
@@ -1225,6 +1226,7 @@ function Chat({
 
   const addEmoji = (emoji) => input.current?.insert(emoji);
 
+  const [camera, setCamera] = useState(false);
   const sendImage = async (file) => {
     if (!secret) return;
     setError('');
@@ -1779,6 +1781,9 @@ function Chat({
           📎
           <input type="file" hidden disabled={!secret} onChange={pick} />
         </label>
+        {!!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined' && !rec && (
+          <button type="button" className="attach cam-btn" title="Tirar foto ou gravar vídeo" aria-label="Abrir a câmera" disabled={!secret} onClick={() => setCamera(true)}>📷</button>
+        )}
         {hasText && !rec ? (
           <button type="submit" className="round" title="Enviar" aria-label="Enviar" disabled={!secret}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h12.17l-5.58-5.59L12 4l8 8-8 8-1.41-1.41L16.17 13H4z" /></svg>
@@ -1805,6 +1810,7 @@ function Chat({
         )}
       </form>
       {touchControls && <TouchPad onClose={() => setTouch(false)} />}
+      {camera && <CameraCapture onClose={() => setCamera(false)} onCapture={(f) => { setCamera(false); sendImage(f); }} />}
     </section>
   );
 }

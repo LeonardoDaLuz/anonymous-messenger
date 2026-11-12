@@ -807,3 +807,20 @@ button.chess-card.chip.mine { border-color: var(--md-green); animation: chessPul
 .cl-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px 0; background: var(--md-panel); }
 .cl-file { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 8px; font-size: 12px; background: var(--md-panel2); border: 2px solid var(--md-line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cl-attach { flex: none; }
+.cam-btn { background: none; border: 0; color: inherit; }
+.camera { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: #000; color: #fff; }
+.camera-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.camera-stage video, .camera-stage img { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
+.camera-stage video.mirror { transform: scaleX(-1); }
+.camera-error { position: absolute; padding: 12px 16px; background: rgba(0,0,0,.7); }
+.camera-rec { position: absolute; top: 14px; left: 14px; display: flex; align-items: center; gap: 6px; padding: 4px 10px; background: rgba(0,0,0,.6); font-variant-numeric: tabular-nums; }
+.camera-rec i { width: 10px; height: 10px; border-radius: 50%; background: #e5484d; animation: camblink 1s infinite; }
+.camera-warn { position: absolute; bottom: 10px; padding: 4px 10px; font-size: 12px; background: rgba(0,0,0,.6); }
+@keyframes camblink { 50% { opacity: .2; } }
+.camera-bar { display: flex; align-items: center; justify-content: space-around; gap: 12px; padding: 14px 12px calc(14px + env(safe-area-inset-bottom)); background: rgba(0,0,0,.85); }
+.camera-modes { display: flex; gap: 4px; }
+.camera-modes button { background: none; border: 0; color: #bbb; padding: 6px 10px; }
+.camera-modes button.on { color: #fff; font-weight: 700; border-bottom: 2px solid #fff; }
+.camera-shutter { width: 64px; height: 64px; border-radius: 50%; padding: 0; background: #fff; border: 5px solid #888; }
+.camera-shutter.video { background: #e5484d; border-color: #fff; }
+.camera-shutter.on { border-radius: 12px; width: 52px; height: 52px; }

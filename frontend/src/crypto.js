@@ -24,13 +24,14 @@ const MAX_IMAGE_CHARS = 512 * 1024;
 // só a referência {"k":"file","id":<uuid>,"m":<mime>,"n":<nome>,"s":<bytes do original>}.
 // .mov (QuickTime) é quase o mesmo contêiner do MP4: toca no navegador quando os codecs são suportados (H.264/AAC
 // em todos; HEVC só onde houver decodificador). Se não tocar, o player cai para o botão de baixar.
-const VIDEO_MIMES = new Set(['video/mp4', 'video/quicktime']);
+// WebM vem da câmera do app (o Chrome/Firefox gravam nesse formato quando não há MP4).
+const VIDEO_MIMES = new Set(['video/mp4', 'video/quicktime', 'video/webm']);
 const FILE_MIMES = new Set([...VIDEO_MIMES, 'image/gif']);
 export const isVideoMime = (m) => VIDEO_MIMES.has(m);
 // Tipo usado no Blob para tocar: o Chrome/Firefox recusam "video/quicktime", mas tocam o mesmo arquivo como MP4.
 export const playMime = (m) => (m === 'video/quicktime' ? 'video/mp4' : m);
 // Alguns sistemas não informam o tipo do .mov; deduz pela extensão.
-export const fileType = (file) => file.type || (/\.mov$/i.test(file.name || '') ? 'video/quicktime' : /\.mp4$/i.test(file.name || '') ? 'video/mp4' : '');
+export const fileType = (file) => file.type || (/\.mov$/i.test(file.name || '') ? 'video/quicktime' : /\.mp4$/i.test(file.name || '') ? 'video/mp4' : /\.webm$/i.test(file.name || '') ? 'video/webm' : '');
 const MIME_RE = /^[a-z0-9][\w.+-]{0,63}\/[a-z0-9][\w.+-]{0,63}$/i;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const THUMB_RE = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
@@ -211,8 +212,9 @@ export async function assertMediaFile(file) {
   // MP4 começa com "ftyp"; .mov antigos podem começar direto por outros átomos QuickTime
   const ok = type === 'video/mp4' ? box === 'ftyp'
     : type === 'video/quicktime' ? ['ftyp', 'moov', 'mdat', 'wide', 'free', 'skip', 'pnot'].includes(box)
+    : type === 'video/webm' ? head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3 // cabeçalho EBML
     : magic.slice(0, 4) === 'GIF8';
-  if (!ok) throw new Error(type === 'video/mp4' ? 'MP4 inválido' : type === 'video/quicktime' ? 'MOV inválido' : 'GIF inválido');
+  if (!ok) throw new Error(type === 'video/mp4' ? 'MP4 inválido' : type === 'video/quicktime' ? 'MOV inválido' : type === 'video/webm' ? 'WebM inválido' : 'GIF inválido');
 }
 
 // Miniatura (primeiro quadro, JPEG de até 320 px) que vai dentro da mensagem cifrada, para mostrar o vídeo/GIF
