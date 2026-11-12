@@ -842,7 +842,8 @@ button.chess-card.chip.mine { border-color: var(--md-green); animation: chessPul
 .epub-btn { padding: 6px 10px; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid currentColor; border-radius: 6px; color: inherit; font-weight: 700; box-shadow: none; text-shadow: none; text-transform: none; }
 .epub-btn:disabled { opacity: .35; }
 .epub-btn.on { background: rgba(255,255,255,.15); }
-.epub-pos { font-size: 12px; opacity: .75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.epub-pos { display: flex; flex-direction: column; align-items: center; min-width: 0; font-size: 12px; line-height: 1.35; opacity: .8; text-align: center; }
+.epub-pos > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .epub-body { position: relative; flex: 1; min-height: 0; }
 .epub-body iframe { width: 100%; height: 100%; border: 0; display: block; background: transparent; }
 .epub-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center; }

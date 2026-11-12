@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { openEpub } from './epubBook.js';
+import { openEpub, countWords } from './epubBook.js';
 import { openMarkdown } from './mdBook.js';
 import { api } from './api.js';
 
@@ -24,6 +24,7 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
   const [size, setSize] = useState(() => readNum(SIZE_KEY, 100));
   const [error, setError] = useState('');
   const [progress, setProgress] = useState(0);
+  const [counts, setCounts] = useState(null); // palavras de cada capítulo (null enquanto conta)
   const frag = useRef(''), at = useRef('');
   const [pg, setPg] = useState({ page: 0, total: 1 });
 
@@ -72,6 +73,25 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
     }).catch((e) => !dead && setError(e.message || 'Não foi possível abrir o arquivo'));
     return () => { dead = true; };
   }, [blob]);
+
+  // conta as palavras de todos os capítulos aos poucos (sem travar a leitura)
+  useEffect(() => {
+    const b = book.current;
+    if (!info || !b) return undefined;
+    let dead = false;
+    const out = [];
+    const step = () => {
+      if (dead) return;
+      const t0 = performance.now();
+      while (out.length < b.count && performance.now() - t0 < 25) {
+        const i = out.length;
+        out.push(b.words ? b.words(i) : countWords(b.chapter(i).replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<img[^>]*>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ')));
+      }
+      if (out.length >= b.count) setCounts(out); else setTimeout(step, 0);
+    };
+    step();
+    return () => { dead = true; };
+  }, [info]);
 
   const post = (m) => frame.current?.contentWindow?.postMessage(m, '*');
   const show = () => {
@@ -124,6 +144,19 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
     return () => { window.removeEventListener('message', onMsg); window.removeEventListener('keydown', onKey); };
   });
 
+  // estatísticas de leitura: 300 palavras = 1 página; a página atual é sempre um número inteiro
+  const WORDS_PER_PAGE = 300;
+  const stats = (() => {
+    if (!counts || !info) return null;
+    const total = counts.reduce((a, b) => a + b, 0);
+    if (!total) return null;
+    const before = counts.slice(0, index).reduce((a, b) => a + b, 0);
+    const frac = pg.total > 0 ? pg.page / pg.total : 0;
+    const startWords = before + counts[index] * frac; // palavras antes desta página da tela
+    const read = Math.min(total, Math.round(before + counts[index] * Math.min(1, (pg.page + 1) / Math.max(1, pg.total)))); // até o fim da página da tela
+    const pages = Math.max(1, Math.ceil(total / WORDS_PER_PAGE));
+    return { total, read, percent: (read / total) * 100, pages, page: Math.min(pages, Math.floor(startWords / WORDS_PER_PAGE) + 1), pagesRead: read / WORDS_PER_PAGE };
+  })();
   const tocIndex = info?.toc.reduce((cur, t, n) => (t.index <= index ? n : cur), -1) ?? -1;
   const heading = info?.toc[tocIndex]?.title;
   return (
@@ -150,7 +183,14 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
       {info && (
         <footer className="epub-bar epub-foot">
           <button type="button" className="epub-btn" disabled={index <= 0 && pg.page <= 0} onClick={() => flip('prev')} aria-label="Página anterior">‹ Anterior</button>
-          <span className="epub-pos">{heading ? `${heading.slice(0, 40)} · ` : ''}cap. {index + 1}/{info.count} · pág. {pg.page + 1}/{pg.total}</span>
+          <span className="epub-pos">
+            <span>{heading ? `${heading.slice(0, 40)} · ` : ''}cap. {index + 1}/{info.count}</span>
+            {stats ? (
+              <span title={`${stats.read.toLocaleString('pt-BR')} de ${stats.total.toLocaleString('pt-BR')} palavras`}>
+                pág. {stats.page} de {stats.pages} ({stats.pagesRead.toLocaleString('pt-BR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} lidas) · {stats.read.toLocaleString('pt-BR')} / {stats.total.toLocaleString('pt-BR')} palavras · {stats.percent.toLocaleString('pt-BR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%
+              </span>
+            ) : <span>contando palavras…</span>}
+          </span>
           <button type="button" className="epub-btn" disabled={index >= info.count - 1 && pg.page >= pg.total - 1} onClick={() => flip('next')} aria-label="Próxima página">Próximo ›</button>
         </footer>
       )}

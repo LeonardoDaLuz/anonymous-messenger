@@ -31,6 +31,9 @@ const toB64 = (bytes) => {
   return btoa(s);
 };
 
+// palavra = trecho separado por espaços que tenha ao menos uma letra ou número
+export const countWords = (t) => { let n = 0; for (const w of t.split(/\s+/)) if (/[\p{L}\p{N}]/u.test(w)) n++; return n; };
+
 export async function openEpub(blob) {
   const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
   const lower = new Map(Object.keys(files).map((k) => [k.toLowerCase(), k]));
@@ -131,5 +134,15 @@ export async function openEpub(blob) {
     return html;
   }
 
-  return { title, count: spine.length, toc, chapter, indexOfHref: (h) => indexOfPath.get(h) };
+  // palavras de cada capítulo (só o texto: sem montar imagens nem CSS, para ser rápido)
+  const wordCache = new Map();
+  function words(index) {
+    if (!wordCache.has(index)) {
+      const doc = new DOMParser().parseFromString((text(spine[index].href) || '').replace(/<(a|div|span|p|b|i|u|em|strong|h[1-6]|section|li|td|title|script|style)(\s[^<>]*?)?\/>/gi, '<$1$2></$1>'), 'text/html');
+      doc.querySelectorAll('script, style, title').forEach((n) => n.remove());
+      wordCache.set(index, countWords(doc.body?.textContent || ''));
+    }
+    return wordCache.get(index);
+  }
+  return { title, count: spine.length, toc, chapter, words, indexOfHref: (h) => indexOfPath.get(h) };
 }
