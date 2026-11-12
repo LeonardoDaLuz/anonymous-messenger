@@ -179,7 +179,7 @@ const AUTO_LOAD_BYTES = 8 * 1024 * 1024; // até aqui o vídeo/GIF carrega sozin
 
 // Vídeo/GIF guardado como arquivo cifrado: baixa os bytes, decifra no navegador e toca. Acima de
 // PLAY_LIMIT (200 MB) não toca: vira um arquivo para baixar, decifrado em stream pelo service worker.
-function FileMedia({ media, conv, secret, saltA, saltB, onZoom }) {
+function FileMedia({ media, conv, secret, saltA, saltB, onZoom, extra }) {
   const f = media.file;
   const [url, setUrl] = useState(null);
   const [loaded, setLoaded] = useState(0);
@@ -311,7 +311,10 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom }) {
       ) : (
         <>
           {!f.generic && !f.playable && <small>Grande demais para tocar aqui (máx. {fmtSize(200 * 1024 * 1024)}). É baixado já decifrado.</small>}
-          <button type="button" disabled={busy} onClick={save}>{busy ? `Baixando… ${pct}%` : '⬇ Baixar'}</button>
+          <div className="file-actions">
+            {extra}
+            <button type="button" disabled={busy} onClick={save}>{busy ? `Baixando… ${pct}%` : '⬇ Baixar'}</button>
+          </div>
         </>
       )}
       {error && <small className="error">{error}</small>}
@@ -354,9 +357,11 @@ function EpubCard({ media, conv, secret, saltA, saltB, onZoom }) {
   };
   return (
     <div>
-      <button type="button" className="epub-read" disabled={busy} onClick={read}>{busy ? `Abrindo… ${pct}%` : '📖 Ler'}</button>
+      <FileMedia
+        media={media} conv={conv} secret={secret} saltA={saltA} saltB={saltB} onZoom={onZoom}
+        extra={<button type="button" className="epub-read" disabled={busy} onClick={read}>{busy ? `Abrindo… ${pct}%` : '📖 Ler'}</button>}
+      />
       {error && <small className="error">{error}</small>}
-      <FileMedia media={media} conv={conv} secret={secret} saltA={saltA} saltB={saltB} onZoom={onZoom} />
       {open && <EpubReader blob={blobRef.current} name={f.name} id={f.id} onClose={() => setOpen(false)} />}
     </div>
   );

@@ -842,4 +842,4 @@ button.chess-card.chip.mine { border-color: var(--md-green); animation: chessPul
 .epub-body { position: relative; flex: 1; min-height: 0; }
 .epub-body iframe { width: 100%; height: 100%; border: 0; display: block; background: transparent; }
 .epub-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center; }
-.file-card .epub-read { margin-right: 8px; }
+.file-actions { display: flex; flex-wrap: wrap; gap: 8px; }
