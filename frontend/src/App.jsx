@@ -497,20 +497,22 @@ function ConfirmEmail({ token, onAuth }) {
 
 // YouTube e posts do X são carregados direto ao exibir a mensagem (o provedor vê o IP de quem lê).
 function EmbedCard({ embed }) {
-  const tweet = embed.kind === 'tweet', insta = embed.kind === 'instagram';
+  const tweet = embed.kind === 'tweet', insta = embed.kind === 'instagram', trello = embed.kind === 'trello';
   const src = tweet
     ? `https://platform.twitter.com/embed/Tweet.html?id=${embed.id}&theme=dark&dnt=true`
-    : insta
+    : trello
+      ? `https://trello.com/embed/${embed.type}?id=${embed.id}`
+      : insta
       ? `https://www.instagram.com/${embed.type}/${embed.code}/embed/`
       : `https://www.youtube-nocookie.com/embed/${embed.id}?rel=0${embed.start ? `&start=${embed.start}` : ''}`;
   return (
     <iframe
-      className={`embed ${tweet ? 'tweet' : insta ? 'insta' : 'yt'}`}
+      className={`embed ${tweet ? 'tweet' : insta ? 'insta' : trello ? `trello trello-${embed.type}` : 'yt'}`}
       src={src}
-      title={tweet ? 'Post do X/Twitter' : insta ? 'Post do Instagram' : 'Vídeo do YouTube'}
+      title={tweet ? 'Post do X/Twitter' : insta ? 'Post do Instagram' : trello ? 'Trello' : 'Vídeo do YouTube'}
       loading="lazy"
-      allow={tweet || insta ? '' : 'encrypted-media; picture-in-picture; fullscreen'}
-      allowFullScreen={!tweet && !insta}
+      allow={tweet || insta || trello ? '' : 'encrypted-media; picture-in-picture; fullscreen'}
+      allowFullScreen={!tweet && !insta && !trello}
       referrerPolicy="strict-origin-when-cross-origin"
     />
   );

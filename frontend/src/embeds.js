@@ -55,6 +55,20 @@ export function instagramOf(text) {
   return null;
 }
 
+// https://trello.com/b/hFHmD2x6/nome (quadro) e https://trello.com/c/ABCDEFGH/nome (cartão): o embed oficial é um cartão-resumo
+// (nome e fundo do quadro/cartão), não o quadro inteiro; só mostra algo se o quadro for público.
+export function trelloOf(text) {
+  if (typeof text !== 'string' || text.length > 4096) return null;
+  for (const raw of text.match(URL_RE) ?? []) {
+    let u;
+    try { u = new URL(raw); } catch { continue; }
+    if (!['trello.com', 'www.trello.com'].includes(u.hostname.toLowerCase())) continue;
+    const m = /^\/(b|c)\/([a-zA-Z0-9]{8}|[a-f0-9]{24})(?:\/|$)/.exec(u.pathname);
+    if (m) return { type: m[1] === 'b' ? 'board' : 'card', id: m[2] };
+  }
+  return null;
+}
+
 // { kind, ...dados } para o primeiro tipo de link reconhecido, ou null.
 export function embedOf(text) {
   const yt = youtubeOf(text);
@@ -62,7 +76,9 @@ export function embedOf(text) {
   const tw = tweetOf(text);
   if (tw) return { kind: 'tweet', ...tw };
   const ig = instagramOf(text);
-  return ig ? { kind: 'instagram', ...ig } : null;
+  if (ig) return { kind: 'instagram', ...ig };
+  const tr = trelloOf(text);
+  return tr ? { kind: 'trello', ...tr } : null;
 }
 
 // Quebra o texto em pedaços { link: false, text } e { link: true, text, href } para virar <a>.

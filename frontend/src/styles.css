@@ -98,6 +98,9 @@ button.reaction.mine { border-color: #2f6feb; background: rgba(47, 111, 235, .25
 iframe.embed { border: 0; background: #000; }
 iframe.yt { aspect-ratio: 16 / 9; height: auto; }
 iframe.tweet { width: 420px; max-width: 100%; height: 480px; }
+iframe.trello { background: transparent; }
+iframe.trello-board { width: 248px; height: 218px; }
+iframe.trello-card { width: 316px; max-width: 100%; height: 152px; }
 iframe.insta { width: 400px; max-width: 100%; height: 560px; background: #fff; }
 
 .msg a { color: #8ab4ff; text-decoration: underline; }
