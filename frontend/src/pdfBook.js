@@ -24,7 +24,18 @@ const norm = (s) => clean(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 // ---------------------------------------------------------------- layout de uma página
 // items: [{ str, x, y, w, size, bold, italic }]; imgs: [{ x0, x1, top, bottom, url }]; devolve elementos na ordem de leitura.
 function layoutPage(items, imgs, W, H) {
+  items = [...items];
   // calha entre colunas, procurada nos itens estreitos (as linhas largas, como títulos, não entram na conta)
+  // capitulares (letra grande no início do parágrafo, com a base abaixo da primeira linha): saem do fluxo e voltam, depois, para o
+  // começo da linha de cima que está colada a elas. Sem isso a letra cai na linha errada ("EExpressão") ou some ("ste livro").
+  const bySize = new Map();
+  for (const it of items) { const k = Math.round(it.size * 2) / 2; bySize.set(k, (bySize.get(k) || 0) + it.str.trim().length); }
+  const bodyLocal = [...bySize.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 10;
+  const caps = [];
+  items = items.filter((it) => {
+    if (it.size >= bodyLocal * 1.6 && it.str.trim().length <= 2 && /^[\p{L}"“‘'¿¡(]{1,2}$/u.test(it.str.trim())) { caps.push(it); return false; }
+    return true;
+  });
   const narrow = items.filter((it) => it.w < W * 0.45);
   let gutter = null;
   if (narrow.length >= 12) {
@@ -86,6 +97,16 @@ function layoutPage(items, imgs, W, H) {
   for (const it of items) groups[colOf(it.x, it.x + it.w)].push(it);
   const spans = build(groups[0]);
   const left = build(groups[1]), right = build(groups[2]);
+  for (const d of caps) { // a capitular vai para a primeira linha (a de cima) que começa logo à direita dela
+    const x1 = d.x + d.w;
+    const cands = [...spans, ...left, ...right].filter((l) => l.x0 >= x1 - 3 && l.x0 <= x1 + Math.max(12, d.size * 0.8) && l.y >= d.y - 3 && l.y <= d.y + d.size * 1.1);
+    const target = cands.sort((a, b) => b.y - a.y)[0];
+    if (target) { target.cap = d.str.trim(); target.x0 = Math.min(target.x0, d.x); } // o texto é fechado em convertPages (com ou sem espaço)
+    else if (items.length) { // sem linha ao lado: era só uma letra grande qualquer; mantém como texto avulso
+      const [one] = build([{ ...d, size: bodyLocal, bold: false }]);
+      if (one) spans.push(one);
+    }
+  }
   for (const l of left) l.col = 1;
   for (const l of right) l.col = 2;
   for (const l of spans) l.col = 0;
@@ -130,6 +151,25 @@ export function convertPages(pages, { outline = [], metaTitle = '', name = '' } 
     });
   }
   const lines = pages.flatMap((p) => p.elements.filter((e) => e.kind === 'line'));
+  // capitulares: "E" + "ste" é "Este", mas "O" + "homem" é "O homem". Quem decide é o próprio vocabulário do documento:
+  // se a primeira palavra da linha existe de verdade no texto e a junção não, é uma palavra solta (com espaço).
+  if (lines.some((l) => l.cap)) {
+    const vocab = new Map();
+    for (const l of lines) {
+      if (l.cap) continue;
+      for (const w of l.text.toLowerCase().match(/\p{L}+/gu) || []) vocab.set(w, (vocab.get(w) || 0) + 1);
+    }
+    for (const l of lines) {
+      if (!l.cap) continue;
+      const letters = l.cap.replace(/[^\p{L}]/gu, '').toLowerCase();
+      const first = (l.text.toLowerCase().match(/^\p{L}+/u) || [''])[0];
+      const vf = vocab.get(first) || 0, vj = vocab.get(letters + first) || 0;
+      const space = first && vf > 0 && vj <= vf * 0.2 && vj < 2;
+      l.text = l.cap + (space ? ' ' : '') + l.text;
+      l.chars += l.cap.length;
+      delete l.cap;
+    }
+  }
   const totalChars = lines.reduce((n, l) => n + l.chars, 0);
   const imageCount = pages.reduce((n, p) => n + p.elements.filter((e) => e.kind === 'img').length, 0);
   if (totalChars < Math.max(40, numPages * 25)) {
@@ -206,7 +246,7 @@ export function convertPages(pages, { outline = [], metaTitle = '', name = '' } 
             cont = !prevEnds || /^\p{Ll}/u.test(e.text);
             if (cont && e.x0 - box.left > body * 0.9 && prevEnds) cont = false;
           }
-        } else if (last && last.type === 'li' && same && prevEl && gapBefore <= lead * 1.5 && e.x0 > (last.x0 || 0) - 1 && !LIST_RE.test(e.text)) {
+        } else if (last && last.type === 'li' && same && prevEl && gapBefore <= lead * 1.5 && (e.x0 > (last.x0 || 0) - 1 || /^\p{Ll}/u.test(e.text)) && !LIST_RE.test(e.text)) {
           last.text += ` ${e.text}`; // continuação de item de lista
           prevEl = e; prevLine = e; return;
         }
@@ -266,7 +306,15 @@ export function convertPages(pages, { outline = [], metaTitle = '', name = '' } 
     if (preChars < 250 && !pre.some((b) => b.type === 'img')) splits[0].at = 0; // pouca coisa (capa, título): junta ao primeiro capítulo
     else splits.unshift({ at: 0, title: metaTitle || 'Início' });
   }
-  const chapters = splits.map((s, i) => ({ title: s.title.replace(/\s+/g, ' ').trim() || `Parte ${i + 1}`, from: s.at, to: i + 1 < splits.length ? splits[i + 1].at : blocks.length }));
+  let chapters = splits.map((s, i) => ({ title: s.title.replace(/\s+/g, ' ').trim() || `Parte ${i + 1}`, from: s.at, to: i + 1 < splits.length ? splits[i + 1].at : blocks.length }));
+  // capítulo que é só um título (ex.: nome do livro numa coleção, logo antes do "Prefácio"): junta ao seguinte, com os dois nomes
+  const merged = [];
+  for (let i = 0; i < chapters.length; i++) {
+    const c = chapters[i], len = blocks.slice(c.from, c.to).reduce((n, b) => n + (b.type === 'h' ? 0 : (b.text?.length || 0) + (b.type === 'img' ? 500 : 0)), 0);
+    if (len < 80 && i + 1 < chapters.length) { chapters[i + 1] = { ...chapters[i + 1], from: c.from, title: `${c.title} · ${chapters[i + 1].title}` }; continue; }
+    merged.push(c);
+  }
+  chapters = merged.length ? merged : chapters;
 
   const STYLE = 'blockquote{margin:1em 0;padding:.1em 1em;border-left:4px solid #8888}h1,h2,h3,h4{line-height:1.25}img{display:block;margin:1em auto}ul,ol{padding-left:1.4em}figure{margin:1em 0}';
   const cache = new Map();
