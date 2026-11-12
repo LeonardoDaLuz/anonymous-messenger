@@ -1162,6 +1162,104 @@ function Chat({
     }
   };
 
+  // ---------- pesquisa na conversa ----------
+  // Feita aqui no navegador (o servidor só tem texto cifrado). As mensagens carregam por páginas; se o termo não está nas que já
+  // estão na memória, as anteriores vão sendo baixadas e decifradas, página por página, até aparecer um resultado (ou acabar o histórico).
+  const [sr, setSr] = useState(null); // null = fechada | { q, hits: [ids do mais antigo ao mais novo], cur: id, busy, note }
+  const srRun = useRef(0), srRef = useRef(null), srLast = useRef(''), srTimer = useRef(0), rawRef = useRef(raw), hasMoreRef = useRef(hasMore);
+  srRef.current = sr; rawRef.current = raw; hasMoreRef.current = hasMore;
+  const hitSet = useMemo(() => new Set(sr?.hits ?? []), [sr?.hits]);
+  const fold = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(); // sem acento e sem diferença de caixa
+  const searchable = (m) => {
+    const t = cache.current.map[m.id];
+    if (typeof t !== 'string') return '';
+    const body = messageOf(t).body;
+    const media = mediaOf(body);
+    if (!media) return body;
+    if (media.kind === 'audio') return media.transcript || '';
+    if (media.file) return media.file.name || '';
+    return '';
+  };
+  const scan = (msgs, nq) => msgs.filter((m) => fold(searchable(m)).includes(nq)).map((m) => m.id);
+  const runSearch = async (q, dir) => { // dir: 'new' (busca nova: o resultado mais recente) | 'older' | 'newer'
+    const run = ++srRun.current;
+    clearTimeout(srTimer.current);
+    const nq = fold(q.trim());
+    if (!nq) { loadingOlder.current = false; setSr((c) => c && { ...c, hits: [], cur: null, busy: false, note: '' }); return; }
+    if (!secret) { setSr((c) => c && { ...c, hits: [], cur: null, busy: false, note: 'Informe a chave da conversa para pesquisar' }); return; }
+    srLast.current = q;
+    await decryptMissing(rawRef.current);
+    let all = rawRef.current;
+    let hits = scan(all, nq);
+    const idx = hits.indexOf(srRef.current?.cur);
+    let target = dir === 'new' ? hits[hits.length - 1] : dir === 'older' ? (idx < 0 ? hits[hits.length - 1] : hits[idx - 1]) : (idx >= 0 ? hits[idx + 1] : undefined);
+    if (!target && dir !== 'newer' && hasMoreRef.current) {
+      loadingOlder.current = true; stick.current = false;
+      setSr((c) => c && { ...c, hits, busy: true, note: 'Procurando nas mensagens anteriores…' });
+      try {
+        let more = true, checked = 0;
+        while (more && run === srRun.current) {
+          const r = await conv.messages(channel, all[0].seq);
+          await decryptMissing(r.messages);
+          if (run !== srRun.current) break;
+          const have = new Set(all.map((m) => m.id));
+          const add = r.messages.filter((m) => !have.has(m.id));
+          anchor.current = null;
+          all = [...add, ...all]; more = r.hasMore; checked += add.length;
+          setRaw(all); setHasMore(more);
+          const found = scan(add, nq);
+          if (found.length) { hits = [...found, ...hits]; target = found[found.length - 1]; break; }
+          setSr((c) => c && run === srRun.current ? { ...c, note: `Procurando… ${checked.toLocaleString('pt-BR')} mensagens anteriores verificadas` } : c);
+          if (!add.length) break;
+        }
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        if (run === srRun.current) loadingOlder.current = false;
+      }
+    }
+    if (run !== srRun.current) return;
+    setSr((c) => c && {
+      ...c, hits, busy: false, cur: target ?? (dir === 'new' ? null : c.cur),
+      note: target ? '' : dir === 'newer' ? 'Este é o resultado mais recente' : hits.length ? 'Não há resultados mais antigos' : 'Nada encontrado',
+    });
+  };
+  const openSearch = () => { setSr((c) => c ?? { q: '', hits: [], cur: null, busy: false, note: '' }); setTimeout(() => document.getElementById('chat-search')?.focus(), 0); };
+  const closeSearch = () => { srRun.current++; clearTimeout(srTimer.current); loadingOlder.current = false; srLast.current = ''; setSr(null); };
+  const onSearchInput = (q) => {
+    setSr((c) => c && { ...c, q });
+    clearTimeout(srTimer.current);
+    srTimer.current = setTimeout(() => runSearch(q, 'new'), 450);
+  };
+  useEffect(() => { closeSearch(); }, [friend, channel]);
+  useEffect(() => { if (sr?.cur) document.getElementById(`msg-${sr.cur}`)?.scrollIntoView({ block: 'center' }); }, [sr?.cur, sr?.busy]);
+  // destaca o termo dentro dos balões (CSS Custom Highlight API, onde houver suporte)
+  useEffect(() => {
+    if (typeof CSS === 'undefined' || !CSS.highlights || typeof Highlight === 'undefined') return undefined;
+    CSS.highlights.delete('am-search');
+    const nq = sr ? fold(sr.q.trim()) : '';
+    if (!nq || !sr.hits.length) return undefined;
+    const ranges = [];
+    for (const id of sr.hits.slice(-150)) {
+      const el = document.getElementById(`msg-${id}`)?.querySelector('.msg-body');
+      if (!el) continue;
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        const txt = n.nodeValue;
+        let f = '';
+        const map = [];
+        for (let i = 0; i < txt.length; i++) { const c = fold(txt[i]); for (let k = 0; k < c.length; k++) map.push(i); f += c; }
+        for (let at = f.indexOf(nq); at >= 0; at = f.indexOf(nq, at + nq.length)) {
+          const r = new Range();
+          r.setStart(n, map[at]); r.setEnd(n, map[at + nq.length - 1] + 1);
+          ranges.push(r);
+        }
+      }
+    }
+    if (ranges.length) CSS.highlights.set('am-search', new Highlight(...ranges));
+    return () => CSS.highlights.delete('am-search');
+  }, [sr?.hits, sr?.q, raw, plain]);
+
   const onScroll = () => {
     const el = list.current;
     if (pin.current.until) return; // ainda assentando a rolagem inicial
@@ -1529,6 +1627,9 @@ function Chat({
         ) : (
           <strong>{self ? 'Minhas notas' : label ? `${label} · ${friend}` : friend}<small className={self ? undefined : `status${typingLabel || (online && !idle) ? ' on' : online ? ' away' : ''}`}>{self ? 'só você vê' : typingLabel || (online ? (idle ? 'ausente' : 'online') : 'offline')}</small></strong>
         )}
+         <button type="button" className="link" title="Pesquisar nesta conversa" aria-label="Pesquisar nesta conversa" onClick={openSearch}>
+           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+         </button>
          {onRegister && <button type="button" className="link" title="Criar sua conta" onClick={onRegister}>Cadastrar</button>}
          {!server && !self && <button type="button" className="link" title="Chamada de áudio" disabled={callBusy} onClick={onCall}>📞</button>}
          {!server && !self && <GameInviteButton friend={friend} onError={setError} />}
@@ -1678,6 +1779,24 @@ function Chat({
           startEdit(last);
           setTimeout(() => document.getElementById(`msg-${last.id}`)?.scrollIntoView({ block: 'nearest' }), 0);
         }} />}
+      {sr && (
+        <div className="searchbar" role="search">
+          <input
+            id="chat-search" type="search" autoFocus value={sr.q} placeholder="Pesquisar nesta conversa" aria-label="Pesquisar"
+            onChange={(e) => onSearchInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') closeSearch();
+              else if (e.key === 'Enter') { e.preventDefault(); runSearch(sr.q, srLast.current !== sr.q ? 'new' : e.shiftKey ? 'newer' : 'older'); }
+            }}
+          />
+          <span className="search-count" aria-live="polite">
+            {sr.busy || !sr.hits.length || !sr.cur ? sr.note : `${sr.hits.length - sr.hits.indexOf(sr.cur)}/${sr.hits.length}${hasMore ? '+' : ''}`}
+          </span>
+          <button type="button" className="link" title="Resultado mais antigo (Enter)" aria-label="Resultado mais antigo" disabled={!sr.q.trim()} onClick={() => runSearch(sr.q, srLast.current !== sr.q ? 'new' : 'older')}>↑</button>
+          <button type="button" className="link" title="Resultado mais novo (Shift+Enter)" aria-label="Resultado mais novo" disabled={!sr.q.trim() || srLast.current !== sr.q} onClick={() => runSearch(sr.q, 'newer')}>↓</button>
+          <button type="button" className="link" title="Fechar (Esc)" aria-label="Fechar a pesquisa" onClick={closeSearch}>✕</button>
+        </div>
+      )}
       <div className="messages" ref={list} onScroll={onScroll} onWheel={stopPin} onTouchStart={stopPin} onPointerDown={stopPin}>
         {hasMore && <p className="older">Carregando mensagens anteriores…</p>}
         {raw.map((m, i) => {
@@ -1693,7 +1812,7 @@ function Chat({
               key={m.id}
               id={`msg-${m.id}`}
               data-from={m.from}
-              className={`msg${head ? ' head' : ''}${m.from === me ? ' mine' : ''}${selected === m.id ? ' selected' : ''}${glow ? ' glow' : ''}`}
+              className={`msg${head ? ' head' : ''}${m.from === me ? ' mine' : ''}${selected === m.id ? ' selected' : ''}${glow ? ' glow' : ''}${hitSet.has(m.id) ? ' hit' : ''}${sr?.cur === m.id ? ' hit-cur' : ''}`}
               onClick={(e) => {
                 if (e.target.closest('a,button,img,video,audio,textarea,iframe')) return;
                 setSelected(selected === m.id ? null : m.id);

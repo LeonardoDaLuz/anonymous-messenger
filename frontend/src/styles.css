@@ -872,3 +872,10 @@ img, video, .imged-stage canvas, .epub-body iframe { image-rendering: auto; }
 .sonic, .ring-icon { image-rendering: pixelated; }
 
 .nb-video { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+/* pesquisa na conversa */
+.searchbar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--md-panel, #1e1f22); border-bottom: 1px solid rgba(255,255,255,.12); }
+.searchbar input { flex: 1; min-width: 0; }
+.search-count { font-size: 12px; opacity: .8; white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.msg.hit { background: rgba(255, 210, 63, .07); }
+.msg.hit-cur { outline: 2px solid #ffd23f; outline-offset: -2px; }
+::highlight(am-search) { background: #ffd23f; color: #000; }
