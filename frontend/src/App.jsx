@@ -20,6 +20,7 @@ import { loadEmojis, searchEmojis } from './emojiData.js';
 import { speak, playAudio, speechSupported, loadBehavior, saveBehavior, setQuiet, quiet, claimManual, releaseManual } from './speech.js';
 import { syncNotifyKeys, clearNotifyKeys } from './notifyKeys.js';
 import CameraCapture from './CameraCapture.jsx';
+import ImageEditor from './ImageEditor.jsx';
 import EpubReader from './EpubReader.jsx';
 import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob } from './avatar.js';
@@ -1283,6 +1284,7 @@ function Chat({
   const addEmoji = (emoji) => input.current?.insert(emoji);
 
   const [camera, setCamera] = useState(false);
+  const [imgEditing, setImgEditing] = useState(null); // imagem do chat aberta no editor (data URL)
   const sendImage = async (file) => {
     if (!secret) return;
     setError('');
@@ -1502,7 +1504,13 @@ function Chat({
     if (media.kind === 'video') {
       return <video src={media.src} controls loop muted playsInline preload="metadata" referrerPolicy="no-referrer" />;
     }
-    return <img src={media.src} alt="imagem" referrerPolicy="no-referrer" onClick={() => setZoom(media.src)} />;
+    const editable = secret && /^data:image\/(png|jpeg|webp);/.test(media.src); // GIFs animados não: o editor desenharia só no primeiro quadro
+    return (
+      <span className="img-wrap">
+        <img src={media.src} alt="imagem" referrerPolicy="no-referrer" onClick={() => setZoom(media.src)} />
+        {editable && <button type="button" className="img-edit" title="Editar imagem" aria-label="Editar imagem" onClick={(e) => { e.stopPropagation(); setImgEditing(media.src); }}><Icon name="edit" /></button>}
+      </span>
+    );
   };
 
   return (
@@ -1869,6 +1877,7 @@ function Chat({
         )}
       </form>
       {touchControls && <TouchPad onClose={() => setTouch(false)} />}
+      {imgEditing && <ImageEditor src={imgEditing} onCancel={() => setImgEditing(null)} onSend={async (file) => { await sendImage(file); setImgEditing(null); }} />}
       {camera && <CameraCapture onClose={() => setCamera(false)} onCapture={(f) => { setCamera(false); sendImage(f); }} />}
     </section>
   );

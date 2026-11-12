@@ -843,3 +843,22 @@ button.chess-card.chip.mine { border-color: var(--md-green); animation: chessPul
 .epub-body iframe { width: 100%; height: 100%; border: 0; display: block; background: transparent; }
 .epub-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center; }
 .file-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* editar imagem do chat */
+.img-wrap { position: relative; display: inline-block; max-width: 100%; vertical-align: top; }
+.img-edit { position: absolute; top: 6px; right: 6px; display: none; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: rgba(0,0,0,.65); color: #fff; border: 1px solid rgba(255,255,255,.35); box-shadow: none; text-shadow: none; }
+.img-wrap:hover .img-edit, .img-edit:focus-visible { display: flex; }
+@media (hover: none) { .img-edit { display: flex; opacity: .8; } }
+.imged { position: fixed; inset: 0; z-index: 1300; display: flex; flex-direction: column; background: #111; color: #eee; }
+.imged-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top)); background: #1b1c21; border-bottom: 1px solid #333; }
+.imged-group { display: flex; align-items: center; gap: 6px; }
+.imged-tool { width: 38px; height: 38px; padding: 0; display: inline-flex; align-items: center; justify-content: center; background: transparent; color: #ddd; border: 1px solid #555; border-radius: 8px; box-shadow: none; text-shadow: none; }
+.imged-tool.on { background: #2f6feb; border-color: #8ab4ff; color: #fff; }
+.imged-color { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid #666; box-shadow: none; }
+.imged-color.on { border-color: #fff; outline: 2px solid #2f6feb; }
+.imged-size { display: flex; align-items: center; gap: 8px; }
+.imged-size i { display: inline-block; border-radius: 50%; flex: none; max-width: 48px; max-height: 48px; border: 1px solid #888; }
+.imged-size input { width: 110px; }
+.imged-spacer { flex: 1; }
+.imged-error { margin: 0; padding: 4px 12px; }
+.imged-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 10px; overflow: hidden; }
+.imged-stage canvas { max-width: 100%; max-height: 100%; touch-action: none; cursor: crosshair; background: #222; box-shadow: 0 0 0 1px #444; }
