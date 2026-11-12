@@ -20,6 +20,7 @@ import { loadEmojis, searchEmojis } from './emojiData.js';
 import { speak, playAudio, speechSupported, loadBehavior, saveBehavior, setQuiet, quiet, claimManual, releaseManual } from './speech.js';
 import { syncNotifyKeys, clearNotifyKeys } from './notifyKeys.js';
 import CameraCapture from './CameraCapture.jsx';
+import EpubReader from './EpubReader.jsx';
 import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob } from './avatar.js';
 import { typeIn } from './typewriter.js';
@@ -323,6 +324,43 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom }) {
 // arquivo fica preso no iframe. Acima de 1 MB vira arquivo comum para baixar.
 const HTML_PREVIEW_MAX = 50 * 1024 * 1024, HTML_MAX_HEIGHT = 60000; // o quadro cresce até mostrar tudo, sem rolagem; este teto só evita altura absurda // acima de AUTO_LOAD_BYTES (8 MB) só carrega ao clicar
 const isHtmlFile = (f) => f.generic && f.size <= HTML_PREVIEW_MAX && (f.mime === 'text/html' || /\.html?$/i.test(f.name));
+
+// Arquivo .epub: o balão mostra o arquivo com um botão "Ler"; ao clicar ele é decifrado e abre o leitor em tela cheia.
+const EPUB_MAX = 150 * 1024 * 1024;
+const isEpubFile = (f) => f.generic && f.size <= EPUB_MAX && (f.mime === 'application/epub+zip' || /\.epub$/i.test(f.name));
+
+function EpubCard({ media, conv, secret, saltA, saltB, onZoom }) {
+  const f = media.file;
+  const blobRef = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [pct, setPct] = useState(0);
+  const [error, setError] = useState('');
+  const read = async () => {
+    if (!secret) return setError('Informe a chave da conversa para abrir');
+    setError('');
+    try {
+      if (!blobRef.current) {
+        setBusy(true);
+        const key = await deriveKey(secret, saltA, saltB);
+        blobRef.current = await fetchDecryptedBlob({ url: conv.fileUrl(f.id), fid: f.id, key, size: f.size, mime: 'application/epub+zip', onProgress: (b) => setPct(Math.min(100, Math.floor((b / f.size) * 100))) });
+      }
+      setOpen(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div>
+      <button type="button" className="epub-read" disabled={busy} onClick={read}>{busy ? `Abrindo… ${pct}%` : '📖 Ler'}</button>
+      {error && <small className="error">{error}</small>}
+      <FileMedia media={media} conv={conv} secret={secret} saltA={saltA} saltB={saltB} onZoom={onZoom} />
+      {open && <EpubReader blob={blobRef.current} name={f.name} id={f.id} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}
 
 function HtmlPreview({ media, conv, secret, saltA, saltB }) {
   const f = media.file;
@@ -1445,6 +1483,9 @@ function Chat({
     }
     if (media.file && isHtmlFile(media.file)) {
       return <HtmlPreview media={media} conv={conv} secret={secret} saltA={saltA} saltB={saltB} />;
+    }
+    if (media.file && isEpubFile(media.file)) {
+      return <EpubCard media={media} conv={conv} secret={secret} saltA={saltA} saltB={saltB} onZoom={setZoom} />;
     }
     if (media.file) {
       return <FileMedia media={media} conv={conv} secret={secret} saltA={saltA} saltB={saltB} onZoom={setZoom} />;

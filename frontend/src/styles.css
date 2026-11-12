@@ -827,3 +827,19 @@ button.chess-card.chip.mine { border-color: var(--md-green); animation: chessPul
 .msg-main { position: relative; }
 .msg-actions { right: 6px; }
 .cam-btn svg.ico { width: 22px; height: 22px; }
+/* leitor de EPUB */
+.epub { position: fixed; inset: 0; z-index: 1200; display: flex; flex-direction: column; background: #fbf7ee; color: #222; }
+.epub.night { background: #101114; color: #d6d6d6; }
+.epub-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; padding-top: calc(8px + env(safe-area-inset-top)); background: #e9e2d0; border-bottom: 1px solid rgba(0,0,0,.2); }
+.epub.night .epub-bar { background: #1b1c21; border-color: #333; }
+.epub-foot { padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid rgba(0,0,0,.2); border-bottom: 0; justify-content: space-between; }
+.epub-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.epub-toc { max-width: 38%; min-width: 0; font-size: 13px; }
+.epub-btn { padding: 6px 10px; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid currentColor; border-radius: 6px; color: inherit; font-weight: 700; box-shadow: none; text-shadow: none; text-transform: none; }
+.epub-btn:disabled { opacity: .35; }
+.epub-btn.on { background: rgba(255,255,255,.15); }
+.epub-pos { font-size: 12px; opacity: .75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.epub-body { position: relative; flex: 1; min-height: 0; }
+.epub-body iframe { width: 100%; height: 100%; border: 0; display: block; background: transparent; }
+.epub-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center; }
+.file-card .epub-read { margin-right: 8px; }

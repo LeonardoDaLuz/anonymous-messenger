@@ -1,0 +1,105 @@
+import { useEffect, useRef, useState } from 'react';
+import { openEpub } from './epubBook.js';
+
+// Leitor de EPUB em tela cheia. O livro é aberto e preparado aqui (epubBook.js); cada capítulo é mostrado dentro de um
+// iframe isolado (public/reader.html). ← / Esc / botão voltar do aparelho fecham; ☾ liga o modo noturno.
+const NIGHT_KEY = 'am:epub:night', SIZE_KEY = 'am:epub:size';
+const readNum = (k, d) => { const n = Number(localStorage.getItem(k)); return Number.isFinite(n) && n > 0 ? n : d; };
+
+export default function EpubReader({ blob, name, id, onClose }) {
+  const frame = useRef(null), book = useRef(null), ready = useRef(false);
+  const [info, setInfo] = useState(null); // { title, count, toc }
+  const [index, setIndex] = useState(() => readNum(`am:epub:pos:${id}`, 0));
+  const [night, setNight] = useState(() => (localStorage.getItem(NIGHT_KEY) ?? (matchMedia('(prefers-color-scheme: dark)').matches ? '1' : '0')) === '1');
+  const [size, setSize] = useState(() => readNum(SIZE_KEY, 100));
+  const [error, setError] = useState('');
+  const frag = useRef('');
+
+  // fechar: o botão voltar do aparelho/navegador também fecha (entra no histórico ao abrir)
+  const closing = useRef(false);
+  const close = () => {
+    if (closing.current) return;
+    closing.current = true;
+    if (history.state?.epub) history.back(); // o popstate abaixo chama onClose
+    else onClose();
+  };
+  useEffect(() => {
+    history.pushState({ ...(history.state || {}), epub: true }, '');
+    const pop = () => { closing.current = true; onClose(); };
+    window.addEventListener('popstate', pop);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('popstate', pop); document.body.style.overflow = prevOverflow; };
+  }, []);
+
+  useEffect(() => {
+    let dead = false;
+    openEpub(blob).then((b) => {
+      if (dead) return;
+      book.current = b;
+      setInfo({ title: b.title, count: b.count, toc: b.toc });
+      setIndex((i) => Math.min(Math.max(i, 0), b.count - 1));
+    }).catch((e) => !dead && setError(e.message || 'Não foi possível abrir o EPUB'));
+    return () => { dead = true; };
+  }, [blob]);
+
+  const post = (m) => frame.current?.contentWindow?.postMessage(m, '*');
+  const show = () => {
+    if (!ready.current || !book.current) return;
+    post({ k: 'theme', night, size });
+    try { post({ k: 'doc', html: book.current.chapter(index), frag: frag.current }); } catch (e) { setError(e.message); }
+    frag.current = '';
+  };
+  useEffect(show, [index, info]);
+  useEffect(() => { post({ k: 'theme', night, size }); localStorage.setItem(NIGHT_KEY, night ? '1' : '0'); localStorage.setItem(SIZE_KEY, String(size)); }, [night, size]);
+  useEffect(() => { if (info) localStorage.setItem(`am:epub:pos:${id}`, String(index)); }, [index, info]);
+
+  const go = (i) => { if (info && i >= 0 && i < info.count) { frag.current = ''; setIndex(i); } };
+  const goRef = useRef(); goRef.current = (key) => { if (key === 'ArrowRight') go(index + 1); else if (key === 'ArrowLeft') go(index - 1); else if (key === 'Escape') close(); };
+  useEffect(() => {
+    const onMsg = (e) => {
+      if (e.source !== frame.current?.contentWindow || !e.data) return;
+      const d = e.data;
+      if (d.k === 'ready') { ready.current = true; show(); }
+      else if (d.k === 'key') goRef.current(d.key);
+      else if (d.k === 'go' && typeof d.href === 'string') { const [i, f] = d.href.split('#'); frag.current = f || ''; if (Number(i) === index) show(); else setIndex(Number(i)); }
+    };
+    const onKey = (e) => { if (e.target.tagName !== 'SELECT' && ['ArrowLeft', 'ArrowRight', 'Escape'].includes(e.key)) goRef.current(e.key); };
+    window.addEventListener('message', onMsg);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('message', onMsg); window.removeEventListener('keydown', onKey); };
+  });
+
+  const tocIndex = info?.toc.reduce((cur, t, n) => (t.index <= index ? n : cur), -1) ?? -1;
+  const heading = info?.toc[tocIndex]?.title;
+  return (
+    <div className={`epub${night ? ' night' : ''}`} role="dialog" aria-label={`Leitor: ${name}`}>
+      <header className="epub-bar">
+        <button type="button" className="epub-btn" onClick={close} title="Fechar (Esc)" aria-label="Fechar o leitor">←</button>
+        <strong className="epub-title" title={name}>{info?.title || name}</strong>
+        {info && info.toc.length > 1 && (
+          <select className="epub-toc" aria-label="Índice" value={tocIndex} onChange={(e) => { const t = info.toc[Number(e.target.value)]; if (t) { frag.current = t.frag; if (t.index === index) show(); else setIndex(t.index); } }}>
+            {tocIndex < 0 && <option value={-1}>Índice</option>}
+            {info.toc.map((t, n) => <option key={n} value={n}>{t.title.slice(0, 80)}</option>)}
+          </select>
+        )}
+        <button type="button" className="epub-btn" onClick={() => setSize((s) => Math.max(70, s - 10))} title="Diminuir a letra" aria-label="Diminuir a letra">A−</button>
+        <button type="button" className="epub-btn" onClick={() => setSize((s) => Math.min(200, s + 10))} title="Aumentar a letra" aria-label="Aumentar a letra">A+</button>
+        <button type="button" className={`epub-btn${night ? ' on' : ''}`} onClick={() => setNight((n) => !n)} title={night ? 'Modo claro' : 'Modo noturno'} aria-pressed={night} aria-label="Modo noturno">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">{night ? <path d="M12 7a5 5 0 100 10 5 5 0 000-10zM2 13h2v-2H2v2zm18 0h2v-2h-2v2zM11 2v2h2V2h-2zm0 18v2h2v-2h-2zM5.64 17.66l-1.41 1.41 1.42 1.42 1.41-1.42-1.42-1.41zM18.36 6.34l1.41-1.41-1.42-1.42-1.41 1.42 1.42 1.41zM4.22 5.64L5.64 4.22 4.22 2.8 2.8 4.22l1.42 1.42zm15.56 12.72l-1.42 1.42 1.42 1.41 1.41-1.41-1.41-1.42z" /> : <path d="M9.37 5.51A7.35 7.35 0 009.1 7.5c0 4.08 3.32 7.4 7.4 7.4.68 0 1.35-.09 1.99-.27A7.014 7.014 0 0112 19c-3.86 0-7-3.14-7-7 0-2.93 1.81-5.45 4.37-6.49zM12 3a9 9 0 109 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 01-4.4 2.26 5.403 5.403 0 01-3.14-9.8c-.44-.06-.9-.1-1.36-.1z" />}</svg>
+        </button>
+      </header>
+      <div className="epub-body">
+        {error ? <p className="epub-msg">{error}</p> : !info ? <p className="epub-msg">Abrindo o livro…</p> : null}
+        <iframe ref={frame} title={name} sandbox="allow-scripts" referrerPolicy="no-referrer" src={`${import.meta.env.BASE_URL}reader.html`} style={{ visibility: info ? 'visible' : 'hidden' }} onLoad={() => { ready.current = true; show(); }} />
+      </div>
+      {info && (
+        <footer className="epub-bar epub-foot">
+          <button type="button" className="epub-btn" disabled={index <= 0} onClick={() => go(index - 1)} aria-label="Capítulo anterior">‹ Anterior</button>
+          <span className="epub-pos">{heading ? `${heading.slice(0, 40)} · ` : ''}{index + 1}/{info.count}</span>
+          <button type="button" className="epub-btn" disabled={index >= info.count - 1} onClick={() => go(index + 1)} aria-label="Próximo capítulo">Próximo ›</button>
+        </footer>
+      )}
+    </div>
+  );
+}
