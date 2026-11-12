@@ -22,14 +22,18 @@ const css = () => {
     + `column-width:${W - 2 * px}px!important;column-gap:${2 * px}px!important;column-fill:auto!important;column-count:auto!important;line-height:1.6!important;overflow-wrap:anywhere}`
     + `body *{max-width:${W - 2 * px}px}img,svg,video{max-width:100%!important;max-height:${H - 70}px!important;height:auto;object-fit:contain;break-inside:avoid}`
     + 'h1,h2,h3,h4,h5,h6{break-after:avoid}p,li,blockquote{orphans:2;widows:2}pre{white-space:pre-wrap!important}table{max-width:100%}'
-    + 'a[data-epub]{cursor:pointer;text-decoration:underline}';
+    + 'html,body{touch-action:none!important;overscroll-behavior:none!important}a[data-epub]{cursor:pointer;text-decoration:underline}';
   const night = 'html{background:#101114!important;color-scheme:dark}body,body *{background-color:transparent!important;color:#d6d6d6!important;border-color:#444!important;text-shadow:none!important}a[data-epub],a[data-epub] *{color:#8ab4ff!important}img,svg{filter:brightness(.85) contrast(1.05)}';
   const day = 'html{background:#fbf7ee!important}body{background:#fbf7ee!important;color:#222!important}';
   style.textContent = base + (theme.night ? night : day);
 };
 
 // A página é mostrada deslocando o corpo (transform), não por rolagem: a rolagem trava no fim do conteúdo e deixaria a última página fora do lugar.
-const apply = () => { document.body.style.transform = `translateX(${-page * vw()}px)`; send({ k: 'pages', page, total }); };
+// A janela nunca deve rolar sozinha (arrastar o dedo/selecionar texto/foco empurram o conteúdo de lado e a página sai do lugar):
+// quem muda de página é só o transform abaixo.
+const pin = () => { const e = document.scrollingElement; if (e && (e.scrollLeft || e.scrollTop)) e.scrollTo(0, 0); };
+addEventListener('scroll', pin, true);
+const apply = () => { pin(); document.body.style.transform = `translateX(${-page * vw()}px)`; send({ k: 'pages', page, total }); };
 const measure = () => {
   document.body.style.transform = 'none';
   return Math.max(1, Math.ceil((document.documentElement.scrollWidth - 2) / vw()));
