@@ -30,7 +30,7 @@ function drawOp(ctx, op) {
   ctx.restore();
 }
 
-export default function ImageEditor({ src, onCancel, onSend }) {
+export default function ImageEditor({ src, onCancel, onSend, saveLabel = 'Enviar ➤' }) {
   const view = useRef(null), base = useRef(null), committed = useRef(null), cur = useRef(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
@@ -144,7 +144,7 @@ export default function ImageEditor({ src, onCancel, onSend }) {
         <button type="button" className="secondary" disabled={!ops.length} onClick={undo} title="Desfazer (Ctrl+Z)">↶ Desfazer</button>
         <span className="imged-spacer" />
         <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Cancelar</button>
-        <button type="button" onClick={send} disabled={!ready || busy}>{busy ? 'Enviando…' : 'Enviar ➤'}</button>
+        <button type="button" onClick={send} disabled={!ready || busy}>{busy ? 'Salvando…' : saveLabel}</button>
       </div>
       {error && <p className="error imged-error">{error}</p>}
       <div className="imged-stage">

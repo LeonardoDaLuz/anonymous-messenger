@@ -1508,7 +1508,7 @@ function Chat({
     return (
       <span className="img-wrap">
         <img src={media.src} alt="imagem" referrerPolicy="no-referrer" onClick={() => setZoom(media.src)} />
-        {editable && <button type="button" className="img-edit" title="Editar imagem" aria-label="Editar imagem" onClick={(e) => { e.stopPropagation(); setImgEditing(media.src); }}><Icon name="edit" /></button>}
+        {editable && <button type="button" className="img-edit" title="Editar imagem" aria-label="Editar imagem" onClick={(e) => { e.stopPropagation(); setImgEditing({ src: media.src, id: m.id, mine: m.from === me, reply: messageOf(plain[m.id]).reply }); }}><Icon name="edit" /></button>}
       </span>
     );
   };
@@ -1877,7 +1877,18 @@ function Chat({
         )}
       </form>
       {touchControls && <TouchPad onClose={() => setTouch(false)} />}
-      {imgEditing && <ImageEditor src={imgEditing} onCancel={() => setImgEditing(null)} onSend={async (file) => { await sendImage(file); setImgEditing(null); }} />}
+      {imgEditing && (
+        <ImageEditor
+          src={imgEditing.src} saveLabel={imgEditing.mine ? 'Salvar' : 'Enviar cópia ➤'} onCancel={() => setImgEditing(null)}
+          onSend={async (file) => {
+            if (imgEditing.mine) { // minha mensagem: o resultado substitui a imagem original (a mensagem fica como "editada")
+              const url = await imageToDataUrl(file);
+              await conv.editMessage(imgEditing.id, await encrypt(withReply(url, imgEditing.reply)), true);
+            } else await sendImage(file); // imagem de outra pessoa não pode ser alterada: vai como uma nova mensagem minha
+            setImgEditing(null);
+          }}
+        />
+      )}
       {camera && <CameraCapture onClose={() => setCamera(false)} onCapture={(f) => { setCamera(false); sendImage(f); }} />}
     </section>
   );
