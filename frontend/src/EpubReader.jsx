@@ -5,6 +5,11 @@ import { api } from './api.js';
 
 // Leitor de EPUB em tela cheia. O livro é aberto e preparado aqui (epubBook.js); cada capítulo é mostrado dentro de um
 // iframe isolado (public/reader.html). ← / Esc / botão voltar do aparelho fecham; ☾ liga o modo noturno.
+// Livros já abertos (e, no caso do PDF, já convertidos) ficam só na memória desta aba: reabrir é instantâneo, mas nada é gravado
+// em disco/localStorage/servidor. Recarregar a página ou fechar a aba descarta tudo. Guarda os 3 mais recentes.
+const opened = new Map();
+const remember = (key, book) => { opened.delete(key); opened.set(key, book); while (opened.size > 3) opened.delete(opened.keys().next().value); };
+
 const NIGHT_KEY = 'am:epub:night', SIZE_KEY = 'am:epub:size';
 const readNum = (k, d) => { const n = Number(localStorage.getItem(k)); return Number.isFinite(n) && n > 0 ? n : d; };
 
@@ -57,7 +62,9 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
 
   useEffect(() => {
     let dead = false;
-    (kind === 'md' ? openMarkdown(blob, name) : kind === 'pdf' ? import('./pdfBook.js').then((m) => m.openPdf(blob, name, (p) => !dead && setProgress(p))) : openEpub(blob)).then((b) => {
+    const cacheKey = `${kind}:${id}`;
+    (opened.has(cacheKey) ? Promise.resolve(opened.get(cacheKey)) : (kind === 'md' ? openMarkdown(blob, name) : kind === 'pdf' ? import('./pdfBook.js').then((m) => m.openPdf(blob, name, (p) => !dead && setProgress(p))) : openEpub(blob))).then((b) => {
+      remember(cacheKey, b);
       if (dead) return;
       book.current = b;
       setInfo({ title: b.title, count: b.count, toc: b.toc });
