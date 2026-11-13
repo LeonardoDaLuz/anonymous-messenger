@@ -904,3 +904,10 @@ i.presence.busy { background: #e5484d; }
 .me-status { display: inline-flex; align-items: center; padding: 0 2px; }
 .me-status i.presence { margin-right: 0; }
 small.status.busy { color: #e5484d; }
+/* leitor minimizado */
+.epub.minimized { visibility: hidden; pointer-events: none; }
+.epub-chip { position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 1190; display: flex; align-items: stretch; max-width: min(78vw, 360px); background: #1b1c21; color: #eee; border: 1px solid #3a3c42; border-radius: 999px; box-shadow: 0 6px 20px rgba(0,0,0,.45); overflow: hidden; }
+.epub-chip button { background: transparent; color: inherit; border: 0; box-shadow: none; text-shadow: none; text-transform: none; padding: 10px 12px; min-height: 40px; }
+.epub-chip-open { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.epub-chip-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.epub-chip-close { opacity: .7; border-left: 1px solid #3a3c42 !important; }

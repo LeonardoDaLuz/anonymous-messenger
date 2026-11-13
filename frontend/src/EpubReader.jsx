@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { openEpub, countWords } from './epubBook.js';
 import { openMarkdown } from './mdBook.js';
 import { api } from './api.js';
@@ -13,7 +13,36 @@ const remember = (key, book) => { opened.delete(key); opened.set(key, book); whi
 const NIGHT_KEY = 'am:epub:night', SIZE_KEY = 'am:epub:size';
 const readNum = (k, d) => { const n = Number(localStorage.getItem(k)); return Number.isFinite(n) && n > 0 ? n : d; };
 
-export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
+// O leitor vive no topo do app (ReaderHost), não dentro da mensagem: assim dá para MINIMIZAR, responder em qualquer conversa e voltar
+// pelo botão flutuante, no mesmo ponto. Só há um leitor aberto por vez (abrir outro livro fecha o anterior, salvando o ponto).
+let current = null; // { blob, name, id, kind, minimized }
+const subs = new Set();
+const setCurrent = (c) => { current = c; subs.forEach((f) => f()); };
+export const readerStore = {
+  subscribe: (f) => { subs.add(f); return () => subs.delete(f); },
+  get: () => current,
+  open: (p) => setCurrent(current && current.id === p.id && current.kind === p.kind ? { ...current, minimized: false } : { ...p, minimized: false }),
+  minimize: () => current && setCurrent({ ...current, minimized: true }),
+  restore: () => current && setCurrent({ ...current, minimized: false }),
+  close: () => setCurrent(null),
+};
+export function ReaderHost() {
+  const st = useSyncExternalStore(readerStore.subscribe, readerStore.get);
+  if (!st) return null;
+  return (
+    <>
+      <EpubReader key={`${st.kind}:${st.id}`} blob={st.blob} name={st.name} id={st.id} kind={st.kind} minimized={st.minimized} onMinimize={readerStore.minimize} onClose={readerStore.close} />
+      {st.minimized && (
+        <div className="epub-chip" role="group" aria-label="Leitor minimizado">
+          <button type="button" className="epub-chip-open" onClick={readerStore.restore} title="Voltar à leitura"><span aria-hidden="true">📖</span> <span className="epub-chip-name">{st.name}</span> · voltar</button>
+          <button type="button" className="epub-chip-close" onClick={readerStore.close} title="Fechar a leitura" aria-label="Fechar a leitura">✕</button>
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function EpubReader({ blob, name, id, kind = 'epub', minimized = false, onMinimize, onClose }) {
   const frame = useRef(null), book = useRef(null), ready = useRef(false);
   const [info, setInfo] = useState(null); // { title, count, toc }
   const localPos = () => { try { const v = JSON.parse(localStorage.getItem(`am:epub:pos2:${id}`)); return v && Number.isInteger(v.chapter) ? v : null; } catch { return null; } };
@@ -36,14 +65,25 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
     if (history.state?.epub) history.back(); // o popstate abaixo chama onClose
     else onClose();
   };
+  // histórico e trava de rolagem só valem enquanto o leitor está visível (minimizado, o "voltar" do aparelho volta a ser do app)
+  const minimizing = useRef(false);
   useEffect(() => {
+    if (minimized) return undefined;
     history.pushState({ ...(history.state || {}), epub: true }, '');
-    const pop = () => { closing.current = true; onClose(); };
+    const pop = () => {
+      if (minimizing.current) { minimizing.current = false; return; }
+      closing.current = true; onClose();
+    };
     window.addEventListener('popstate', pop);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('popstate', pop); document.body.style.overflow = prevOverflow; };
-  }, []);
+  }, [minimized]);
+  const minimize = () => {
+    save(true); // guarda o ponto de leitura agora
+    if (history.state?.epub) { minimizing.current = true; history.back(); }
+    onMinimize?.();
+  };
 
   // ponto de leitura guardado na conta (vale em qualquer aparelho); vence o mais recente entre o do servidor e o deste navegador
   useEffect(() => {
@@ -138,7 +178,7 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
       else if (d.k === 'edge') { if (d.dir === 'next') go(index + 1); else go(index - 1, true); }
       else if (d.k === 'go' && typeof d.href === 'string') { dirty.current = true; startFrac.current = null; const [i, f] = d.href.split('#'); frag.current = f || ''; if (Number(i) === index) show(); else setIndex(Number(i)); }
     };
-    const onKey = (e) => { if (e.target.tagName !== 'SELECT' && ['ArrowLeft', 'ArrowRight', 'Escape'].includes(e.key)) goRef.current(e.key); };
+    const onKey = (e) => { if (!minimized && e.target.tagName !== 'SELECT' && ['ArrowLeft', 'ArrowRight', 'Escape'].includes(e.key)) goRef.current(e.key); };
     window.addEventListener('message', onMsg);
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('message', onMsg); window.removeEventListener('keydown', onKey); };
@@ -160,7 +200,7 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
   const tocIndex = info?.toc.reduce((cur, t, n) => (t.index <= index ? n : cur), -1) ?? -1;
   const heading = info?.toc[tocIndex]?.title;
   return (
-    <div className={`epub${night ? ' night' : ''}`} role="dialog" aria-label={`Leitor: ${name}`}>
+    <div className={`epub${night ? ' night' : ''}${minimized ? ' minimized' : ''}`} role="dialog" aria-hidden={minimized} aria-label={`Leitor: ${name}`}>
       <header className="epub-bar">
         <button type="button" className="epub-btn" onClick={close} title="Fechar (Esc)" aria-label="Fechar o leitor">←</button>
         <strong className="epub-title" title={name}>{info?.title || name}</strong>
@@ -170,6 +210,9 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
             {info.toc.map((t, n) => <option key={n} value={n}>{t.title.slice(0, 80)}</option>)}
           </select>
         )}
+        <button type="button" className="epub-btn" onClick={minimize} title="Minimizar: responda alguém e volte depois ao mesmo ponto" aria-label="Minimizar o leitor">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M5 19h14" /></svg>
+        </button>
         <button type="button" className="epub-btn" onClick={() => setSize((s) => Math.max(70, s - 10))} title="Diminuir a letra" aria-label="Diminuir a letra">A−</button>
         <button type="button" className="epub-btn" onClick={() => setSize((s) => Math.min(200, s + 10))} title="Aumentar a letra" aria-label="Aumentar a letra">A+</button>
         <button type="button" className={`epub-btn${night ? ' on' : ''}`} onClick={() => setNight((n) => !n)} title={night ? 'Modo claro' : 'Modo noturno'} aria-pressed={night} aria-label="Modo noturno">

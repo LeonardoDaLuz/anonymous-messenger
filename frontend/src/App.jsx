@@ -22,7 +22,7 @@ import { speak, playAudio, speechSupported, loadBehavior, saveBehavior, setQuiet
 import { syncNotifyKeys, clearNotifyKeys } from './notifyKeys.js';
 import CameraCapture from './CameraCapture.jsx';
 import ImageEditor from './ImageEditor.jsx';
-import EpubReader from './EpubReader.jsx';
+import { readerStore, ReaderHost } from './EpubReader.jsx';
 import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob } from './avatar.js';
 import { typeIn } from './typewriter.js';
@@ -414,7 +414,6 @@ function EpubCard({ media, conv, secret, saltA, saltB, onZoom }) {
   const f = media.file;
   const kind = isMdFile(f) ? 'md' : isPdfFile(f) ? 'pdf' : 'epub';
   const blobRef = useRef(null);
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pct, setPct] = useState(0);
   const [error, setError] = useState('');
@@ -427,7 +426,7 @@ function EpubCard({ media, conv, secret, saltA, saltB, onZoom }) {
         const key = await deriveKey(secret, saltA, saltB);
         blobRef.current = await fetchDecryptedBlob({ url: conv.fileUrl(f.id), fid: f.id, key, size: f.size, mime: kind === 'md' ? 'text/markdown' : kind === 'pdf' ? 'application/pdf' : 'application/epub+zip', onProgress: (b) => setPct(Math.min(100, Math.floor((b / f.size) * 100))) });
       }
-      setOpen(true);
+      readerStore.open({ blob: blobRef.current, name: f.name, id: f.id, kind }); // o leitor fica no topo do app e pode ser minimizado
     } catch (err) {
       setError(err.message);
     } finally {
@@ -441,7 +440,6 @@ function EpubCard({ media, conv, secret, saltA, saltB, onZoom }) {
         extra={<button type="button" className="epub-read" disabled={busy} onClick={read}>{busy ? `Abrindo… ${pct}%` : '📖 Ler'}</button>}
       />
       {error && <small className="error">{error}</small>}
-      {open && <EpubReader blob={blobRef.current} name={f.name} id={f.id} kind={kind} onClose={() => setOpen(false)} />}
     </div>
   );
 }
@@ -2212,6 +2210,7 @@ function Messenger({ me, guest, onLogout }) {
   const [online, setOnline] = useState(() => new Set());
   const [idle, setIdle] = useState(() => new Set()); // online mas parado (ausente)
   const wsRef = useRef(null);
+  useEffect(() => () => readerStore.close(), []); // ao sair da conta o leitor não pode ficar aberto para o próximo login
   const [busyLogins, setBusyLogins] = useState(() => new Set()); // amigos com o status "ocupado"
   const [viewers, setViewers] = useState(() => new Set()); // amigos olhando a conversa com você agora (janela em foco)
   const [settings, setSettings] = useState(() => loadSettings(me));
@@ -3008,6 +3007,7 @@ function Messenger({ me, guest, onLogout }) {
           </div>
         </div>
       )}
+      <ReaderHost />
       {forwarding && (
         <ForwardDialog
           friends={friends} servers={servers} me={me} labels={invLabels}
