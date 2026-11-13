@@ -891,3 +891,11 @@ aside .me { position: relative; }
 .paste-confirm { max-width: min(92vw, 560px); }
 .paste-confirm img, .paste-confirm video { display: block; max-width: 100%; max-height: 60vh; margin: 8px auto; border-radius: 6px; }
 .paste-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+/* encaminhar */
+.fwd-label { display: flex; align-items: center; gap: 4px; margin-bottom: 2px; font-size: 11px; font-style: italic; opacity: .7; }
+.fwd-label svg.ico { width: 12px; height: 12px; }
+.forward-box { width: min(92vw, 380px); }
+.forward-list { list-style: none; margin: 8px 0; padding: 0; max-height: 50vh; overflow: auto; }
+.forward-list li { display: flex; align-items: center; justify-content: space-between; padding: 8px 6px; border-radius: 6px; cursor: pointer; }
+.forward-list li:hover { background: rgba(255,255,255,.07); }
+.forward-list label { display: flex; align-items: center; gap: 8px; cursor: pointer; flex: 1; min-width: 0; }

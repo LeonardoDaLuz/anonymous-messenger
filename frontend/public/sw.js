@@ -164,6 +164,9 @@ async function previewOfPush(p) {
     if (!key) return null;
     const raw = Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0));
     let text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12) }, key, raw.slice(12)));
+    if (text.startsWith('{"k":"fwd"')) {
+      try { const o = JSON.parse(text); if (o.k === 'fwd' && typeof o.b === 'string') text = o.b; } catch {}
+    }
     if (text.startsWith('{"k":"reply"')) {
       try { const o = JSON.parse(text); if (o.k === 'reply' && typeof o.b === 'string') text = o.b; } catch {}
     }

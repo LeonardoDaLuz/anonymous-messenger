@@ -23,7 +23,7 @@ import { syncNotifyKeys, clearNotifyKeys } from './notifyKeys.js';
 import CameraCapture from './CameraCapture.jsx';
 import ImageEditor from './ImageEditor.jsx';
 import EpubReader from './EpubReader.jsx';
-import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
+import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob } from './avatar.js';
 import { typeIn } from './typewriter.js';
 import { NotesTree, NotePage, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
@@ -57,12 +57,53 @@ function Avatar({ login, size = 40 }) {
 
 const ICON = {
   camera: 'M9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z',
+  forward: 'M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z',
   smile: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z',
   reply: 'M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z',
   edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
   trash: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
   close: 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
 };
+// Escolha dos destinos de uma mensagem encaminhada (amigos, servidores e as suas notas), com busca.
+function ForwardDialog({ friends, servers, me, labels, onCancel, onSend }) {
+  const [q, setQ] = useState('');
+  const [picked, setPicked] = useState([]);
+  const [busy, setBusy] = useState(null); // { key: % } enquanto envia
+  const items = [
+    { key: me, name: '📝 Minhas notas' },
+    ...friends.map((f) => ({ key: f, name: labels[f] ? `${labels[f]} · ${f}` : f })),
+    ...(servers ?? []).map((s) => ({ key: serverKey(s.id), name: `# ${s.name}` })),
+  ].filter((i) => i.name.toLowerCase().includes(q.trim().toLowerCase()));
+  const toggle = (k) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
+  useEffect(() => {
+    const key = (e) => { if (e.key === 'Escape' && !busy) onCancel(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [busy]);
+  const go = () => { setBusy({}); onSend(picked, (k, p) => setBusy((b) => ({ ...b, [k]: p }))); };
+  return (
+    <div className="share-overlay" onClick={() => !busy && onCancel()}>
+      <div className="share-box forward-box" role="dialog" aria-label="Encaminhar mensagem" onClick={(e) => e.stopPropagation()}>
+        <h3>Encaminhar para…</h3>
+        <input type="search" autoFocus placeholder="Buscar conversa" value={q} onChange={(e) => setQ(e.target.value)} disabled={!!busy} />
+        <ul className="forward-list">
+          {items.map((i) => (
+            <li key={i.key} onClick={() => !busy && toggle(i.key)}>
+              <label><input type="checkbox" checked={picked.includes(i.key)} readOnly disabled={!!busy} /> <span>{i.name}</span></label>
+              {busy && picked.includes(i.key) && <small>{busy[i.key] != null ? `${busy[i.key]}%` : '…'}</small>}
+            </li>
+          ))}
+          {!items.length && <li className="share-what">Nada encontrado</li>}
+        </ul>
+        <div className="paste-actions">
+          <button type="button" className="secondary" onClick={onCancel} disabled={!!busy}>Cancelar</button>
+          <button type="button" onClick={go} disabled={!picked.length || !!busy}>{busy ? 'Encaminhando…' : `Encaminhar${picked.length ? ` (${picked.length})` : ''} ➤`}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Confirmação do que foi colado (Ctrl+V): mostra a imagem/vídeo antes de enviar. Enter envia, Esc cancela.
 function PasteConfirm({ file, onSend, onCancel }) {
   const url = useMemo(() => URL.createObjectURL(file), [file]);
@@ -903,7 +944,7 @@ const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, h
 
 function Chat({
   me, friend, server, canManage, memberCount, channel, channels, unreadCh, onChannel, onCreateChannel, onDeleteChannel,
-  viewing, secret, secretInput, onSecretChange, incoming, reactionEv, editEv, bgEv, deleteEv, online, pendingShare, onShareDone, readEv, typingEv, behavior, onBehavior, idle, cleared, onBack, onRemove, onBlock, onCall, onP2P, callBusy, label, onRegister,
+  onForward, viewing, secret, secretInput, onSecretChange, incoming, reactionEv, editEv, bgEv, deleteEv, online, pendingShare, onShareDone, readEv, typingEv, behavior, onBehavior, idle, cleared, onBack, onRemove, onBlock, onCall, onP2P, callBusy, label, onRegister,
 }) {
   const [raw, setRaw] = useState([]);
   const [plain, setPlain] = useState({});
@@ -1863,6 +1904,7 @@ function Chat({
                     <Icon name="reply" /><b>{reply.from}</b><span>{reply.p}</span>
                   </button>
                 )}
+                {parts?.fwd && <small className="fwd-label"><Icon name="forward" /> Encaminhada</small>}
                 {head && (
                   <div className="msg-head">
                     <b className="author">{m.from}</b>
@@ -1920,6 +1962,7 @@ function Chat({
                 <div className="msg-actions" role="toolbar">
                   <button type="button" title="Reagir" aria-label="Reagir" onClick={() => { setSelected(null); setPicker(picker === m.id ? null : m.id); }}><Icon name="smile" /></button>
                   {parts && <button type="button" title="Responder" aria-label="Responder" onClick={() => startReply(m)}><Icon name="reply" /></button>}
+                  {parts && mediaOf(parts.body)?.kind !== 'nudge' && <button type="button" title="Encaminhar" aria-label="Encaminhar" onClick={() => onForward?.({ body: parts.body, source: { conv, secret, saltA, saltB } })}><Icon name="forward" /></button>}
                   {canEdit(m) && <button type="button" title="Editar" aria-label="Editar" onClick={() => startEdit(m)}><Icon name="edit" /></button>}
                   {canDelete(m) && <button type="button" className="danger" title="Apagar" aria-label="Apagar" onClick={() => remove(m)}><Icon name="trash" /></button>}
                 </div>
@@ -2172,6 +2215,7 @@ function Messenger({ me, guest, onLogout }) {
   const [viewers, setViewers] = useState(() => new Set()); // amigos olhando a conversa com você agora (janela em foco)
   const [settings, setSettings] = useState(() => loadSettings(me));
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [forwarding, setForwarding] = useState(null); // mensagem sendo encaminhada: { body, source }
   const idleRef = useRef(false); // este aparelho está ausente?
   const [share, setShare] = useState(null); // algo recebido pelo menu Compartilhar, aguardando escolher o amigo
   const [sharePick, setSharePick] = useState(null); // ... e depois de escolhido, entregue ao chat aberto
@@ -2226,6 +2270,27 @@ function Messenger({ me, guest, onLogout }) {
     if (await notifyLocal(label ? `${label} · ${login}` : login, { body: 'ficou online', tag: `online:${login}`, data: { from: login } })) markNotifiedOnline(me, login);
     else why('o navegador não exibiu a notificação');
   }, [me]);
+  // Encaminhar: o texto é decifrado aqui e cifrado de novo com a chave de cada destino (o servidor nunca vê o conteúdo).
+  // Arquivos (vídeo/GIF/anexos) ficam no servidor cifrados com a chave da conversa de origem: baixa, decifra e sobe de novo com a do destino.
+  const forwardOne = async (key, { body, source }, onProgress) => {
+    const secret = secretsRef.current[key] || DEFAULT_SECRET;
+    if (!secret) throw new Error(`Defina a chave da conversa de ${isServerKey(key) ? 'o servidor' : key} antes de encaminhar para lá`);
+    const [a, b] = isServerKey(key) ? [`server:${serverIdOf(key)}`, `server:${serverIdOf(key)}`] : [me, key];
+    const tconv = convApi(targetOf(key));
+    const channel = channelOfRef.current[key] ?? 'main';
+    let out = body, fid;
+    const media = mediaOf(body);
+    if (media?.file) {
+      if (media.file.size > 200 * 1024 * 1024) throw new Error('Arquivo grande demais para encaminhar (máx. 200 MB)');
+      const skey = await deriveKey(source.secret, source.saltA, source.saltB);
+      const blob = await fetchDecryptedBlob({ url: source.conv.fileUrl(media.file.id), fid: media.file.id, key: skey, size: media.file.size, mime: media.file.mime || 'application/octet-stream', onProgress: (n) => onProgress?.(Math.min(50, Math.floor((n / media.file.size) * 50))) });
+      const tkey = await deriveKey(secret, a, b);
+      fid = crypto.randomUUID();
+      await uploadFile(new File([blob], media.file.name || 'arquivo', { type: media.file.mime || 'application/octet-stream' }), fid, tkey, (part, offset, final) => tconv.putFilePart(fid, channel, offset, final, part), ({ sent }) => onProgress?.(50 + Math.floor(sent / 2)));
+      out = JSON.stringify({ ...JSON.parse(body), id: fid });
+    }
+    await tconv.send(channel, await encryptText(forwardBody(out), secret, a, b), fid);
+  };
   const onlineRef = useRef(new Set()), onlineLoaded = useRef(false);
   onlineRef.current = online;
   const onFriendOnlineRef = useRef(onFriendOnline);
@@ -2930,6 +2995,21 @@ function Messenger({ me, guest, onLogout }) {
           </div>
         </div>
       )}
+      {forwarding && (
+        <ForwardDialog
+          friends={friends} servers={servers} me={me} labels={invLabels}
+          onCancel={() => setForwarding(null)}
+          onSend={async (keys, progress) => {
+            const failed = [];
+            for (const k of keys) {
+              try { await forwardOne(k, forwarding, (p) => progress(k, p)); } catch (err) { failed.push(`${k === me ? 'Minhas notas' : isServerKey(k) ? 'servidor' : k}: ${err.message}`); }
+            }
+            setForwarding(null);
+            if (failed.length) say(`Não foi possível encaminhar → ${failed.join(' · ')}`, true);
+            else say(`Mensagem encaminhada para ${keys.length} conversa${keys.length > 1 ? 's' : ''}`);
+          }}
+        />
+      )}
       {regOpen && <GuestRegisterModal onClose={() => setRegOpen(false)} />}
       {creating && <CreateServer onClose={() => setCreating(false)} onCreate={createServer} />}
       <nav className="rail" aria-label="Servidores">
@@ -3174,6 +3254,7 @@ function Messenger({ me, guest, onLogout }) {
           reactionEv={reactionEv}
           online={online.has(active)}
           viewing={viewers.has(active)}
+          onForward={setForwarding}
           idle={idle.has(active)}
           pendingShare={sharePick?.friend === active ? sharePick : null}
           onShareDone={() => setSharePick(null)}

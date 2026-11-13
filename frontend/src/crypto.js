@@ -166,6 +166,9 @@ export async function decryptText(data, secret, me, friend) {
 // Resposta a uma mensagem: o texto cifrado passa a ser {k:'reply', r:{id, from, p}, b:<corpo>}, em que
 // `p` é um trecho do original. Fica dentro da criptografia, então o servidor não vê quem responde a quê.
 export function messageOf(text) {
+  if (typeof text === 'string' && text.startsWith('{"k":"fwd"')) { // mensagem encaminhada: {k:'fwd', b:<corpo>}
+    try { const o = JSON.parse(text); if (o.k === 'fwd' && typeof o.b === 'string') return { reply: null, body: o.b, fwd: true }; } catch {}
+  }
   if (typeof text === 'string' && text.startsWith('{"k":"reply"')) {
     try {
       const o = JSON.parse(text);
@@ -178,6 +181,7 @@ export function messageOf(text) {
   return { reply: null, body: text };
 }
 
+export const forwardBody = (body) => JSON.stringify({ k: 'fwd', b: body });
 export const withReply = (body, reply) => (reply ? JSON.stringify({ k: 'reply', r: reply, b: body }) : body);
 
 // Trecho curto do corpo, para mostrar na resposta.
