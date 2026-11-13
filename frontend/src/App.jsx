@@ -8,7 +8,8 @@ import { loadFavs, saveFavs, loadRecent, pushRecent } from './favorites.js';
 import ErrorBoundary from './ErrorBoundary.jsx';
 import { useCall } from './useCall.js';
 import { blockUpdate } from './updater.js';
-import { disablePush, enablePush, notify, syncPush } from './push.js';
+import { disablePush, enablePush, notify, notifyLocal, syncPush } from './push.js';
+import { loadSettings, saveSettings, shouldNotifyOnline } from './settings.js';
 import { embedOf, splitLinks } from './embeds.js';
 import { Markdown, hasMarkdown } from './markdown.jsx';
 import { htmlToMarkdown } from './htmlToMd.js';
@@ -62,6 +63,14 @@ const ICON = {
   trash: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
   close: 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
 };
+// "Está olhando esta conversa agora": o amigo está com a janela em foco e a conversa com você aberta.
+const EyeIcon = () => (
+  <svg className="eye-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Olhando esta conversa agora">
+    <title>Olhando esta conversa agora</title>
+    <path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
 const Icon = ({ name }) => <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d={ICON[name]} /></svg>;
 
 // "Hoje às 14:05" / "27/10/2026 14:05"
@@ -870,7 +879,7 @@ const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, h
 
 function Chat({
   me, friend, server, canManage, memberCount, channel, channels, unreadCh, onChannel, onCreateChannel, onDeleteChannel,
-  secret, secretInput, onSecretChange, incoming, reactionEv, editEv, bgEv, deleteEv, online, pendingShare, onShareDone, readEv, typingEv, behavior, onBehavior, idle, cleared, onBack, onRemove, onBlock, onCall, onP2P, callBusy, label, onRegister,
+  viewing, secret, secretInput, onSecretChange, incoming, reactionEv, editEv, bgEv, deleteEv, online, pendingShare, onShareDone, readEv, typingEv, behavior, onBehavior, idle, cleared, onBack, onRemove, onBlock, onCall, onP2P, callBusy, label, onRegister,
 }) {
   const [raw, setRaw] = useState([]);
   const [plain, setPlain] = useState({});
@@ -1625,7 +1634,7 @@ function Chat({
         {server ? (
           <strong># {channels.find((c) => c.id === channel)?.name ?? 'geral'}<small className={typingLabel ? 'status on' : undefined}>{typingLabel || `${server.name} · ${memberCount ?? '…'} membros`}</small></strong>
         ) : (
-          <strong>{self ? 'Minhas notas' : label ? `${label} · ${friend}` : friend}<small className={self ? undefined : `status${typingLabel || (online && !idle) ? ' on' : online ? ' away' : ''}`}>{self ? 'só você vê' : typingLabel || (online ? (idle ? 'ausente' : 'online') : 'offline')}</small></strong>
+          <strong>{self ? 'Minhas notas' : label ? `${label} · ${friend}` : friend}<small className={self ? undefined : `status${typingLabel || (online && !idle) ? ' on' : online ? ' away' : ''}`}>{self ? 'só você vê' : typingLabel || (online ? (idle ? 'ausente' : 'online') : 'offline')}{viewing && !self && !server && <EyeIcon />}</small></strong>
         )}
          <button type="button" className="link" title="Pesquisar nesta conversa" aria-label="Pesquisar nesta conversa" onClick={openSearch}>
            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
@@ -2132,6 +2141,9 @@ function Messenger({ me, guest, onLogout }) {
   const [online, setOnline] = useState(() => new Set());
   const [idle, setIdle] = useState(() => new Set()); // online mas parado (ausente)
   const wsRef = useRef(null);
+  const [viewers, setViewers] = useState(() => new Set()); // amigos olhando a conversa com você agora (janela em foco)
+  const [settings, setSettings] = useState(() => loadSettings(me));
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const idleRef = useRef(false); // este aparelho está ausente?
   const [share, setShare] = useState(null); // algo recebido pelo menu Compartilhar, aguardando escolher o amigo
   const [sharePick, setSharePick] = useState(null); // ... e depois de escolhido, entregue ao chat aberto
@@ -2172,6 +2184,36 @@ function Messenger({ me, guest, onLogout }) {
   activeRef.current = active;
   secretsRef.current = secrets;
   permRef.current = perm;
+  // ---- configurações globais e aviso de "amigo entrou"
+  const settingsRef = useRef(settings), friendsRef = useRef(friends), invLabelsRef = useRef(invLabels);
+  settingsRef.current = settings; friendsRef.current = friends; invLabelsRef.current = invLabels;
+  const updateSettings = (patch) => setSettings((s) => { const n = { ...s, ...patch }; saveSettings(me, n); return n; });
+  const onFriendOnline = useCallback((login) => {
+    if (!settingsRef.current.notifyOnline || permRef.current !== 'granted') return;
+    if (!friendsRef.current.includes(login) || !shouldNotifyOnline(me, login)) return; // quem oscila não avisa de novo na mesma hora
+    const label = invLabelsRef.current[login];
+    notifyLocal(label ? `${label} · ${login}` : login, { body: 'ficou online', tag: `online:${login}`, data: { from: login } });
+  }, [me]);
+  const onFriendOnlineRef = useRef(onFriendOnline);
+  onFriendOnlineRef.current = onFriendOnline;
+  // ---- "olhando a conversa": só vale com a janela em foco, visível, sem estar ausente e com a conversa de um amigo aberta
+  const viewingSent = useRef(null);
+  const sendViewing = useCallback(() => {
+    const a = activeRef.current;
+    const t = a && a !== CLAUDE_KEY && !isServerKey(a) && a !== me && document.hasFocus() && document.visibilityState === 'visible' && !idleRef.current ? a : null;
+    if (viewingSent.current === t) return;
+    viewingSent.current = t;
+    const ws = wsRef.current;
+    if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'viewing', with: t }));
+  }, [me]);
+  const sendViewingRef = useRef(sendViewing);
+  sendViewingRef.current = sendViewing;
+  useEffect(() => { sendViewing(); }, [active]);
+  useEffect(() => {
+    const f = () => sendViewingRef.current();
+    window.addEventListener('focus', f); window.addEventListener('blur', f); document.addEventListener('visibilitychange', f);
+    return () => { window.removeEventListener('focus', f); window.removeEventListener('blur', f); document.removeEventListener('visibilitychange', f); };
+  }, []);
 
   // Ausente. Com a Idle Detection API (Chrome/Edge, com permissão) vale o computador todo: 2 min sem mexer em
   // nada ou tela bloqueada. Sem ela o navegador não enxerga os outros programas, então:
@@ -2184,6 +2226,7 @@ function Messenger({ me, guest, onLogout }) {
     const set = (idle) => {
       if (idleRef.current === idle) return;
       idleRef.current = idle;
+      sendViewingRef.current();
       const ws = wsRef.current;
       if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'idle', idle }));
     };
@@ -2258,6 +2301,7 @@ function Messenger({ me, guest, onLogout }) {
     if (inv) setInvLabels(Object.fromEntries(inv.filter((i) => i.label).map((i) => [i.login, i.label])));
     setOnline(new Set(on));
     setIdle(new Set(idl));
+    api.viewing().then((v) => setViewers(new Set(v))).catch(() => {});
     setFriends(f);
     setRequests(r);
     setBlocked(b);
@@ -2550,6 +2594,7 @@ function Messenger({ me, guest, onLogout }) {
         delay = 1000;
         mascotBus.send = (o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
         if (idleRef.current) ws.send(JSON.stringify({ type: 'idle', idle: true }));
+        viewingSent.current = null; sendViewingRef.current(); // reconectou: o servidor não sabe mais com quem estou
         refresh().catch(() => {});
         chessStore.reload();
       }; // ao reconectar, ressincroniza (inclui quem está online)
@@ -2601,6 +2646,11 @@ function Messenger({ me, guest, onLogout }) {
             if (ev.online) n.add(ev.login); else n.delete(ev.login);
             return n;
           });
+          if (ev.online && ev.login !== me) onFriendOnlineRef.current(ev.login);
+          if (!ev.online) setViewers((s) => { if (!s.has(ev.login)) return s; const n = new Set(s); n.delete(ev.login); return n; });
+        }
+        if (ev.type === 'viewing') {
+          setViewers((s) => { const n = new Set(s); if (ev.viewing) n.add(ev.login); else n.delete(ev.login); return n; });
         }
         if (ev.type === 'read') setReadEv(ev);
         if (ev.type === 'typing' && ev.from !== me) setTypingEv(ev);
@@ -2873,9 +2923,35 @@ function Messenger({ me, guest, onLogout }) {
             <input type="file" accept="image/*" hidden onChange={pickAvatar} />
           </label>
           <span className="me-name">{me}</span>
+          <button type="button" className="link settings-btn" title="Configurações" aria-label="Configurações" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((o) => !o)}>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" />
+            </svg>
+          </button>
           {avatars[me] && <button type="button" className="link" title="Remover avatar" aria-label="Remover avatar" onClick={removeAvatar}><Icon name="close" /></button>}
           <button className="link" onClick={() => { if (!guest || window.confirm('Para voltar a esta conversa você precisará abrir o link do convite de novo. Sair?')) onLogout(); }}>Sair</button>
         </div>
+        {settingsOpen && (
+          <>
+            <div className="more-backdrop" onClick={() => setSettingsOpen(false)} />
+            <div className="settings-panel" role="dialog" aria-label="Configurações">
+              <h4>Configurações</h4>
+              <label className="setting">
+                <input
+                  type="checkbox" checked={settings.notifyOnline}
+                  onChange={(e) => {
+                    updateSettings({ notifyOnline: e.target.checked });
+                    if (e.target.checked && perm === 'default') enablePush().then((p) => { setPerm(p); syncPush().then(setPushIssue); });
+                  }}
+                />
+                <span>Notificar quando amigo entra</span>
+              </label>
+              {settings.notifyOnline && perm === 'denied' && <small className="error">As notificações estão bloqueadas neste navegador; libere-as nas configurações do site.</small>}
+              {settings.notifyOnline && <small className="hint">Cada amigo avisa no máximo 1 vez por hora, para quem fica oscilando não encher de avisos.</small>}
+            </div>
+          </>
+        )}
         {perm === 'default' && (
           <button onClick={() => enablePush().then((p) => { setPerm(p); syncPush().then(setPushIssue); })}>Ativar notificações</button>
         )}
@@ -2973,7 +3049,7 @@ function Messenger({ me, guest, onLogout }) {
           <ClaudeFriend active={active === CLAUDE_KEY} onOpen={() => openChat(CLAUDE_KEY)} />
           {friends.map((f) => (
             <li key={f} className={f === active ? 'active' : ''} onClick={() => openChat(f)}>
-              <span><i className={`presence${online.has(f) ? (idle.has(f) ? ' away' : ' on') : ''}`} title={online.has(f) ? (idle.has(f) ? 'ausente' : 'online') : 'offline'} />{invLabels[f] ? `${invLabels[f]} · ${f}` : f}</span>{friendUnread(f) > 0 && <span className="badge">{friendUnread(f)}</span>}
+              <span><i className={`presence${online.has(f) ? (idle.has(f) ? ' away' : ' on') : ''}`} title={online.has(f) ? (idle.has(f) ? 'ausente' : 'online') : 'offline'} />{invLabels[f] ? `${invLabels[f]} · ${f}` : f}{viewers.has(f) && <EyeIcon />}</span>{friendUnread(f) > 0 && <span className="badge">{friendUnread(f)}</span>}
             </li>
           ))}
         </ul>
@@ -3057,6 +3133,7 @@ function Messenger({ me, guest, onLogout }) {
           }}
           reactionEv={reactionEv}
           online={online.has(active)}
+          viewing={viewers.has(active)}
           idle={idle.has(active)}
           pendingShare={sharePick?.friend === active ? sharePick : null}
           onShareDone={() => setSharePick(null)}

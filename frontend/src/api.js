@@ -114,6 +114,7 @@ export const api = {
   logout: () => request('POST', '/logout'),
   presence: () => request('GET', '/presence'),
   idle: () => request('GET', '/presence/idle'),
+  viewing: () => request('GET', '/presence/viewing'), // quem está com a conversa com você aberta e em foco
   friends: () => request('GET', '/friends'),
   requests: () => request('GET', '/requests'),
   blocks: () => request('GET', '/blocks'),

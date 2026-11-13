@@ -53,6 +53,17 @@ export async function disablePush() {
 
 // Aviso gerado pela própria página (sem push). `new Notification` não funciona no Android,
 // então passa pelo service worker.
+// Aviso gerado aqui no app (não veio de um push do servidor): aparece mesmo com o push ativo.
+export async function notifyLocal(title, options) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    await reg.showNotification(title, { icon: 'icon-192.png', ...options });
+  } catch {
+    try { new Notification(title, options); } catch {}
+  }
+}
+
 export async function notify(title, options) {
   if (pushActive || !('Notification' in window) || Notification.permission !== 'granted') return;
   try {

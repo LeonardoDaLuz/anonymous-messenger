@@ -879,3 +879,11 @@ img, video, .imged-stage canvas, .epub-body iframe { image-rendering: auto; }
 .msg.hit { background: rgba(255, 210, 63, .07); }
 .msg.hit-cur { outline: 2px solid #ffd23f; outline-offset: -2px; }
 ::highlight(am-search) { background: #ffd23f; color: #000; }
+/* configurações globais e "olhando a conversa" */
+aside .me { position: relative; }
+.settings-btn { color: #8ab4ff; }
+.settings-panel { position: absolute; left: 8px; right: 8px; top: 52px; z-index: 21; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: #2b2d31; border: 1px solid #3a3c42; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+.settings-panel h4 { margin: 0; font-size: 14px; }
+.settings-panel .setting { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.settings-panel small { opacity: .75; }
+.eye-ico { margin-left: 5px; vertical-align: -2px; color: #7fd99a; flex: none; }

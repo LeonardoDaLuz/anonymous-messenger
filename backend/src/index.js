@@ -655,6 +655,25 @@ function updateIdle(user) {
   if (idle) idleNow.add(user.login); else idleNow.delete(user.login);
   for (const login of watchersOf(user.id)) push(login, { type: 'idle', login: user.login, idle });
 }
+// "Olhando a conversa": cada aparelho diz com qual amigo está com a conversa aberta E a janela em foco (ou null). O amigo recebe
+// só "fulano está olhando" (sem saber qual aparelho). Só vale entre amigos.
+const viewingSent = new Map(); // "viewer>alvo" -> último valor enviado (só avisa quando muda)
+function refreshViewing(user, target) {
+  if (!target) return;
+  const viewing = [...(sockets.get(user.login) ?? [])].some((w) => w.viewing === target);
+  const k = `${user.login}>${target}`;
+  if ((viewingSent.get(k) ?? false) === viewing) return;
+  if (viewing) viewingSent.set(k, true); else viewingSent.delete(k);
+  push(target, { type: 'viewing', login: user.login, viewing });
+}
+function setViewing(user, ws, target) {
+  const next = typeof target === 'string' && target.length <= 64 && q.friendsOf.all(user.id).some((r) => r.login === target) ? target : null;
+  const old = ws.viewing ?? null;
+  if (old === next) return;
+  ws.viewing = next;
+  refreshViewing(user, old);
+  refreshViewing(user, next);
+}
 function announcePresence(user, online) {
   for (const login of watchersOf(user.id)) push(login, { type: 'presence', login: user.login, online });
 }
@@ -1084,6 +1103,7 @@ app.delete('/api/avatar', auth, limitAvatar, (req, res) => {
 });
 
 app.get('/api/presence', auth, (req, res) => res.json([...watchersOf(req.user.id)].filter((l) => sockets.has(l))));
+app.get('/api/presence/viewing', auth, (req, res) => res.json([...sockets].filter(([, set]) => [...set].some((w) => w.viewing === req.user.login)).map(([l]) => l)));
 app.get('/api/presence/idle', auth, (req, res) => res.json([...watchersOf(req.user.id)].filter((l) => idleNow.has(l))));
 app.get('/api/friends', auth, (req, res) => res.json(q.friendsOf.all(req.user.id).map((r) => r.login)));
 app.get('/api/requests', auth, (req, res) => res.json(q.incomingRequests.all(req.user.id).map((r) => r.login)));
@@ -2262,15 +2282,18 @@ server.on('upgrade', (req, socket, head) => {
         const m = JSON.parse(raw);
         if (raw.length > 400 && m?.type !== 'fight') return; // só o estado dos jogos (tetris leva o tabuleiro) passa de 400 bytes
         if (m?.type === 'idle' && typeof m.idle === 'boolean') { ws.idle = m.idle; updateIdle(session.user); }
+        else if (m?.type === 'viewing') setViewing(session.user, ws, m.with);
         else if (m?.type === 'mascot') relayMascot(session.user, ws, m);
         else if (m?.type === 'fight') relayFight(session.user, ws, m);
         else if (m?.type === 'noteview') setNoteView(session.user, ws, m);
       } catch {}
     });
     ws.on('close', () => {
+      const wasViewing = ws.viewing;
       if (ws.noteView) { const sid = ws.noteView.sid; ws.noteView = null; emitNoteViewers(sid); }
       const set = sockets.get(login);
       set.delete(ws);
+      if (wasViewing) refreshViewing(session.user, wasViewing);
       if (set.size > 0) return updateIdle(session.user);
       sockets.delete(login);
       idleNow.delete(login);
