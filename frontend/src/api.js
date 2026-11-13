@@ -93,7 +93,7 @@ export const api = {
   avatarUrl: (login, v) => `${basePath}/api/avatars/${enc(login)}?v=${v}`,
   removeAvatar: () => request('DELETE', '/avatar'),
   setAvatar: async (blob) => {
-    const res = await fetch(`${basePath}/api/avatar`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+    const res = await fetch(`${basePath}/api/avatar`, { method: 'PUT', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob });
     if (res.status === 401) onUnauthorized();
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(json.error || 'Não foi possível enviar o avatar');

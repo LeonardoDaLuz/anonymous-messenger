@@ -25,7 +25,7 @@ import CameraCapture from './CameraCapture.jsx';
 import ImageEditor from './ImageEditor.jsx';
 import { readerStore, ReaderHost } from './EpubReader.jsx';
 import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
-import { avatarBlob } from './avatar.js';
+import { avatarBlob, gifAvatarOk } from './avatar.js';
 import { typeIn } from './typewriter.js';
 import { NotesTree, NotePage, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
 import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, claudeStore, useClaude } from './Claude.jsx';
@@ -2874,7 +2874,9 @@ function Messenger({ me, guest, onLogout }) {
     e.target.value = '';
     if (!file) return;
     try {
-      const { v } = await api.setAvatar(await avatarBlob(file));
+      const animated = await gifAvatarOk(file); // GIF dentro do limite: vai como está, com a animação
+      const { v } = await api.setAvatar(animated ? file : await avatarBlob(file));
+      if (file.type === 'image/gif' && !animated) say('GIF acima de 1 MB ou 512×512: foi usado só o primeiro quadro (sem animação).');
       setAvatars((a) => ({ ...a, [me]: v }));
     } catch (err) {
       say(err.message, true);

@@ -1078,6 +1078,10 @@ app.post('/api/guest/register', auth, limitGuestRegister, ah(async (req, res) =>
 const MAX_AVATAR_BYTES = 100 * 1024;
 const limitAvatar = rateLimit({ windowMs: 60 * MIN, max: 20, key: (req) => req.user.id });
 const isJpeg = (b) => b.length > 4 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+// GIF (animado ou não): assinatura GIF87a/GIF89a, termina com 0x3B e a tela lógica não passa de 512x512
+const MAX_AVATAR_GIF_BYTES = 1024 * 1024, MAX_AVATAR_GIF_SIDE = 512;
+const isGif = (b) => b.length > 14 && (b.toString('latin1', 0, 6) === 'GIF87a' || b.toString('latin1', 0, 6) === 'GIF89a') && b[b.length - 1] === 0x3b
+  && b.readUInt16LE(6) > 0 && b.readUInt16LE(6) <= MAX_AVATAR_GIF_SIDE && b.readUInt16LE(8) > 0 && b.readUInt16LE(8) <= MAX_AVATAR_GIF_SIDE;
 
 function announceAvatar(user, v) {
   for (const login of new Set([user.login, ...watchersOf(user.id)])) push(login, { type: 'avatar', login: user.login, v });
@@ -1091,12 +1095,14 @@ app.get('/api/avatars/:login', auth, (req, res) => {
   const row = q.avatarOf.get(req.params.login);
   if (!row) return res.status(404).json({ error: 'Sem avatar' });
   // `?v=` muda a cada troca, então o navegador pode guardar por bastante tempo
-  res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff' });
-  res.send(Buffer.from(row.avatar));
+  const buf = Buffer.from(row.avatar);
+  res.set({ 'Content-Type': buf.toString('latin1', 0, 3) === 'GIF' ? 'image/gif' : 'image/jpeg', 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff' });
+  res.send(buf);
 });
 
-app.put('/api/avatar', auth, limitAvatar, express.raw({ type: () => true, limit: MAX_AVATAR_BYTES }), (req, res) => {
-  if (!Buffer.isBuffer(req.body) || !isJpeg(req.body)) return res.status(400).json({ error: 'Imagem inválida' });
+app.put('/api/avatar', auth, limitAvatar, express.raw({ type: () => true, limit: MAX_AVATAR_GIF_BYTES }), (req, res) => {
+  const ok = Buffer.isBuffer(req.body) && ((isJpeg(req.body) && req.body.length <= MAX_AVATAR_BYTES) || isGif(req.body));
+  if (!ok) return res.status(400).json({ error: 'Imagem inválida (JPEG até 100 KB, ou GIF até 1 MB e 512×512)' });
   const v = Date.now();
   q.setAvatar.run(req.body, v, req.user.id);
   announceAvatar(req.user, v);
