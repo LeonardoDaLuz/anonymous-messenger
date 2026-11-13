@@ -2472,6 +2472,36 @@ function Messenger({ me, guest, onLogout }) {
     clearUnread(active, ch);
   };
   const activeChannel = active ? channelOf[active] ?? 'main' : null;
+  // As notificações do Android ficam na bandeja (e contam no número do ícone) até alguém tocar nelas, mesmo que a mensagem já tenha
+  // sido lida aqui ou em outro aparelho. Ao voltar para o app, some com as de conversas sem mensagens novas e com as da conversa aberta.
+  const unreadRef = useRef(unread), activeNowRef = useRef({ active, ch: activeChannel });
+  unreadRef.current = unread; activeNowRef.current = { active, ch: activeChannel };
+  const clearStaleNotifications = useCallback(async () => {
+    try {
+      if (document.visibilityState !== 'visible') return;
+      const reg = await navigator.serviceWorker?.getRegistration();
+      if (!reg?.getNotifications) return;
+      for (const n of await reg.getNotifications()) {
+        const t = n.tag || '';
+        if (t.startsWith('msg:')) {
+          const rest = t.slice(4), cut = rest.lastIndexOf(':');
+          const key = rest.slice(0, cut), ch = rest.slice(cut + 1);
+          const open = activeNowRef.current.active === key && (activeNowRef.current.ch ?? 'main') === ch;
+          if (open || !(unreadRef.current[key]?.[ch] > 0)) n.close();
+        } else if (t.startsWith('call:') && Date.now() - (n.timestamp || 0) > 2 * 60_000) n.close(); // chamada perdida não fica para sempre
+      }
+    } catch {}
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(clearStaleNotifications, 1500); // dá tempo de o app saber o que está sem ler
+    return () => clearTimeout(t);
+  }, [unread, active, activeChannel]);
+  useEffect(() => {
+    const back = () => setTimeout(clearStaleNotifications, 1500);
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
+  }, []);
   useEffect(() => {
     const clear = () => active && clearUnread(active, channelOfRef.current[active] ?? 'main');
     window.addEventListener('focus', clear);

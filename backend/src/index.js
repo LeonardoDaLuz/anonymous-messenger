@@ -1477,10 +1477,10 @@ for (const [base, scope] of MESSAGE_SCOPES) {
     req.ctx.emit({ type: 'message', message: msg });
     // o push leva o texto ainda cifrado (se couber no limite de ~4 KB do Web Push); o aparelho decifra
     const sealed = data.length <= 2800 ? { data } : {};
-    if (friend) { if (friend.id !== req.user.id) pushNotify(friend.id, { type: 'message', from: msg.from, channel, ...sealed }); }
+    if (friend) { if (friend.id !== req.user.id) pushNotify(friend.id, { type: 'message', from: msg.from, channel, ...sealed }, { urgency: 'high' }); }
     else {
       for (const m of q.membersOf.all(server.id)) {
-        if (m.id !== req.user.id) pushNotify(m.id, { type: 'message', from: msg.from, channel, server: server.id, serverName: server.name, ...sealed });
+        if (m.id !== req.user.id) pushNotify(m.id, { type: 'message', from: msg.from, channel, server: server.id, serverName: server.name, ...sealed }, { urgency: 'high' }); // 'high': o Android entrega na hora (com 'normal' o modo Soneca/Doze pode atrasar minutos)
       }
     }
     res.json(msg);
