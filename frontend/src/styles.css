@@ -905,7 +905,8 @@ i.presence.busy { background: #e5484d; }
 .me-status i.presence { margin-right: 0; }
 small.status.busy { color: #e5484d; }
 /* leitor minimizado */
-.epub.minimized { visibility: hidden; pointer-events: none; }
+/* o iframe do documento tem visibility próprio (inline) e escaparia do 'hidden' do pai: esconde tudo com !important */
+.epub.minimized, .epub.minimized * { visibility: hidden !important; pointer-events: none !important; }
 .epub-chip { position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 1190; display: flex; align-items: stretch; max-width: min(78vw, 360px); background: #1b1c21; color: #eee; border: 1px solid #3a3c42; border-radius: 999px; box-shadow: 0 6px 20px rgba(0,0,0,.45); overflow: hidden; }
 .epub-chip button { background: transparent; color: inherit; border: 0; box-shadow: none; text-shadow: none; text-transform: none; padding: 10px 12px; min-height: 40px; }
 .epub-chip-open { display: flex; align-items: center; gap: 6px; min-width: 0; }
