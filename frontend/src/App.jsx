@@ -1967,9 +1967,13 @@ function Chat({
             )}
           </div>
         ) : null}
-        <label className="attach" title="Enviar imagem, GIF ou MP4">
+        <label className="attach" title="Enviar arquivo (EPUB, PDF, MD, qualquer tipo)">
           📎
           <input type="file" hidden disabled={!secret} onChange={pick} />
+        </label>
+        <label className="attach gallery-btn" title="Galeria: fotos e vídeos" aria-label="Enviar da galeria">
+          <svg className="ico" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z" /></svg>
+          <input type="file" hidden accept="image/*,video/*" multiple disabled={!secret} onChange={(e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) sendFiles(l); }} />
         </label>
         {!!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined' && !rec && (
           <button type="button" className="attach cam-btn" title="Tirar foto ou gravar vídeo" aria-label="Abrir a câmera" disabled={!secret} onClick={() => setCamera(true)}><Icon name="camera" /></button>
