@@ -98,7 +98,7 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
     if (!ready.current || !book.current || !start) return;
     post({ k: 'theme', night, size });
     try { post({ k: 'doc', html: book.current.chapter(index), frag: frag.current, at: at.current, frac: !frag.current && !at.current ? startFrac.current : null }); } catch (e) { setError(e.message); }
-    frag.current = ''; at.current = ''; startFrac.current = null;
+    frag.current = ''; at.current = ''; // startFrac fica até a pessoa navegar: o 'show' pode rodar 2x ao abrir (carga do quadro + 'ready') e a 2ª não pode perder o ponto
   };
   useEffect(show, [index, info, start]);
   useEffect(() => { post({ k: 'theme', night, size }); localStorage.setItem(NIGHT_KEY, night ? '1' : '0'); localStorage.setItem(SIZE_KEY, String(size)); }, [night, size]);
@@ -124,8 +124,8 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
     return () => { document.removeEventListener('visibilitychange', hide); save(true); };
   }, []);
 
-  const go = (i, last = false) => { dirty.current = true; if (info && i >= 0 && i < info.count) { frag.current = ''; at.current = last ? 'last' : ''; setIndex(i); } };
-  const flip = (dir) => { dirty.current = true; post({ k: 'page', dir }); };
+  const go = (i, last = false) => { dirty.current = true; startFrac.current = null; if (info && i >= 0 && i < info.count) { frag.current = ''; at.current = last ? 'last' : ''; setIndex(i); } };
+  const flip = (dir) => { dirty.current = true; startFrac.current = null; post({ k: 'page', dir }); };
   const goRef = useRef(); goRef.current = (key) => { if (key === 'ArrowRight' || key === 'PageDown' || key === ' ') flip('next'); else if (key === 'ArrowLeft' || key === 'PageUp') flip('prev'); else if (key === 'Escape') close(); };
   useEffect(() => {
     const onMsg = (e) => {
@@ -134,9 +134,9 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
       if (d.k === 'ready') { ready.current = true; show(); }
       else if (d.k === 'key') goRef.current(d.key);
       else if (d.k === 'open' && typeof d.url === 'string') { try { const u = new URL(d.url); if (u.protocol === 'http:' || u.protocol === 'https:') window.open(u.href, '_blank', 'noopener,noreferrer'); } catch {} }
-      else if (d.k === 'pages') { if (d.user) dirty.current = true; setPg({ page: d.page, total: d.total }); }
+      else if (d.k === 'pages') { if (d.user) { dirty.current = true; startFrac.current = null; } setPg({ page: d.page, total: d.total }); }
       else if (d.k === 'edge') { if (d.dir === 'next') go(index + 1); else go(index - 1, true); }
-      else if (d.k === 'go' && typeof d.href === 'string') { dirty.current = true; const [i, f] = d.href.split('#'); frag.current = f || ''; if (Number(i) === index) show(); else setIndex(Number(i)); }
+      else if (d.k === 'go' && typeof d.href === 'string') { dirty.current = true; startFrac.current = null; const [i, f] = d.href.split('#'); frag.current = f || ''; if (Number(i) === index) show(); else setIndex(Number(i)); }
     };
     const onKey = (e) => { if (e.target.tagName !== 'SELECT' && ['ArrowLeft', 'ArrowRight', 'Escape'].includes(e.key)) goRef.current(e.key); };
     window.addEventListener('message', onMsg);
@@ -165,7 +165,7 @@ export default function EpubReader({ blob, name, id, kind = 'epub', onClose }) {
         <button type="button" className="epub-btn" onClick={close} title="Fechar (Esc)" aria-label="Fechar o leitor">←</button>
         <strong className="epub-title" title={name}>{info?.title || name}</strong>
         {info && info.toc.length > 1 && (
-          <select className="epub-toc" aria-label="Índice" value={tocIndex} onChange={(e) => { const t = info.toc[Number(e.target.value)]; if (t) { dirty.current = true; frag.current = t.frag; if (t.index === index) show(); else setIndex(t.index); } }}>
+          <select className="epub-toc" aria-label="Índice" value={tocIndex} onChange={(e) => { const t = info.toc[Number(e.target.value)]; if (t) { dirty.current = true; startFrac.current = null; frag.current = t.frag; if (t.index === index) show(); else setIndex(t.index); } }}>
             {tocIndex < 0 && <option value={-1}>Índice</option>}
             {info.toc.map((t, n) => <option key={n} value={n}>{t.title.slice(0, 80)}</option>)}
           </select>
