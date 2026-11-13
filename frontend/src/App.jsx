@@ -34,7 +34,7 @@ import { BoardsList, BoardPage, boardOf, boardRoute, DEFAULT_COLS } from './Boar
 import { transcribingStore, trackTranscription } from './transcribe.js';
 import { useP2P, P2PPanel } from './p2p.jsx';
 
-const EMOJIS = [...'😀😃😄😁😆😅😂🤣🙂😉😊😇🥰😍🤩😘😋😛😜🤪🤔🤨😐😑😶🙄😏😒😞😔😟😕🙁😮😲😳🥺😢😭😤😠😡🤬🤯😱😨😰😥😓🤗🤭🤫😴🤤😷🤒🤕🤢🤮🥳😎🤓🧐👍👎👌✌️🤞🤟🤘👏🙌🙏💪👋🤝👀🧠❤️🧡💛💚💙💜🖤💔💕💖🔥✨🎉🎂🎁💯✅❌⚠️❓❗💤💩👻💀🤖🐶🐱🐭🐸🐵🍕🍔🍟🍺☕⚽🎮🎵🚀🌈☀️🌙⭐'.matchAll(/\p{Extended_Pictographic}(?:\uFE0F)?(?:\u200D\p{Extended_Pictographic}\uFE0F?)*/gu)].map((m) => m[0]);
+const EMOJIS = [...'😀😃😄😁😆😅😂🤣🙂😉😊😇🥰😍🤩😘😋😛😜🤪🤔🤨😐😑😶🙄😏😒😞😔😟😕🙁😮😲😳🥺😢😭😤😠😡🤬🤯😱😨😰😥😓🤗🤭🤫😴🤤😷🤒🤕🤢🤮🥳😎🤓🧐👍👎👌✌️🤞🤟🤘👏🙌🙏💪👋🤝👀🧠❤️🧡💛💚💙💜🖤💔💕💖🔥✨🎉🎂🎁💯✅❌⚠️❓❗💤💩👻💀🤖🐶🐱🐭🐸🐵🍕🍔🍟🍺☕⚽🎮🎵🚀🌈☀️🌙⭐🗿'.matchAll(/\p{Extended_Pictographic}(?:\uFE0F)?(?:\u200D\p{Extended_Pictographic}\uFE0F?)*/gu)].map((m) => m[0]);
 
 // login -> versão do avatar enviado (quem não tem aparece com a inicial numa cor derivada do login)
 const AvatarsCtx = createContext({});
