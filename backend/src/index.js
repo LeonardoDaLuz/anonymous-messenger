@@ -674,6 +674,13 @@ function setViewing(user, ws, target) {
   refreshViewing(user, old);
   refreshViewing(user, next);
 }
+// "Ocupado": o usuário força esse status enquanto está online (vale para todos os aparelhos dele; some quando ele fica offline).
+const busyNow = new Set();
+function setBusy(user, busy) {
+  if (busy === busyNow.has(user.login)) return;
+  if (busy) busyNow.add(user.login); else busyNow.delete(user.login);
+  for (const login of [user.login, ...watchersOf(user.id)]) push(login, { type: 'busy', login: user.login, busy });
+}
 function announcePresence(user, online) {
   for (const login of watchersOf(user.id)) push(login, { type: 'presence', login: user.login, online });
 }
@@ -1104,6 +1111,7 @@ app.delete('/api/avatar', auth, limitAvatar, (req, res) => {
 
 app.get('/api/presence', auth, (req, res) => res.json([...watchersOf(req.user.id)].filter((l) => sockets.has(l))));
 app.get('/api/presence/viewing', auth, (req, res) => res.json([...sockets].filter(([, set]) => [...set].some((w) => w.viewing === req.user.login)).map(([l]) => l)));
+app.get('/api/presence/busy', auth, (req, res) => res.json([req.user.login, ...watchersOf(req.user.id)].filter((l) => busyNow.has(l) && sockets.has(l))));
 app.get('/api/presence/idle', auth, (req, res) => res.json([...watchersOf(req.user.id)].filter((l) => idleNow.has(l))));
 app.get('/api/friends', auth, (req, res) => res.json(q.friendsOf.all(req.user.id).map((r) => r.login)));
 app.get('/api/requests', auth, (req, res) => res.json(q.incomingRequests.all(req.user.id).map((r) => r.login)));
@@ -2282,6 +2290,11 @@ server.on('upgrade', (req, socket, head) => {
         const m = JSON.parse(raw);
         if (raw.length > 400 && m?.type !== 'fight') return; // só o estado dos jogos (tetris leva o tabuleiro) passa de 400 bytes
         if (m?.type === 'idle' && typeof m.idle === 'boolean') { ws.idle = m.idle; updateIdle(session.user); }
+        else if (m?.type === 'busy' && typeof m.busy === 'boolean') {
+          // ao conectar, o aparelho manda o que tinha salvo (init); se a pessoa já está online em outro aparelho, vale o estado do servidor
+          if (m.init && (sockets.get(login)?.size ?? 0) > 1) ws.send(JSON.stringify({ type: 'busy', login, busy: busyNow.has(login) }));
+          else setBusy(session.user, m.busy);
+        }
         else if (m?.type === 'viewing') setViewing(session.user, ws, m.with);
         else if (m?.type === 'mascot') relayMascot(session.user, ws, m);
         else if (m?.type === 'fight') relayFight(session.user, ws, m);
@@ -2297,6 +2310,7 @@ server.on('upgrade', (req, socket, head) => {
       if (set.size > 0) return updateIdle(session.user);
       sockets.delete(login);
       idleNow.delete(login);
+      busyNow.delete(login);
       offlineTimers.set(login, setTimeout(() => {
         offlineTimers.delete(login);
         if (!sockets.has(login)) announcePresence(session.user, false);

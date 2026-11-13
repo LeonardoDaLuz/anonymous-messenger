@@ -1,6 +1,6 @@
 // Configurações globais do usuário (valem para todas as conversas), guardadas neste navegador.
 const key = (me) => `am:settings:${me}`;
-const DEFAULTS = { notifyOnline: false }; // "Notificar quando amigo entra": começa desativada
+const DEFAULTS = { notifyOnline: false, busy: false }; // "Notificar quando amigo entra": começa desativada
 export function loadSettings(me) {
   try { return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(key(me))) || {}) }; } catch { return { ...DEFAULTS }; }
 }

@@ -899,3 +899,8 @@ aside .me { position: relative; }
 .forward-list li { display: flex; align-items: center; justify-content: space-between; padding: 8px 6px; border-radius: 6px; cursor: pointer; }
 .forward-list li:hover { background: rgba(255,255,255,.07); }
 .forward-list label { display: flex; align-items: center; gap: 8px; cursor: pointer; flex: 1; min-width: 0; }
+/* status ocupado */
+i.presence.busy { background: #e5484d; }
+.me-status { display: inline-flex; align-items: center; padding: 0 2px; }
+.me-status i.presence { margin-right: 0; }
+small.status.busy { color: #e5484d; }
