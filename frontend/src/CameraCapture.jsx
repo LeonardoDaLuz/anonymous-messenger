@@ -7,7 +7,8 @@ const VIDEO_TYPES = [['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'mp4'], ['
 
 export default function CameraCapture({ onCapture, onClose }) {
   const video = useRef(null), stream = useRef(null), rec = useRef(null);
-  const [facing, setFacing] = useState('user');
+  const [facing, setFacing] = useState('environment'); // câmera traseira primeiro (cai para a que houver, como a do notebook)
+  const [mirror, setMirror] = useState(false);
   const [mode, setMode] = useState('photo'); // photo | video
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -32,6 +33,7 @@ export default function CameraCapture({ onCapture, onClose }) {
         if (!s) { if (!dead) setError(e?.name === 'NotAllowedError' ? 'Permissão da câmera negada' : 'Não foi possível abrir a câmera'); return; }
       }
       if (dead) { s.getTracks().forEach((t) => t.stop()); return; }
+      setMirror(s.getVideoTracks()[0]?.getSettings?.().facingMode !== 'environment'); // só a traseira não é espelhada (webcam de notebook não informa e é espelhada)
       stop(); stream.current = s;
       if (video.current) { video.current.srcObject = s; video.current.play().catch(() => {}); }
       setReady(true);
@@ -87,7 +89,7 @@ export default function CameraCapture({ onCapture, onClose }) {
         {shot ? (
           shot.kind === 'photo' ? <img src={shot.url} alt="Foto tirada" /> : <video src={shot.url} controls playsInline autoPlay loop />
         ) : (
-          <video ref={video} className={facing === 'user' ? 'mirror' : ''} muted playsInline autoPlay />
+          <video ref={video} className={mirror ? 'mirror' : ''} muted playsInline autoPlay />
         )}
         {error && <p className="camera-error">{error}</p>}
         {recording && <span className="camera-rec"><i /> {fmt(recording.seconds)}</span>}

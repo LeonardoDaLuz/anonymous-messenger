@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { addSound, listSounds, removeSound } from './sounds.js';
+import { claimPlayback, trackPlayback } from './playback.js';
 
 // Sons que já vêm no app (ver public/sounds/LICENSES.txt)
 const BUILTIN = [
@@ -40,6 +41,8 @@ export default function SoundPicker({ me, onSend }) {
     const a = new Audio(url);
     a.onended = () => URL.revokeObjectURL(url);
     playing.current = a;
+    trackPlayback(a);
+    claimPlayback(a); // pausa o que estiver tocando no chat
     a.play().catch(() => {});
   };
   const del = async (s) => {

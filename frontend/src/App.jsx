@@ -20,6 +20,7 @@ import { shatter, unshatter } from './shatter.js';
 import { loadEmojis, searchEmojis } from './emojiData.js';
 import { speak, playAudio, speechSupported, loadBehavior, saveBehavior, setQuiet, quiet, claimManual, releaseManual } from './speech.js';
 import { syncNotifyKeys, clearNotifyKeys } from './notifyKeys.js';
+import './playback.js'; // só uma coisa toca por vez
 import CameraCapture from './CameraCapture.jsx';
 import ImageEditor from './ImageEditor.jsx';
 import { readerStore, ReaderHost } from './EpubReader.jsx';
