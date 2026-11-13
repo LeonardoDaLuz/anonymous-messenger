@@ -9,7 +9,7 @@ import ErrorBoundary from './ErrorBoundary.jsx';
 import { useCall } from './useCall.js';
 import { blockUpdate } from './updater.js';
 import { disablePush, enablePush, notify, notifyLocal, syncPush } from './push.js';
-import { loadSettings, saveSettings, shouldNotifyOnline } from './settings.js';
+import { loadSettings, saveSettings, shouldNotifyOnline, markNotifiedOnline } from './settings.js';
 import { embedOf, splitLinks } from './embeds.js';
 import { Markdown, hasMarkdown } from './markdown.jsx';
 import { htmlToMarkdown } from './htmlToMd.js';
@@ -2188,12 +2188,18 @@ function Messenger({ me, guest, onLogout }) {
   const settingsRef = useRef(settings), friendsRef = useRef(friends), invLabelsRef = useRef(invLabels);
   settingsRef.current = settings; friendsRef.current = friends; invLabelsRef.current = invLabels;
   const updateSettings = (patch) => setSettings((s) => { const n = { ...s, ...patch }; saveSettings(me, n); return n; });
-  const onFriendOnline = useCallback((login) => {
-    if (!settingsRef.current.notifyOnline || permRef.current !== 'granted') return;
-    if (!friendsRef.current.includes(login) || !shouldNotifyOnline(me, login)) return; // quem oscila não avisa de novo na mesma hora
+  const onFriendOnline = useCallback(async (login) => {
+    const why = (r) => console.info('[aviso de entrada]', login, r);
+    if (!settingsRef.current.notifyOnline) return why('opção desativada');
+    if (!('Notification' in window) || Notification.permission !== 'granted') return why('sem permissão de notificações no navegador');
+    if (!friendsRef.current.includes(login)) return why('não é amigo');
+    if (!shouldNotifyOnline(me, login)) return why('já avisou na última hora'); // quem oscila não avisa de novo na mesma hora
     const label = invLabelsRef.current[login];
-    notifyLocal(label ? `${label} · ${login}` : login, { body: 'ficou online', tag: `online:${login}`, data: { from: login } });
+    if (await notifyLocal(label ? `${label} · ${login}` : login, { body: 'ficou online', tag: `online:${login}`, data: { from: login } })) markNotifiedOnline(me, login);
+    else why('o navegador não exibiu a notificação');
   }, [me]);
+  const onlineRef = useRef(new Set()), onlineLoaded = useRef(false);
+  onlineRef.current = online;
   const onFriendOnlineRef = useRef(onFriendOnline);
   onFriendOnlineRef.current = onFriendOnline;
   // ---- "olhando a conversa": só vale com a janela em foco, visível, sem estar ausente e com a conversa de um amigo aberta
@@ -2299,6 +2305,9 @@ function Messenger({ me, guest, onLogout }) {
     const [f, r, b, on, sv, av, idl, inv] = await Promise.all([api.friends(), api.requests(), api.blocks(), api.presence().catch(() => []), api.servers().catch(() => null), api.avatars().catch(() => null), api.idle().catch(() => []), guest ? null : api.invites().catch(() => null)]);
     if (av) setAvatars(av);
     if (inv) setInvLabels(Object.fromEntries(inv.filter((i) => i.label).map((i) => [i.login, i.label])));
+    // quem entrou enquanto a conexão estava fora (o evento "entrou" se perdeu, ex.: o servidor reiniciou) também avisa
+    if (onlineLoaded.current) for (const l of on) if (!onlineRef.current.has(l) && l !== me) onFriendOnlineRef.current(l);
+    onlineLoaded.current = true;
     setOnline(new Set(on));
     setIdle(new Set(idl));
     api.viewing().then((v) => setViewers(new Set(v))).catch(() => {});
@@ -2948,6 +2957,9 @@ function Messenger({ me, guest, onLogout }) {
                 <span>Notificar quando amigo entra</span>
               </label>
               {settings.notifyOnline && perm === 'denied' && <small className="error">As notificações estão bloqueadas neste navegador; libere-as nas configurações do site.</small>}
+              {settings.notifyOnline && perm === 'granted' && (
+                <button type="button" className="secondary" onClick={() => notifyLocal('Teste de notificação', { body: 'Se você está vendo isto, os avisos de entrada vão aparecer.', tag: 'online-test' }).then((ok) => { if (!ok) setPushIssue('Não consegui exibir a notificação de teste: confira as permissões do navegador/sistema (e o modo Não Perturbe).'); })}>Testar notificação</button>
+              )}
               {settings.notifyOnline && <small className="hint">Cada amigo avisa no máximo 1 vez por hora, para quem fica oscilando não encher de avisos.</small>}
             </div>
           </>
