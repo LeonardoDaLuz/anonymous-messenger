@@ -63,6 +63,30 @@ const ICON = {
   trash: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
   close: 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
 };
+// Confirmação do que foi colado (Ctrl+V): mostra a imagem/vídeo antes de enviar. Enter envia, Esc cancela.
+function PasteConfirm({ file, onSend, onCancel }) {
+  const url = useMemo(() => URL.createObjectURL(file), [file]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  useEffect(() => {
+    const key = (e) => { if (e.key === 'Escape') onCancel(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+  const isImg = file.type.startsWith('image/'), isVid = file.type.startsWith('video/');
+  return (
+    <div className="share-overlay paste-overlay" onClick={onCancel}>
+      <div className="share-box paste-confirm" role="dialog" aria-label="Enviar o que foi colado?" onClick={(e) => e.stopPropagation()}>
+        <h3>Enviar o que você colou?</h3>
+        {isImg ? <img src={url} alt="Prévia da imagem colada" /> : isVid ? <video src={url} controls muted playsInline /> : <p className="share-what">📎 {file.name || 'arquivo'} · {fmtSize(file.size)}</p>}
+        <div className="paste-actions">
+          <button type="button" className="secondary" onClick={onCancel}>Cancelar</button>
+          <button type="button" autoFocus onClick={onSend}>Enviar ➤</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // "Está olhando esta conversa agora": o amigo está com a janela em foco e a conversa com você aberta.
 const EyeIcon = () => (
   <svg className="eye-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Olhando esta conversa agora">
@@ -1566,11 +1590,14 @@ function Chat({
     },
   };
 
+  // Ctrl+V com imagem/arquivo: mostra o que foi colado e só envia depois da confirmação
+  const [pasted, setPasted] = useState(null);
   const paste = (e) => {
     const file = [...e.clipboardData.files][0];
     if (!file) return;
     e.preventDefault();
-    sendImage(file);
+    if (!secret) return setError('Informe a chave da conversa para enviar');
+    setPasted(file);
   };
 
   const pick = (e) => {
@@ -2013,6 +2040,7 @@ function Chat({
         )}
       </form>
       {touchControls && <TouchPad onClose={() => setTouch(false)} />}
+      {pasted && <PasteConfirm file={pasted} onCancel={() => setPasted(null)} onSend={() => { const f = pasted; setPasted(null); sendImage(f); }} />}
       {imgEditing && (
         <ImageEditor
           src={imgEditing.src} saveLabel={imgEditing.mine ? 'Salvar' : 'Enviar cópia ➤'} onCancel={() => setImgEditing(null)}

@@ -887,3 +887,7 @@ aside .me { position: relative; }
 .settings-panel .setting { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .settings-panel small { opacity: .75; }
 .eye-ico { margin-left: 5px; vertical-align: -2px; color: #7fd99a; flex: none; }
+/* confirmação de imagem colada */
+.paste-confirm { max-width: min(92vw, 560px); }
+.paste-confirm img, .paste-confirm video { display: block; max-width: 100%; max-height: 60vh; margin: 8px auto; border-radius: 6px; }
+.paste-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
