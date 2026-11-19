@@ -25,6 +25,7 @@ import CameraCapture from './CameraCapture.jsx';
 import ImageEditor from './ImageEditor.jsx';
 import { readerStore, ReaderHost } from './EpubReader.jsx';
 import { outbox } from './outbox.js';
+import { startScreenRecording, screenRecordingSupported, MAX_SCREEN_SECONDS } from './screenRecorder.js';
 import { net, useNet } from './net.js';
 import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob, gifAvatarOk } from './avatar.js';
@@ -1160,6 +1161,12 @@ function Chat({
     gifs: f.gifs.some((x) => x.id === g.id) ? f.gifs.filter((x) => x.id !== g.id) : [{ id: g.id, src: g.src, preview: g.preview, w: g.w, h: g.h, title: g.title }, ...f.gifs],
   }));
   const [picker, setPicker] = useState(null); // null | 'compose' | id da mensagem que vai receber a reação
+  useEffect(() => { // Esc fecha o painel de emojis/GIFs/stickers/sons (de onde estiver o foco)
+    if (!picker) return undefined;
+    const key = (e) => { if (e.key === 'Escape') setPicker(null); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [picker]);
   const input = useRef(null);
   const bottom = useRef(null);
   const list = useRef(null);
@@ -1556,6 +1563,44 @@ function Chat({
   const addEmoji = (emoji) => input.current?.insert(emoji);
 
   const [camera, setCamera] = useState(false);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const fileInput = useRef(null), galleryInput = useRef(null);
+  // gravação de tela: REC ... Parar (finaliza e envia) / Cancelar (descarta). Sai da conversa = cancela.
+  const [screenRec, setScreenRec] = useState(null); // null | { seconds }
+  const screenRef = useRef(null), screenTimer = useRef(0);
+  const clearScreenTimer = () => { clearInterval(screenTimer.current); screenTimer.current = 0; };
+  const beginScreenRec = async (surface) => {
+    if (!secret) return setError('Informe a chave da conversa para enviar');
+    setError('');
+    try {
+      const r = await startScreenRecording(surface, () => finishScreenRec());
+      screenRef.current = r;
+      setScreenRec({ seconds: 0 });
+      screenTimer.current = setInterval(() => {
+        const seconds = Math.floor((Date.now() - r.started) / 1000);
+        setScreenRec({ seconds });
+        if (seconds >= MAX_SCREEN_SECONDS) finishScreenRec();
+      }, 500);
+    } catch (err) {
+      if (err?.name !== 'NotAllowedError') setError(err.message || 'Não foi possível gravar a tela'); // NotAllowedError = a pessoa fechou a janela de escolha
+    }
+  };
+  const finishScreenRec = async () => {
+    const r = screenRef.current;
+    if (!r) return;
+    screenRef.current = null;
+    clearScreenTimer();
+    setScreenRec(null);
+    const file = await r.stop();
+    if (file) await sendFiles([file]);
+  };
+  const cancelScreenRec = () => {
+    screenRef.current?.cancel();
+    screenRef.current = null;
+    clearScreenTimer();
+    setScreenRec(null);
+  };
+  useEffect(() => () => { screenRef.current?.cancel(); clearInterval(screenTimer.current); }, []);
   const [imgEditing, setImgEditing] = useState(null); // imagem do chat aberta no editor (data URL)
   const sendImage = async (file) => {
     if (!secret) return;
@@ -2149,6 +2194,14 @@ function Chat({
           <button type="button" className="link" title="Cancelar resposta" aria-label="Cancelar resposta" onClick={() => setReplyTo(null)}><Icon name="close" /></button>
         </div>
       )}
+      {screenRec && (
+        <div className="screenrec" role="status">
+          <i className="rec-dot2" /> <b>REC</b> <span>{fmtTime(screenRec.seconds)}</span>
+          <span className="spacer" />
+          <button type="button" onClick={finishScreenRec} title="Parar a gravação e enviar o vídeo">⏹ Parar e enviar</button>
+          <button type="button" className="secondary" onClick={cancelScreenRec} title="Cancelar: descarta a gravação e não envia nada">✕ Cancelar</button>
+        </div>
+      )}
       <form className="composer" style={touchControls ? { display: 'none' } : undefined} onSubmit={(e) => { setPicker(null); send(e); }} onMouseDown={(e) => { if (e.target.tagName === 'TEXTAREA') setSelected(null); }}>
         <button type="button" className="link emoji-toggle" title="GIFs e emojis" aria-label="GIFs e emojis" disabled={!secret} onClick={() => setPicker((p) => (p === 'compose' ? null : 'compose'))}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z" /></svg>
@@ -2161,7 +2214,7 @@ function Chat({
           onHasText={setHasText}
           onFocusChange={setInputFocused}
           onTyping={(on) => sendTyping(on ? 'typing' : '')}
-          onEscape={() => replyTo && setReplyTo(null)}
+          onEscape={() => { if (!picker && replyTo) setReplyTo(null); }}
           onArrowUp={editLast}
           onPaste={paste}
         />
@@ -2187,16 +2240,34 @@ function Chat({
             )}
           </div>
         ) : null}
-        <label className="attach" title="Enviar arquivo (EPUB, PDF, MD, qualquer tipo)">
-          📎
-          <input type="file" hidden disabled={!secret} onChange={pick} />
-        </label>
-        <label className="attach gallery-btn" title="Galeria: fotos e vídeos" aria-label="Enviar da galeria">
-          <svg className="ico" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z" /></svg>
-          <input type="file" hidden accept="image/*,video/*" multiple disabled={!secret} onChange={(e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) sendFiles(l); }} />
-        </label>
-        {!!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined' && !rec && (
-          <button type="button" className="attach cam-btn" title="Tirar foto ou gravar vídeo" aria-label="Abrir a câmera" disabled={!secret} onClick={() => setCamera(true)}><Icon name="camera" /></button>
+        <input ref={fileInput} type="file" hidden disabled={!secret} onChange={pick} />
+        <input ref={galleryInput} type="file" hidden accept="image/*,video/*" multiple disabled={!secret} onChange={(e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) sendFiles(l); }} />
+        {!rec && (
+          <div className="attach-wrap">
+            <button type="button" className="attach attach-btn" title="Anexar: arquivo, galeria, câmera ou gravar a tela" aria-label="Anexar" aria-haspopup="menu" aria-expanded={attachOpen} disabled={!secret || !!screenRec} onClick={() => setAttachOpen((o) => !o)}>📎</button>
+            {attachOpen && (
+              <>
+                <div className="more-backdrop" onClick={() => setAttachOpen(false)} />
+                <div className="attach-menu" role="menu" onClick={() => setAttachOpen(false)}>
+                  <button type="button" role="menuitem" onClick={() => fileInput.current?.click()}>📎 <span>Arquivo</span></button>
+                  <button type="button" role="menuitem" onClick={() => galleryInput.current?.click()}>
+                    <svg className="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z" /></svg> <span>Galeria (fotos e vídeos)</span>
+                  </button>
+                  {!!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined' && (
+                    <button type="button" role="menuitem" onClick={() => setCamera(true)}><Icon name="camera" /> <span>Câmera (foto ou vídeo)</span></button>
+                  )}
+                  {screenRecordingSupported() && (
+                    <>
+                      <p className="attach-sep">⏺ Gravar a tela</p>
+                      <button type="button" role="menuitem" onClick={() => beginScreenRec('browser')}><span>Aba do navegador</span></button>
+                      <button type="button" role="menuitem" onClick={() => beginScreenRec('window')}><span>Janela</span></button>
+                      <button type="button" role="menuitem" onClick={() => beginScreenRec('monitor')}><span>Tela inteira</span></button>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         )}
         {hasText && !rec ? (
           <button type="submit" className="round" title="Enviar" aria-label="Enviar" disabled={!secret}>
