@@ -24,6 +24,7 @@ import './playback.js'; // só uma coisa toca por vez
 import CameraCapture from './CameraCapture.jsx';
 import ImageEditor from './ImageEditor.jsx';
 import { readerStore, ReaderHost } from './EpubReader.jsx';
+import { outbox } from './outbox.js';
 import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob, gifAvatarOk } from './avatar.js';
 import { typeIn } from './typewriter.js';
@@ -136,6 +137,31 @@ function ReprocessDialog({ current, onPick, onCancel }) {
       </div>
     </div>
   );
+}
+
+// Status de envio de uma mensagem que ainda não chegou ao servidor (veja outbox.js)
+function SendStatus({ item }) {
+  const secs = Math.max(0, Math.ceil((item.nextAt - Date.now()) / 1000));
+  const fmt = (s) => (s >= 60 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s` : `${s} s`);
+  if (item.state === 'failed') {
+    return (
+      <small className="send-status failed" role="status">
+        ❌ Não foi possível enviar{item.error ? ` (${item.error})` : ''}
+        <button type="button" className="link" onClick={() => outbox.retryNow(item.cid)}>Tentar de novo</button>
+        <button type="button" className="link" onClick={() => outbox.cancel(item.cid)}>Descartar</button>
+      </small>
+    );
+  }
+  if (item.state === 'waiting') {
+    return (
+      <small className="send-status waiting" role="status">
+        ⏳ Sem conexão com o servidor: nova tentativa em {fmt(secs)}{item.attempts > 1 ? ` · tentativa ${item.attempts + 1}` : ''}
+        <button type="button" className="link" onClick={() => outbox.retryNow(item.cid)}>Tentar agora</button>
+        <button type="button" className="link" onClick={() => outbox.cancel(item.cid)}>Cancelar</button>
+      </small>
+    );
+  }
+  return <small className="send-status sending" role="status"><i className="reproc-spinner" /> Enviando…</small>;
 }
 
 // Confirmação do que foi colado (Ctrl+V): mostra a imagem/vídeo antes de enviar. Enter envia, Esc cancela.
@@ -980,6 +1006,22 @@ function Chat({
   onForward, busy, viewing, secret, secretInput, onSecretChange, incoming, reactionEv, editEv, bgEv, deleteEv, online, pendingShare, onShareDone, readEv, typingEv, behavior, onBehavior, idle, cleared, onBack, onRemove, onBlock, onCall, onP2P, callBusy, label, onRegister,
 }) {
   const [raw, setRaw] = useState([]);
+  // Caixa de saída: o que ainda não chegou ao servidor aparece na conversa já com o status do envio
+  const outItems = useSyncExternalStore(outbox.subscribe, outbox.get);
+  const pendingMsgs = useMemo(() => outItems
+    .filter((it) => it.channel === channel && (server ? it.target.server === server.id : it.target.friend === friend))
+    .filter((it) => !raw.some((m) => m.cid === it.cid))
+    .map((it) => ({ id: `p:${it.cid}`, cid: it.cid, from: me, to: server ? null : friend, ...(server && { server: server.id }), channel, data: it.data, ts: it.cts, cts: it.cts, seq: Infinity, reactions: [], pending: it })),
+  [outItems, raw, channel, friend, server?.id]);
+  // ordem de exibição: horário de criação no navegador (cts); mensagens antigas, sem cts, usam o horário do servidor
+  const view = useMemo(() => [...raw, ...pendingMsgs].sort((a, b) => (a.cts ?? a.ts) - (b.cts ?? b.ts) || (a.seq ?? Infinity) - (b.seq ?? Infinity)), [raw, pendingMsgs]);
+  const [, setTick] = useState(0);
+  const anyWaiting = pendingMsgs.some((m) => m.pending.state === 'waiting');
+  useEffect(() => { // contagem regressiva do "nova tentativa em Ns"
+    if (!anyWaiting) return undefined;
+    const t = setInterval(() => setTick((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, [anyWaiting]);
   const [plain, setPlain] = useState({});
   const [hasText, setHasText] = useState(false); // a caixa de mensagem tem algo digitado
   const [error, setError] = useState('');
@@ -1138,6 +1180,7 @@ function Chat({
   };
 
   const conv = convApi(server ? { server: server.id } : { friend });
+  const queueSend = (data) => outbox.enqueue({ target: server ? { server: server.id } : { friend }, channel, data });
   const [saltA, saltB] = server ? [`server:${server.id}`, `server:${server.id}`] : [me, friend];
   const encrypt = (text) => encryptText(text, secret, saltA, saltB);
 
@@ -1212,7 +1255,7 @@ function Chat({
     if (changed && cache.current === cur) setPlain({ ...cur.map });
   };
 
-  useEffect(() => { decryptMissing(raw); }, [raw, secret, saltA, saltB]);
+  useEffect(() => { decryptMissing(view); }, [view, secret, saltA, saltB]);
   // mensagens recém-chegadas de texto aparecem "digitadas" (uma vez só por balão)
   useLayoutEffect(() => {
     list.current?.querySelectorAll('.msg-body[data-type]:not([data-typed])').forEach((el) => { el.dataset.typed = '1'; typeIn(el); });
@@ -1381,7 +1424,7 @@ function Chat({
     if (!text.trim() || !secret) return;
     setError('');
     try {
-      await conv.send(channel, await encrypt(withReply(text, replyTo)));
+      queueSend(await encrypt(withReply(text, replyTo))); // aparece na hora; se falhar, é reenviada sozinha
       input.current?.clear();
       setReplyTo(null);
     } catch (err) {
@@ -1462,7 +1505,7 @@ function Chat({
   const sendSticker = guard(async (s) => {
     if (!secret) return setError('Informe a chave da conversa para enviar');
     setPicker(null);
-    await conv.send(channel, await encrypt(withReply(s.src, replyTo)));
+    queueSend(await encrypt(withReply(s.src, replyTo)));
     setReplyTo(null);
   });
 
@@ -1470,7 +1513,7 @@ function Chat({
   const sendSound = guard(async (s) => {
     if (!secret) return setError('Informe a chave da conversa para enviar');
     setPicker(null);
-    await conv.send(channel, await encrypt(withReply(await audioMessage(s.blob, s.name, s.duration, null, true), replyTo)));
+    queueSend(await encrypt(withReply(await audioMessage(s.blob, s.name, s.duration, null, true), replyTo)));
     setReplyTo(null);
   });
 
@@ -1517,7 +1560,7 @@ function Chat({
         await conv.send(channel, await encrypt(withReply(body, replyTo)), fid);
       } else {
         const url = file.type === 'image/gif' ? await gifToDataUrl(file) : await imageToDataUrl(file);
-        await conv.send(channel, await encrypt(withReply(url, replyTo)));
+        queueSend(await encrypt(withReply(url, replyTo)));
       }
       setReplyTo(null);
     } catch (err) {
@@ -1609,14 +1652,15 @@ function Chat({
   const finishRecording = guard(async (blob, duration) => {
     if (duration < 0.5) return setRec(null);
     setRec('sending');
-    let sent;
+    let queued;
     try {
-      sent = await conv.send(channel, await encrypt(withReply(await audioMessage(blob, '', duration), replyTo)));
+      queued = queueSend(await encrypt(withReply(await audioMessage(blob, '', duration), replyTo)));
       setReplyTo(null);
     } finally {
       setRec(null);
     }
-    transcribeLater(sent.id, blob, duration, replyTo);
+    // a transcrição só começa depois que o áudio chegou ao servidor (pode demorar se a conexão estiver ruim)
+    queued.delivered.then((sent) => transcribeLater(sent.id, blob, duration, replyTo, Date.now() - queued.cts > 20 * 60_000)).catch(() => {});
   });
 
   // Reprocessar a transcrição de um áudio já enviado/recebido.
@@ -1654,11 +1698,11 @@ function Chat({
     });
   };
 
-  const transcribeLater = (id, blob, duration, reply) => trackTranscription(id, async () => {
+  const transcribeLater = (id, blob, duration, reply, late = false) => trackTranscription(id, async () => {
     try {
       const r = await api.transcribe(blob, behavior.whisper ?? 'normal'); // nível de reconhecimento escolhido nesta conversa
       const text = r.text.trim();
-      if (text) await conv.editMessage(id, await encrypt(withReply(await audioMessage(blob, text, duration, r.segments), reply)));
+      if (text) await conv.editMessage(id, await encrypt(withReply(await audioMessage(blob, text, duration, r.segments), reply)), late || undefined); // 'late': depois de 30 min o servidor só aceita edição marcada
     } catch {
       // sem transcrição (serviço fora do ar, fila cheia...): o áudio já foi enviado
     }
@@ -1954,17 +1998,17 @@ function Chat({
       )}
       <div className="messages" ref={list} onScroll={onScroll} onWheel={stopPin} onTouchStart={stopPin} onPointerDown={stopPin}>
         {hasMore && <p className="older">Carregando mensagens anteriores…</p>}
-        {raw.map((m, i) => {
+        {view.map((m, i) => {
           const parts = partsOf(m);
           const reply = parts?.reply;
-          const prev = raw[i - 1];
-          const head = !prev || prev.from !== m.from || m.ts - prev.ts > GROUP_MS || !!reply;
+          const prev = view[i - 1];
+          const head = !prev || prev.from !== m.from || (m.cts ?? m.ts) - (prev.cts ?? prev.ts) > GROUP_MS || !!reply;
           const isEditing = editing?.id === m.id;
           if (!glowIds.current.has(m.id) && Date.now() - m.ts < 6000) glowIds.current.add(m.id);
           const glow = glowIds.current.has(m.id);
           return (
             <div
-              key={m.id}
+              key={m.cid || m.id}
               id={`msg-${m.id}`}
               data-from={m.from}
               className={`msg${head ? ' head' : ''}${m.from === me ? ' mine' : ''}${selected === m.id ? ' selected' : ''}${glow ? ' glow' : ''}${hitSet.has(m.id) ? ' hit' : ''}${sr?.cur === m.id ? ' hit-cur' : ''}`}
@@ -1974,7 +2018,7 @@ function Chat({
               }}
             >
               <div className="msg-gutter">
-                {head ? <Avatar login={m.from} /> : <time>{new Date(m.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}
+                {head ? <Avatar login={m.from} /> : <time>{new Date(m.cts ?? m.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}
               </div>
               <div className="msg-main">
                 {reply && (
@@ -1986,7 +2030,7 @@ function Chat({
                 {head && (
                   <div className="msg-head">
                     <b className="author">{m.from}</b>
-                    <time>{stamp(m.ts)}</time>
+                    <time>{stamp(m.cts ?? m.ts)}</time>
                   </div>
                 )}
                 {isEditing ? (
@@ -2021,6 +2065,7 @@ function Chat({
                     )}
                   </div>
                 )}
+                {m.pending && <SendStatus item={m.pending} />}
                 {(m.reactions ?? []).length > 0 && (
                   <div className="reactions">
                     {m.reactions.map((r) => (
@@ -2036,7 +2081,7 @@ function Chat({
                     ))}
                   </div>
                 )}
-              {!isEditing && (
+              {!isEditing && !m.pending && (
                 <div className="msg-actions" role="toolbar">
                   <button type="button" title="Reagir" aria-label="Reagir" onClick={() => { setSelected(null); setPicker(picker === m.id ? null : m.id); }}><Icon name="smile" /></button>
                   {parts && <button type="button" title="Responder" aria-label="Responder" onClick={() => startReply(m)}><Icon name="reply" /></button>}
@@ -2292,6 +2337,7 @@ function Messenger({ me, guest, onLogout }) {
   const [online, setOnline] = useState(() => new Set());
   const [idle, setIdle] = useState(() => new Set()); // online mas parado (ausente)
   const wsRef = useRef(null);
+  useEffect(() => { outbox.start(me); return () => outbox.stop(); }, [me]); // retoma os envios que ficaram pendentes
   useEffect(() => () => readerStore.close(), []); // ao sair da conta o leitor não pode ficar aberto para o próximo login
   const [busyLogins, setBusyLogins] = useState(() => new Set()); // amigos com o status "ocupado"
   const [viewers, setViewers] = useState(() => new Set()); // amigos olhando a conversa com você agora (janela em foco)
@@ -2786,6 +2832,7 @@ function Messenger({ me, guest, onLogout }) {
         mascotBus.send = (o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
         if (idleRef.current) ws.send(JSON.stringify({ type: 'idle', idle: true }));
         if (settingsRef.current.busy) ws.send(JSON.stringify({ type: 'busy', busy: true, init: true }));
+        outbox.retryAll();
         viewingSent.current = null; sendViewingRef.current(); // reconectou: o servidor não sabe mais com quem estou
         refresh().catch(() => {});
         chessStore.reload();
@@ -2795,6 +2842,7 @@ function Messenger({ me, guest, onLogout }) {
         if (ev.type === 'mascot') return mascotBus.emit(ev); // mascote dos outros: ~15x/s, fora do estado do React
         if (ev.type === 'fight' || (ev.type === 'p2p' && (ev.signal?.type === 'fsdp' || ev.signal?.type === 'fice'))) return fightBus.emit(ev); // jogo de luta: estado (reserva) e sinais do canal direto
         if (ev.type === 'message') {
+          if (ev.message.cid) outbox.confirm(ev.message); // chegou ao servidor (mesmo que a resposta do POST tenha se perdido)
           setIncoming(ev.message);
           if (ev.message.from !== me) {
             notifyMessageRef.current(ev.message);

@@ -164,6 +164,11 @@ if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'avatar
 if (!db.prepare('PRAGMA table_info(messages)').all().some((c) => c.name === 'edited_at')) {
   db.exec('ALTER TABLE messages ADD COLUMN edited_at INTEGER'); // quando o autor editou o texto (null = nunca)
 }
+if (!db.prepare('PRAGMA table_info(messages)').all().some((c) => c.name === 'cid')) {
+  db.exec('ALTER TABLE messages ADD COLUMN cid TEXT'); // id gerado no navegador: reenviar a mesma mensagem não duplica
+  db.exec('ALTER TABLE messages ADD COLUMN cts INTEGER'); // horário de criação medido no navegador: define a ordem de exibição
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS messages_cid ON messages (conv, from_id, cid) WHERE cid IS NOT NULL');
 if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'email')) {
   db.exec('ALTER TABLE users ADD COLUMN email TEXT');
   db.exec('ALTER TABLE users ADD COLUMN email_verified_at INTEGER'); // null = ainda não confirmou
@@ -347,11 +352,16 @@ const q = {
   deleteMessage: db.prepare('DELETE FROM messages WHERE id = ?'),
   deleteReactionsOfMessage: db.prepare('DELETE FROM reactions WHERE message_id = ?'),
   insertMessage: db.prepare(
-    'INSERT INTO messages (id, conv, channel, from_id, to_id, data, ts) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    'INSERT INTO messages (id, conv, channel, from_id, to_id, data, ts, cid, cts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ),
+  messageByCid: db.prepare(
+    `SELECT m.rowid AS seq, m.id, m.channel, a.login AS "from", b.login AS "to", m.data, m.ts, COALESCE(m.cts, m.ts) AS cts, m.cid, m.edited_at AS edited
+     FROM messages m JOIN users a ON a.id = m.from_id LEFT JOIN users b ON b.id = m.to_id
+     WHERE m.conv = ? AND m.from_id = ? AND m.cid = ?`
   ),
   // `seq` (rowid) é a posição da mensagem na conversa: serve de cursor da paginação e de marca de leitura.
   messagesPage: db.prepare(
-    `SELECT m.rowid AS seq, m.id, m.channel, a.login AS "from", b.login AS "to", m.data, m.ts, m.edited_at AS edited
+    `SELECT m.rowid AS seq, m.id, m.channel, a.login AS "from", b.login AS "to", m.data, m.ts, COALESCE(m.cts, m.ts) AS cts, m.cid, m.edited_at AS edited
      FROM messages m JOIN users a ON a.id = m.from_id LEFT JOIN users b ON b.id = m.to_id
      WHERE m.conv = ? AND m.channel = ? AND m.rowid < ? ORDER BY m.rowid DESC LIMIT ?`
   ),
@@ -917,7 +927,7 @@ app.post('/api/logout', (req, res) => {
   res.json({});
 });
 
-app.get('/api/me', auth, (req, res) => res.json({ login: req.user.login, guest: !!req.user.guest }));
+app.get('/api/me', auth, (req, res) => res.json({ login: req.user.login, guest: !!req.user.guest, now: Date.now() })); // `now`: o navegador acerta o relógio dele por este
 
 // ---------- convite de conversa (usuário provisório, sem cadastro) ----------
 // Quem convida gera um link; quem abrir entra direto na conversa como "convidado-<hash>". O link vale 1 mês e
@@ -1487,6 +1497,13 @@ for (const [base, scope] of MESSAGE_SCOPES) {
     if (typeof data !== 'string' || data === '' || data.length > MAX_CIPHERTEXT) {
       return res.status(400).json({ error: 'Mensagem inválida' });
     }
+    // `cid` (id criado no navegador) torna o envio idempotente: se o cliente repetir o pedido (a resposta se perdeu na rede),
+    // devolvemos a mensagem que já existe em vez de duplicar. `cts` é o horário em que a mensagem foi criada no navegador.
+    const cid = typeof req.body?.cid === 'string' && UUID_RE.test(req.body.cid) ? req.body.cid : null;
+    const nowMs = Date.now();
+    const cts = Number.isFinite(req.body?.cts) ? Math.min(Math.max(Math.floor(req.body.cts), nowMs - 8 * 24 * 3600_000), nowMs + 120_000) : nowMs;
+    const existing = cid ? q.messageByCid.get(conv, req.user.id, cid) : null;
+    if (existing) return res.json({ ...existing, ...(server && { server: server.id }), reactions: [] });
     let fileRow = null;
     if (file !== undefined) {
       fileRow = typeof file === 'string' && UUID_RE.test(file) ? q.fileById.get(file) : null;
@@ -1502,12 +1519,20 @@ for (const [base, scope] of MESSAGE_SCOPES) {
       ...(server && { server: server.id }),
       data,
       ts: Date.now(),
+      cts,
+      ...(cid && { cid }),
       reactions: [],
     };
-    tx(() => {
-      msg.seq = Number(q.insertMessage.run(msg.id, conv, channel, req.user.id, friend ? friend.id : 0, data, msg.ts).lastInsertRowid);
-      if (fileRow) q.linkFile.run(msg.id, fileRow.id);
-    });
+    try {
+      tx(() => {
+        msg.seq = Number(q.insertMessage.run(msg.id, conv, channel, req.user.id, friend ? friend.id : 0, data, msg.ts, cid, cts).lastInsertRowid);
+        if (fileRow) q.linkFile.run(msg.id, fileRow.id);
+      });
+    } catch (err) {
+      const dup = cid && /UNIQUE/i.test(String(err.message)) ? q.messageByCid.get(conv, req.user.id, cid) : null; // duas tentativas ao mesmo tempo
+      if (!dup) throw err;
+      return res.json({ ...dup, ...(server && { server: server.id }), reactions: [] });
+    }
     req.ctx.emit({ type: 'message', message: msg });
     // o push leva o texto ainda cifrado (se couber no limite de ~4 KB do Web Push); o aparelho decifra
     const sealed = data.length <= 2800 ? { data } : {};

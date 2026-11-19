@@ -920,3 +920,8 @@ small.status.busy { color: #e5484d; }
 .voice-reproc { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #8ab4ff; margin-bottom: 2px; }
 .reproc-spinner { width: 12px; height: 12px; flex: none; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50% !important; animation: media-spin .8s linear infinite; }
 .voice-text.reprocessing { opacity: .5; }
+/* status de envio */
+.send-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; font-size: 12px; opacity: .85; }
+.send-status.waiting { color: #d29922; }
+.send-status.failed { color: #e5484d; }
+.send-status button.link { padding: 0; font-size: 12px; text-decoration: underline; }

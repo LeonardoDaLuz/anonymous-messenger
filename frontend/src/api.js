@@ -1,3 +1,4 @@
+import { syncClock } from './clock.js';
 // A sessão vai em cookie HttpOnly: o JS da página nunca enxerga o token.
 let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
@@ -88,7 +89,7 @@ export const api = {
     return res.blob();
   },
   transcribe,
-  me: () => request('GET', '/me'),
+  me: async () => { const t0 = Date.now(); const r = await request('GET', '/me'); syncClock(r.now, t0, Date.now()); return r; },
   avatars: () => request('GET', '/avatars'),
   avatarUrl: (login, v) => `${basePath}/api/avatars/${enc(login)}?v=${v}`,
   removeAvatar: () => request('DELETE', '/avatar'),
@@ -179,6 +180,6 @@ export function convApi(target) {
     setBackground: (data) => request('PUT', bg, { data }),
     clearBackground: () => request('DELETE', bg),
     deleteMessage: (id) => request('DELETE', `${msgs}/${enc(id)}`),
-    send: (channel, data, file) => request('POST', msgs, { channel, data, ...(file && { file }) }),
+    send: (channel, data, file, ids) => request('POST', msgs, { channel, data, ...(file && { file }), ...(ids || {}) }), // ids: { cid, cts } (envio idempotente, vide outbox.js)
   };
 }
