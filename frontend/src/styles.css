@@ -926,3 +926,7 @@ small.status.busy { color: #e5484d; }
 .send-status.failed { color: #e5484d; }
 .send-status button.link { padding: 0; font-size: 12px; text-decoration: underline; }
 .phone-ico { margin-left: 5px; vertical-align: -2px; opacity: .8; flex: none; }
+/* offline */
+.offline-bar { position: fixed; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 1250; display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 13px; color: #fff; background: #b4541a; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.45); pointer-events: none; }
+.offline-bar.back { background: #2f8f4e; }
+.offline-screen { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; }

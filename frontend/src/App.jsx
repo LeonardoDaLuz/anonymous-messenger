@@ -25,6 +25,7 @@ import CameraCapture from './CameraCapture.jsx';
 import ImageEditor from './ImageEditor.jsx';
 import { readerStore, ReaderHost } from './EpubReader.jsx';
 import { outbox } from './outbox.js';
+import { net, useNet } from './net.js';
 import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob, gifAvatarOk } from './avatar.js';
 import { typeIn } from './typewriter.js';
@@ -2835,6 +2836,7 @@ function Messenger({ me, guest, onLogout }) {
     let ws;
     let closed = false;
     let delay = 1000;
+    let retry = 0;
     const connect = () => {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -2842,6 +2844,7 @@ function Messenger({ me, guest, onLogout }) {
       wsRef.current = ws;
       ws.onopen = () => {
         delay = 1000;
+        net.setWs(true);
         mascotBus.send = (o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
         if (idleRef.current) ws.send(JSON.stringify({ type: 'idle', idle: true }));
         if (settingsRef.current.busy) ws.send(JSON.stringify({ type: 'busy', busy: true, init: true }));
@@ -2925,12 +2928,18 @@ function Messenger({ me, guest, onLogout }) {
       ws.onclose = () => {
         mascotBus.send = null;
         if (closed) return;
-        setTimeout(connect, delay);
+        net.setWs(false);
+        // a sessão pode ter expirado (o servidor recusa a conexão): pergunta; só um 401 de verdade leva ao login, rede fora não
+        api.me().catch(() => {});
+        retry = setTimeout(connect, delay);
         delay = Math.min(delay * 2, 30000);
       };
     };
+    // a internet voltou: reconecta já, sem esperar o intervalo
+    const backOnline = () => { if (!closed && ws?.readyState !== 0 && ws?.readyState !== 1) { clearTimeout(retry); delay = 1000; connect(); } };
+    window.addEventListener('online', backOnline);
     connect();
-    return () => { closed = true; ws.close(); };
+    return () => { closed = true; clearTimeout(retry); window.removeEventListener('online', backOnline); ws.close(); };
   }, [me, refresh, loadChannels]);
 
   // conversas sem senha própria usam a padrão: o service worker também precisa dessa chave para decifrar os avisos
@@ -3628,6 +3637,41 @@ function InvitePanel({ setSecret, onChanged }) {
   );
 }
 
+// Tela de espera quando o app abre sem internet e ainda não sabe quem você é (nunca mostra o login por causa disso).
+function OfflineScreen() {
+  return (
+    <div className="offline-screen" role="status">
+      <h2>Sem conexão</h2>
+      <p>Não consegui falar com o servidor. Vou tentar de novo sozinho assim que a internet voltar.</p>
+    </div>
+  );
+}
+
+// Barrinha no canto avisando que está offline (some sozinha quando a conexão volta)
+function OfflineBar() {
+  const n = useNet();
+  const offline = !n.browser || n.ws === false;
+  const [shown, setShown] = useState(false);
+  const [back, setBack] = useState(false);
+  useEffect(() => {
+    if (offline) {
+      setBack(false);
+      const t = setTimeout(() => setShown(true), 1500); // ignora quedas de um instante
+      return () => clearTimeout(t);
+    }
+    if (!shown) return undefined;
+    setBack(true);
+    const t = setTimeout(() => { setShown(false); setBack(false); }, 2500);
+    return () => clearTimeout(t);
+  }, [offline]);
+  if (!shown) return null;
+  return (
+    <div className={`offline-bar${back ? ' back' : ''}`} role="status" aria-live="polite">
+      {back ? '✓ Conectado' : <><i className="reproc-spinner" /> {!n.browser ? 'Sem internet' : 'Sem conexão com o servidor'} · reconectando…</>}
+    </div>
+  );
+}
+
 export default function App() {
   const [me, setMe] = useState(undefined); // undefined = verificando a sessão
   const [guest, setGuest] = useState(false); // convidado: entrou por um link de convite, ainda sem cadastro
@@ -3644,23 +3688,47 @@ export default function App() {
     location.pathname.replace(/\/$/, '').endsWith('/redefinir-senha') ? new URLSearchParams(location.search).get('token') : null
   );
 
-  useEffect(() => {
-    setUnauthorizedHandler(() => setMe(null));
-    api.me().then((r) => { setGuest(!!r.guest); setMe(r.login); }).catch(() => setMe(null));
+  // Só o servidor dizendo "sessão inválida" (401) leva ao login. Sem internet ou com o servidor fora do ar o app continua aberto
+  // (com a barra de "sem conexão") e tenta de novo; sem rede e sem sessão conhecida, mostra uma tela de espera, não a de login.
+  const [bootOffline, setBootOffline] = useState(false);
+  const boot = useCallback(async () => {
+    try {
+      const r = await api.me();
+      try { localStorage.setItem('am:last-session', JSON.stringify({ login: r.login, guest: !!r.guest })); } catch {}
+      setBootOffline(false);
+      setGuest(!!r.guest); setMe(r.login);
+    } catch (err) {
+      if (err.status === 401) { try { localStorage.removeItem('am:last-session'); } catch {} setBootOffline(false); setMe(null); return; }
+      let cached = null;
+      try { cached = JSON.parse(localStorage.getItem('am:last-session')); } catch {}
+      if (cached?.login) { setBootOffline(false); setGuest(!!cached.guest); setMe((cur) => cur ?? cached.login); } // abre com a última sessão conhecida
+      else setBootOffline(true);
+    }
   }, []);
+  useEffect(() => {
+    setUnauthorizedHandler(() => { try { localStorage.removeItem('am:last-session'); } catch {} setMe(null); });
+    boot();
+  }, []);
+  useEffect(() => { // sem sessão conhecida e sem rede: tenta de novo sozinho
+    if (!bootOffline) return undefined;
+    const t = setInterval(boot, 5000);
+    window.addEventListener('online', boot);
+    return () => { clearInterval(t); window.removeEventListener('online', boot); };
+  }, [bootOffline]);
 
   if (!cryptoAvailable) {
     return <p className="error pad">
       Este navegador exige HTTPS ou localhost para usar criptografia (WebCrypto).
     </p>;
   }
-  if (me === undefined) return null;
+  if (me === undefined) return bootOffline ? <OfflineScreen /> : null;
 
   const logout = async () => {
     await disablePush();
     await clearNotifyKeys();
     saveSecrets(me, {});
     await api.logout().catch(() => {});
+    try { localStorage.removeItem('am:last-session'); } catch {}
     setGuest(false);
     setMe(null);
   };
@@ -3672,5 +3740,5 @@ export default function App() {
   }
   if (resetToken && !me) return <ResetPassword token={resetToken} onAuth={signIn} />;
   if (confirmToken && (!me || guest)) return <ConfirmEmail token={confirmToken} onAuth={signIn} />;
-  return me ? <Messenger key={me} me={me} guest={guest} onLogout={logout} /> : <AuthScreen onAuth={signIn} />;
+  return me ? <><Messenger key={me} me={me} guest={guest} onLogout={logout} /><OfflineBar /></> : <AuthScreen onAuth={signIn} />;
 }
