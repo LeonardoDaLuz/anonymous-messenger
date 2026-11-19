@@ -9,7 +9,7 @@ import { speechSupported, setQuiet } from './speech.js';
 export const CLAUDE_KEY = '@claude'; // chave da conversa (um login de verdade nunca começa com @)
 const BASE = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/claude`;
 
-let snap = { allowed: false, ready: false, connected: false, messages: [], live: '', status: { state: 'idle', ahead: 0 }, unread: 0, visible: false };
+let snap = { allowed: false, ready: false, connected: false, messages: [], live: '', status: { state: 'idle', ahead: 0 }, unread: 0, visible: false, queue: [], paused: false };
 const subs = new Set();
 const set = (patch) => { snap = { ...snap, ...(typeof patch === 'function' ? patch(snap) : patch) }; subs.forEach((f) => f()); };
 let abort = null, token = null; // token: { value, exp }
@@ -49,8 +49,8 @@ async function stream(signal, onEvent) {
 }
 
 function onEvent(ev, d) {
-  if (ev === 'state') return set({ messages: d.messages, live: d.live || '', status: d.status, connected: true });
-  if (ev === 'status') return set({ status: d });
+  if (ev === 'state') { set({ messages: d.messages, live: d.live || '', status: d.status, connected: true }); return pump(); }
+  if (ev === 'status') { set({ status: d }); return pump(); }
   if (ev === 'delta') return set((s) => ({ live: d.reset ? '' : s.live + (d.text || '') }));
   if (ev === 'update') return set((s) => ({ messages: s.messages.map((m) => (m.id === d.id ? { ...m, text: d.text } : m)) }));
   if (ev === 'message') {
@@ -63,6 +63,21 @@ function onEvent(ev, d) {
     try { new Notification(d.ok ? 'Claude terminou' : 'Claude parou', { body: 'Veja a resposta no chat.', tag: 'claude-done' }); } catch {}
   }
   return undefined;
+}
+
+// despacha o próximo da fila quando o Claude está livre
+let dispatching = false;
+function pump() {
+  if (dispatching || snap.paused || !snap.connected || snap.status.state !== 'idle' || !snap.queue.length) return;
+  const [next, ...rest] = snap.queue;
+  dispatching = true;
+  set({ queue: rest });
+  call('POST', '/send', { text: next.text })
+    .catch((err) => {
+      if (err.status === 409) set((s) => ({ queue: [next, ...s.queue] })); // ainda ocupado: volta para a frente e espera o próximo aviso de status
+      else set((s) => ({ queue: [next, ...s.queue], paused: true })); // erro de verdade: pausa para a pessoa decidir
+    })
+    .finally(() => { setTimeout(() => { dispatching = false; pump(); }, 400); });
 }
 
 export const claudeStore = {
@@ -92,11 +107,22 @@ export const claudeStore = {
   },
   disconnect() {
     abort?.abort(); abort = null; token = null;
-    snap = { allowed: false, ready: false, connected: false, messages: [], live: '', status: { state: 'idle', ahead: 0 }, unread: 0, visible: false };
+    snap = { allowed: false, ready: false, connected: false, messages: [], live: '', status: { state: 'idle', ahead: 0 }, unread: 0, visible: false, queue: [], paused: false };
     subs.forEach((f) => f());
   },
   setVisible(v) { set({ visible: v, ...(v && { unread: 0 }) }); },
+  // Pedidos enquanto o atual não termina entram numa fila (aqui no navegador) e seguem sozinhos, um por vez. O servidor aceita um
+  // pedido por pessoa de cada vez, então o próximo só sai quando o anterior acaba.
   send: (text) => call('POST', '/send', { text }),
+  submit(text) {
+    if (snap.status.state === 'idle' && !snap.queue.length && !snap.paused) return call('POST', '/send', { text });
+    set((s) => ({ queue: [...s.queue, { id: crypto.randomUUID(), text }] }));
+    pump();
+    return Promise.resolve();
+  },
+  removeQueued: (id) => set((s) => ({ queue: s.queue.filter((q) => q.id !== id) })),
+  clearQueue: () => set({ queue: [], paused: false }),
+  resume() { set({ paused: false }); pump(); },
   async upload(file) { // manda o arquivo cru; devolve { path } (relativo à pasta do projeto)
     const res = await fetch(`${BASE}/upload?name=${encodeURIComponent(file.name)}`, {
       method: 'POST', headers: { Authorization: `Bearer ${await freshToken()}`, 'Content-Type': file.type || 'application/octet-stream' }, body: file,
@@ -105,8 +131,8 @@ export const claudeStore = {
     if (!res.ok) throw new Error(json.error || `Erro ${res.status}`);
     return json;
   },
-  stop: () => call('POST', '/stop', {}),
-  reset: () => call('POST', '/reset', {}),
+  stop: () => { if (snap.queue.length) set({ paused: true }); return call('POST', '/stop', {}); }, // parar o atual também pausa a fila (nada sai sem você ver)
+  reset: () => { set({ queue: [], paused: false }); return call('POST', '/reset', {}); },
 };
 export const useClaude = () => useSyncExternalStore(claudeStore.subscribe, claudeStore.get);
 
@@ -151,12 +177,12 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
   };
   const submit = async () => {
     const t = text.trim();
-    if ((!t && !files.length) || busy || uploading) return;
+    if ((!t && !files.length) || uploading) return;
     const sent = files;
     const msg = [...sent.map((f) => `[arquivo anexado: ${f.path}]`), t || 'Recebeu o arquivo? Veja o que é.'].join('\n');
     setText(''); setFiles([]); stick.current = true;
     if (input.current) input.current.style.height = '';
-    if (!(await run(() => claudeStore.send(msg)))) { setText(t); setFiles(sent); }
+    if (!(await run(() => claudeStore.submit(msg)))) { setText(t); setFiles(sent); } // ocupado: entra na fila e sai sozinho
   };
 
   // Áudio para o Claude: grava no microfone, o backend transcreve (Whisper) e o texto vai como mensagem para ele.
@@ -194,7 +220,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
         const said = (out.text || '').trim();
         if (!said) throw new Error('Não consegui entender o áudio. Tente de novo.');
         stick.current = true;
-        await claudeStore.send(`[áudio transcrito] ${said}`); // o prefixo avisa o Claude que pode haver erros de transcrição
+        await claudeStore.submit(`[áudio transcrito] ${said}`); // o prefixo avisa o Claude que pode haver erros de transcrição
       } catch (e) {
         setError(e.message);
       } finally {
@@ -251,6 +277,17 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
         {c.live && (
           <div className="cl-msg assistant live"><span className="cl-avatar">🤖</span><div className="cl-bubble"><div className="md"><Markdown text={c.live} /></div></div></div>
         )}
+        {c.queue.map((q, i) => (
+          <div key={q.id} className="cl-msg user queued">
+            <div className="cl-bubble">
+              {q.text}
+              <small className="cl-queued"> ⏳ na fila ({i + 1}º){c.paused ? ' · pausada' : ''} <button type="button" className="link" onClick={() => claudeStore.removeQueued(q.id)}>remover</button></small>
+            </div>
+          </div>
+        ))}
+        {c.paused && c.queue.length > 0 && (
+          <div className="cl-note">⏸ Fila pausada. <button type="button" className="link" onClick={() => claudeStore.resume()}>Retomar</button> · <button type="button" className="link" onClick={() => claudeStore.clearQueue()}>Limpar fila</button></div>
+        )}
         {busy && !c.live && (
           <div className="cl-msg assistant"><span className="cl-avatar">🤖</span><div className="cl-bubble typing" aria-label="pensando">{c.status.state === 'queued' ? <small>Esperando a vez ({c.status.ahead} na frente)…</small> : <><i /><i /><i /></>}</div></div>
         )}
@@ -264,7 +301,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
       )}
       <form className="cl-composer" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <input ref={picker} type="file" multiple hidden onChange={(e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) attach(l); }} />
-        {!rec && <button type="button" className="round secondary cl-attach" title="Enviar arquivo para o Claude (até 50 MB)" aria-label="Anexar arquivo" disabled={!c.connected || busy || uploading} onClick={() => picker.current?.click()}>📎</button>}
+        {!rec && <button type="button" className="round secondary cl-attach" title="Enviar arquivo para o Claude (até 50 MB)" aria-label="Anexar arquivo" disabled={!c.connected || uploading} onClick={() => picker.current?.click()}>📎</button>}
         {rec ? (
           <div className="cl-rec" role="status">
             {recording ? (
@@ -274,7 +311,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
         ) : (
           <textarea
             ref={input} rows={1} value={text} disabled={!c.connected} maxLength={20000}
-            placeholder={!c.connected ? 'Conectando ao Claude…' : busy ? 'Claude trabalhando…' : 'Peça algo ao Claude…'}
+            placeholder={!c.connected ? 'Conectando ao Claude…' : busy ? 'Claude trabalhando… o que você enviar entra na fila' : 'Peça algo ao Claude…'}
             onChange={(e) => { setText(e.target.value); e.target.style.height = '0'; e.target.style.height = `${Math.min(e.target.scrollHeight, 200)}px`; }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
           />
@@ -283,7 +320,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
           <button
             type="button" className={`round cl-mic${recording ? ' on' : ''}`} aria-label={recording ? 'Parar e enviar o áudio' : 'Gravar áudio para o Claude'}
             title={recording ? 'Parar e enviar' : 'Gravar um áudio: ele é transcrito (Whisper) e enviado ao Claude como texto'}
-            disabled={!c.connected || (busy && !recording) || rec === 'transcribing' || typeof MediaRecorder === 'undefined'}
+            disabled={!c.connected || rec === 'transcribing' || typeof MediaRecorder === 'undefined'}
             onClick={() => (recording ? stopRec(false) : startRec())}
           >
             {recording ? (
@@ -293,7 +330,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
             )}
           </button>
         ) : (
-          <button type="submit" className="round" title="Enviar" aria-label="Enviar" disabled={!c.connected || busy || uploading || (!text.trim() && !files.length)}>➤</button>
+          <button type="submit" className="round" title={busy ? 'Colocar na fila' : 'Enviar'} aria-label={busy ? 'Colocar na fila' : 'Enviar'} disabled={!c.connected || uploading || (!text.trim() && !files.length)}>{busy ? '⏳' : '➤'}</button>
         )}
       </form>
     </section>

@@ -3209,17 +3209,19 @@ function Messenger({ me, guest, onLogout }) {
         </button>
         <span className="rail-sep" />
         {servers.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            className={`rail-btn${view?.id === s.id ? ' active' : ''}`}
-            style={{ background: s.color }}
-            title={s.name}
-            onClick={() => openServer(s.id)}
-          >
-            <ServerGlyph s={s} />
-            {friendUnread(serverKey(s.id)) > 0 && <span className="badge">{friendUnread(serverKey(s.id))}</span>}
-          </button>
+          <span key={s.id} className="rail-item">
+            <button
+              type="button"
+              className={`rail-btn${view?.id === s.id ? ' active' : ''}`}
+              style={{ background: s.color }}
+              title={friendUnread(serverKey(s.id)) > 0 ? `${s.name} · ${friendUnread(serverKey(s.id))} mensagens novas` : s.name}
+              onClick={() => openServer(s.id)}
+            >
+              <ServerGlyph s={s} />
+            </button>
+            {/* mensagens novas: mesmo selo vermelho dos amigos, ao lado do ícone */}
+            {friendUnread(serverKey(s.id)) > 0 && <span className="badge rail-badge">{friendUnread(serverKey(s.id))}</span>}
+          </span>
         ))}
         {!guest && <button type="button" className="rail-btn add" title="Criar servidor" aria-label="Criar servidor" onClick={() => setCreating(true)}><PlusIcon /></button>}
       </nav>
