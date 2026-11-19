@@ -2052,6 +2052,7 @@ function Chat({
                   <div className="editor">
                     <textarea
                       autoFocus
+                      ref={(el) => { if (el && !el.dataset.placed) { el.dataset.placed = '1'; el.setSelectionRange(el.value.length, el.value.length); } }} // cursor depois do último caractere ao abrir
                       rows={2}
                       value={editing.text}
                       onChange={(e) => setEditing({ ...editing, text: e.target.value })}
