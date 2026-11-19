@@ -771,7 +771,8 @@ function VoiceMessage({ media, pending }) {
         <span className="dur">{fmtDuration(duration)}</span>
         {!media.sound && <button type="button" className="speed" onClick={cycleSpeed} aria-label="Velocidade do áudio" title="Velocidade">{speed}x</button>}
       </div>
-      <p className={`voice-text ${media.transcript ? '' : 'none'}`}>
+      {pending && media.transcript && <small className="voice-reproc" role="status"><i className="reproc-spinner" /> Reprocessando a transcrição…</small>}
+      <p className={`voice-text ${media.transcript ? '' : 'none'}${pending && media.transcript ? ' reprocessing' : ''}`}>
         {media.segments ? words.map(({ w, start }, i) => (
           <span
             key={i}
