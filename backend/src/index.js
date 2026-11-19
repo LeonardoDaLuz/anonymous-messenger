@@ -684,6 +684,15 @@ function setViewing(user, ws, target) {
   refreshViewing(user, old);
   refreshViewing(user, next);
 }
+// Aparelho: cada conexão diz se é celular ou computador (?p=mobile|desktop). Quem só está online em celular(es) aparece com o ícone de celular.
+const mobileNow = new Set();
+function updatePlatform(user) {
+  const set = sockets.get(user.login);
+  const mobile = !!set?.size && [...set].every((w) => w.platform === 'mobile');
+  if (mobile === mobileNow.has(user.login)) return;
+  if (mobile) mobileNow.add(user.login); else mobileNow.delete(user.login);
+  for (const login of watchersOf(user.id)) push(login, { type: 'mobile', login: user.login, mobile });
+}
 // "Ocupado": o usuário força esse status enquanto está online (vale para todos os aparelhos dele; some quando ele fica offline).
 const busyNow = new Set();
 function setBusy(user, busy) {
@@ -1128,6 +1137,7 @@ app.delete('/api/avatar', auth, limitAvatar, (req, res) => {
 app.get('/api/presence', auth, (req, res) => res.json([...watchersOf(req.user.id)].filter((l) => sockets.has(l))));
 app.get('/api/presence/viewing', auth, (req, res) => res.json([...sockets].filter(([, set]) => [...set].some((w) => w.viewing === req.user.login)).map(([l]) => l)));
 app.get('/api/presence/busy', auth, (req, res) => res.json([req.user.login, ...watchersOf(req.user.id)].filter((l) => busyNow.has(l) && sockets.has(l))));
+app.get('/api/presence/mobile', auth, (req, res) => res.json([...watchersOf(req.user.id)].filter((l) => mobileNow.has(l) && sockets.has(l))));
 app.get('/api/presence/idle', auth, (req, res) => res.json([...watchersOf(req.user.id)].filter((l) => idleNow.has(l))));
 app.get('/api/friends', auth, (req, res) => res.json(q.friendsOf.all(req.user.id).map((r) => r.login)));
 app.get('/api/requests', auth, (req, res) => res.json(q.incomingRequests.all(req.user.id).map((r) => r.login)));
@@ -2308,11 +2318,13 @@ server.on('upgrade', (req, socket, head) => {
   if ((sockets.get(session.user.login)?.size ?? 0) >= MAX_SOCKETS_PER_USER) return reject('429 Too Many Requests');
   wss.handleUpgrade(req, socket, head, (ws) => {
     ws.sid = session.sid;
+    ws.platform = new URL(req.url, 'http://x').searchParams.get('p') === 'mobile' ? 'mobile' : 'desktop';
     ws.alive = true;
     const { login } = session.user;
     if (!sockets.has(login)) sockets.set(login, new Set());
     const wasOnline = sockets.get(login).size > 0;
     sockets.get(login).add(ws);
+    updatePlatform(session.user);
     if (offlineTimers.has(login)) { clearTimeout(offlineTimers.get(login)); offlineTimers.delete(login); }
     else if (!wasOnline) announcePresence(session.user, true);
     ws.on('pong', () => { ws.alive = true; });
@@ -2339,10 +2351,11 @@ server.on('upgrade', (req, socket, head) => {
       const set = sockets.get(login);
       set.delete(ws);
       if (wasViewing) refreshViewing(session.user, wasViewing);
-      if (set.size > 0) return updateIdle(session.user);
+      if (set.size > 0) { updatePlatform(session.user); return updateIdle(session.user); }
       sockets.delete(login);
       idleNow.delete(login);
       busyNow.delete(login);
+      mobileNow.delete(login);
       offlineTimers.set(login, setTimeout(() => {
         offlineTimers.delete(login);
         if (!sockets.has(login)) announcePresence(session.user, false);

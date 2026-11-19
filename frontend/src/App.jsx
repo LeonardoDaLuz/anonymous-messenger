@@ -188,6 +188,15 @@ function PasteConfirm({ file, onSend, onCancel }) {
   );
 }
 
+// Este aparelho é um celular/tablet? (o servidor mostra o ícone de celular aos amigos quando você só está online assim)
+const isMobileDevice = () => navigator.userAgentData?.mobile ?? (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+const PhoneIcon = () => (
+  <svg className="phone-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Online no celular">
+    <title>Online no celular</title>
+    <rect x="7" y="2.5" width="10" height="19" rx="2" />
+    <path d="M11 18.5h2" />
+  </svg>
+);
 // "Está olhando esta conversa agora": o amigo está com a janela em foco e a conversa com você aberta.
 const EyeIcon = () => (
   <svg className="eye-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Olhando esta conversa agora">
@@ -1003,7 +1012,7 @@ const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, h
 
 function Chat({
   me, friend, server, canManage, memberCount, channel, channels, unreadCh, onChannel, onCreateChannel, onDeleteChannel,
-  onForward, busy, viewing, secret, secretInput, onSecretChange, incoming, reactionEv, editEv, bgEv, deleteEv, online, pendingShare, onShareDone, readEv, typingEv, behavior, onBehavior, idle, cleared, onBack, onRemove, onBlock, onCall, onP2P, callBusy, label, onRegister,
+  onForward, mobile, busy, viewing, secret, secretInput, onSecretChange, incoming, reactionEv, editEv, bgEv, deleteEv, online, pendingShare, onShareDone, readEv, typingEv, behavior, onBehavior, idle, cleared, onBack, onRemove, onBlock, onCall, onP2P, callBusy, label, onRegister,
 }) {
   const [raw, setRaw] = useState([]);
   // Caixa de saída: o que ainda não chegou ao servidor aparece na conversa já com o status do envio
@@ -1819,7 +1828,7 @@ function Chat({
         {server ? (
           <strong># {channels.find((c) => c.id === channel)?.name ?? 'geral'}<small className={typingLabel ? 'status on' : undefined}>{typingLabel || `${server.name} · ${memberCount ?? '…'} membros`}</small></strong>
         ) : (
-          <strong>{self ? 'Minhas notas' : label ? `${label} · ${friend}` : friend}<small className={self ? undefined : `status${typingLabel ? ' on' : online && busy ? ' busy' : online && !idle ? ' on' : online ? ' away' : ''}`}>{self ? 'só você vê' : typingLabel || (online ? (busy ? 'ocupado' : idle ? 'ausente' : 'online') : 'offline')}{viewing && !self && !server && <EyeIcon />}</small></strong>
+          <strong>{self ? 'Minhas notas' : label ? `${label} · ${friend}` : friend}<small className={self ? undefined : `status${typingLabel ? ' on' : online && busy ? ' busy' : online && !idle ? ' on' : online ? ' away' : ''}`}>{self ? 'só você vê' : typingLabel || (online ? (busy ? 'ocupado' : idle ? 'ausente' : 'online') : 'offline')}{mobile && !self && !server && online && <PhoneIcon />}{viewing && !self && !server && <EyeIcon />}</small></strong>
         )}
          <button type="button" className="link" title="Pesquisar nesta conversa" aria-label="Pesquisar nesta conversa" onClick={openSearch}>
            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
@@ -2341,6 +2350,7 @@ function Messenger({ me, guest, onLogout }) {
   const wsRef = useRef(null);
   useEffect(() => { outbox.start(me); return () => outbox.stop(); }, [me]); // retoma os envios que ficaram pendentes
   useEffect(() => () => readerStore.close(), []); // ao sair da conta o leitor não pode ficar aberto para o próximo login
+  const [mobileLogins, setMobileLogins] = useState(() => new Set()); // amigos online só no celular
   const [busyLogins, setBusyLogins] = useState(() => new Set()); // amigos com o status "ocupado"
   const [viewers, setViewers] = useState(() => new Set()); // amigos olhando a conversa com você agora (janela em foco)
   const [settings, setSettings] = useState(() => loadSettings(me));
@@ -2540,6 +2550,7 @@ function Messenger({ me, guest, onLogout }) {
     setOnline(new Set(on));
     setIdle(new Set(idl));
     api.viewing().then((v) => setViewers(new Set(v))).catch(() => {});
+    api.mobile().then((l) => setMobileLogins(new Set(l))).catch(() => {});
     api.busy().then((l) => { setBusyLogins(new Set(l.filter((x) => x !== me))); if (l.includes(me) && !settingsRef.current.busy) updateSettings({ busy: true }); }).catch(() => {});
     setFriends(f);
     setRequests(r);
@@ -2827,7 +2838,7 @@ function Messenger({ me, guest, onLogout }) {
     const connect = () => {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
-      ws = new WebSocket(`${proto}://${location.host}${basePath}/ws`);
+      ws = new WebSocket(`${proto}://${location.host}${basePath}/ws?p=${isMobileDevice() ? 'mobile' : 'desktop'}`);
       wsRef.current = ws;
       ws.onopen = () => {
         delay = 1000;
@@ -2891,6 +2902,7 @@ function Messenger({ me, guest, onLogout }) {
           if (ev.online && ev.login !== me) onFriendOnlineRef.current(ev.login);
           if (!ev.online) setViewers((s) => { if (!s.has(ev.login)) return s; const n = new Set(s); n.delete(ev.login); return n; });
         }
+        if (ev.type === 'mobile') setMobileLogins((s) => { const n = new Set(s); if (ev.mobile) n.add(ev.login); else n.delete(ev.login); return n; });
         if (ev.type === 'busy') {
           if (ev.login === me) updateSettings({ busy: !!ev.busy }); // outro aparelho meu mudou o status
           else setBusyLogins((s) => { const n = new Set(s); if (ev.busy) n.add(ev.login); else n.delete(ev.login); return n; });
@@ -3323,7 +3335,7 @@ function Messenger({ me, guest, onLogout }) {
           <ClaudeFriend active={active === CLAUDE_KEY} onOpen={() => openChat(CLAUDE_KEY)} />
           {friends.map((f) => (
             <li key={f} className={f === active ? 'active' : ''} onClick={() => openChat(f)}>
-              <span><i className={`presence${online.has(f) ? (busyLogins.has(f) ? ' busy' : idle.has(f) ? ' away' : ' on') : ''}`} title={online.has(f) ? (busyLogins.has(f) ? 'ocupado' : idle.has(f) ? 'ausente' : 'online') : 'offline'} />{invLabels[f] ? `${invLabels[f]} · ${f}` : f}</span>{friendUnread(f) > 0 && <span className="badge">{friendUnread(f)}</span>}
+              <span><i className={`presence${online.has(f) ? (busyLogins.has(f) ? ' busy' : idle.has(f) ? ' away' : ' on') : ''}`} title={online.has(f) ? (busyLogins.has(f) ? 'ocupado' : idle.has(f) ? 'ausente' : 'online') : 'offline'} />{invLabels[f] ? `${invLabels[f]} · ${f}` : f}{online.has(f) && mobileLogins.has(f) && <PhoneIcon />}</span>{friendUnread(f) > 0 && <span className="badge">{friendUnread(f)}</span>}
             </li>
           ))}
         </ul>
@@ -3409,6 +3421,7 @@ function Messenger({ me, guest, onLogout }) {
           online={online.has(active)}
           viewing={viewers.has(active)}
           busy={busyLogins.has(active)}
+          mobile={mobileLogins.has(active)}
           onForward={setForwarding}
           idle={idle.has(active)}
           pendingShare={sharePick?.friend === active ? sharePick : null}
