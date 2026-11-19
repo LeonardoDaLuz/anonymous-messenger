@@ -2249,6 +2249,12 @@ const targetOf = (k) => (isServerKey(k) ? { server: serverIdOf(k) } : { friend: 
 const SERVER_COLORS = ['#5865f2', '#2f6feb', '#1f9d8f', '#3fb950', '#d29922', '#e5484d', '#db61a2', '#a371f7'];
 const initials = (name) => [...name.trim()].slice(0, 2).join('').toUpperCase();
 const serverIcon = (s) => s.icon || initials(s.name);
+// Ícone do servidor: a foto (se o dono colocou uma) ou o emoji/iniciais
+function ServerGlyph({ s }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [s.iconV]);
+  return s.iconV && !broken ? <img className="server-photo" src={api.serverIconUrl(s.id, s.iconV)} alt="" onError={() => setBroken(true)} /> : serverIcon(s);
+}
 
 // Rota na URL (#/amigo/canal ou #/@s/servidor/canal): o refresh volta para a mesma conversa e o botão
 // voltar do aparelho funciona. "@s" sem codificar nunca é um login, pois o login vai codificado.
@@ -3034,6 +3040,23 @@ function Messenger({ me, guest, onLogout }) {
       say(err.message, true);
     }
   };
+  // foto do ícone do servidor (só o dono): JPEG recortado em quadrado, ou GIF dentro do limite (mantém a animação)
+  const pickServerIcon = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file || !view) return;
+    try {
+      const animated = await gifAvatarOk(file);
+      await api.setServerIcon(view.id, animated ? file : await avatarBlob(file));
+      await refresh();
+      if (file.type === 'image/gif' && !animated) say('GIF acima de 1 MB ou 512×512: foi usado só o primeiro quadro (sem animação).');
+    } catch (err) {
+      say(err.message, true);
+    }
+  };
+  const removeServerIcon = async () => {
+    try { await api.removeServerIcon(view.id); await refresh(); } catch (err) { say(err.message, true); }
+  };
   const removeAvatar = async () => {
     try {
       await api.removeAvatar();
@@ -3194,7 +3217,7 @@ function Messenger({ me, guest, onLogout }) {
             title={s.name}
             onClick={() => openServer(s.id)}
           >
-            {serverIcon(s)}
+            <ServerGlyph s={s} />
             {friendUnread(serverKey(s.id)) > 0 && <span className="badge">{friendUnread(serverKey(s.id))}</span>}
           </button>
         ))}
@@ -3254,8 +3277,17 @@ function Messenger({ me, guest, onLogout }) {
         {view ? (
           <>
             <div className="server-head">
-              <span className="server-icon" style={{ background: view.color }}>{serverIcon(view)}</span>
+              {isOwner ? (
+                <label className="server-icon editable" style={{ background: view.color }} title="Trocar o ícone do servidor (foto)">
+                  <ServerGlyph s={view} />
+                  <span className="icon-edit" aria-hidden="true"><Icon name="camera" /></span>
+                  <input type="file" accept="image/*" hidden onChange={pickServerIcon} />
+                </label>
+              ) : (
+                <span className="server-icon" style={{ background: view.color }}><ServerGlyph s={view} /></span>
+              )}
               <strong>{view.name}</strong>
+              {isOwner && view.iconV && <button type="button" className="link" title="Remover a foto do ícone" aria-label="Remover a foto do ícone" onClick={removeServerIcon}><Icon name="close" /></button>}
             </div>
             {info.text && <p className={info.error ? 'error' : 'ok'}>{info.text}</p>}
             <h3 className="side-title">

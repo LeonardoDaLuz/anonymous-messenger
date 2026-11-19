@@ -92,6 +92,15 @@ export const api = {
   me: async () => { const t0 = Date.now(); const r = await request('GET', '/me'); syncClock(r.now, t0, Date.now()); return r; },
   avatars: () => request('GET', '/avatars'),
   avatarUrl: (login, v) => `${basePath}/api/avatars/${enc(login)}?v=${v}`,
+  serverIconUrl: (sid, v) => `${basePath}/api/servers/${enc(sid)}/icon?v=${v}`,
+  setServerIcon: async (sid, blob) => {
+    const res = await fetch(`${basePath}/api/servers/${enc(sid)}/icon`, { method: 'PUT', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob });
+    if (res.status === 401) onUnauthorized();
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || 'Não foi possível enviar o ícone');
+    return json;
+  },
+  removeServerIcon: (sid) => request('DELETE', `/servers/${enc(sid)}/icon`),
   removeAvatar: () => request('DELETE', '/avatar'),
   setAvatar: async (blob) => {
     const res = await fetch(`${basePath}/api/avatar`, { method: 'PUT', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob });

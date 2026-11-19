@@ -169,6 +169,10 @@ if (!db.prepare('PRAGMA table_info(messages)').all().some((c) => c.name === 'cid
   db.exec('ALTER TABLE messages ADD COLUMN cts INTEGER'); // horário de criação medido no navegador: define a ordem de exibição
 }
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS messages_cid ON messages (conv, from_id, cid) WHERE cid IS NOT NULL');
+if (!db.prepare('PRAGMA table_info(servers)').all().some((c) => c.name === 'icon_img')) {
+  db.exec('ALTER TABLE servers ADD COLUMN icon_img BLOB'); // foto do ícone do servidor (JPEG ou GIF); sem foto usa o emoji/iniciais
+  db.exec('ALTER TABLE servers ADD COLUMN icon_v INTEGER'); // versão (data do envio) para o navegador renovar o cache
+}
 if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'email')) {
   db.exec('ALTER TABLE users ADD COLUMN email TEXT');
   db.exec('ALTER TABLE users ADD COLUMN email_verified_at INTEGER'); // null = ainda não confirmou
@@ -436,6 +440,7 @@ const q = {
   ),
   insertServer: db.prepare('INSERT INTO servers (id, name, icon, color, owner_id) VALUES (?, ?, ?, ?, ?)'),
   serverById: db.prepare('SELECT * FROM servers WHERE id = ?'),
+  setServerIcon: db.prepare('UPDATE servers SET icon_img = ?, icon_v = ? WHERE id = ?'),
   deleteServer: db.prepare('DELETE FROM servers WHERE id = ?'),
   notesOf: db.prepare('SELECT n.id, n.parent_id AS parent, n.pos, n.head, n.locked, n.kind, n.col, n.updated_at AS ts, u.login AS by FROM notes n LEFT JOIN users u ON u.id = n.updated_by WHERE n.server_id = ? ORDER BY n.pos'),
   noteById: db.prepare('SELECT n.id, n.parent_id AS parent, n.pos, n.head, n.body, n.locked, n.kind, n.col, n.updated_at AS ts, u.login AS by FROM notes n LEFT JOIN users u ON u.id = n.updated_by WHERE n.id = ? AND n.server_id = ?'),
@@ -466,7 +471,7 @@ const q = {
   chessPurge: db.prepare("DELETE FROM chess_games WHERE (status NOT IN ('invited', 'active') AND updated_at < ?) OR (status = 'invited' AND updated_at < ?) OR (status = 'active' AND updated_at < ?)"),
   deleteServerMembers: db.prepare('DELETE FROM server_members WHERE server_id = ?'),
   serversOf: db.prepare(
-    `SELECT s.id, s.name, s.icon, s.color, o.login AS owner
+    `SELECT s.id, s.name, s.icon, s.color, s.icon_v AS iconV, o.login AS owner
      FROM server_members m JOIN servers s ON s.id = m.server_id JOIN users o ON o.id = s.owner_id
      WHERE m.user_id = ? ORDER BY m.rowid`
   ),
@@ -1670,7 +1675,7 @@ const MAX_SERVER_MEMBERS = 100;
 const MAX_SERVER_NAME = 32;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
 
-const serverInfo = (s) => ({ id: s.id, name: s.name, icon: s.icon, color: s.color, owner: s.owner });
+const serverInfo = (s) => ({ id: s.id, name: s.name, icon: s.icon, color: s.color, owner: s.owner, iconV: s.iconV ?? s.icon_v ?? null });
 const notifyServers = (logins) => {
   for (const login of new Set(logins)) push(login, { type: 'servers' });
 };
@@ -1745,6 +1750,27 @@ app.delete('/api/servers/:sid/members/:login', auth, serverCtx, (req, res) => {
     q.deleteReadsOfUser.run(serverConv(server.id), target.id);
   });
   notifyServers(logins);
+  res.json({});
+});
+
+// Foto do ícone do servidor (como no Discord): só o dono troca; todos os membros veem. JPEG até 100 KB ou GIF (animado ou não) até 1 MB e 512x512.
+app.get('/api/servers/:sid/icon', auth, serverCtx, (req, res) => {
+  const buf = req.ctx.server.icon_img ? Buffer.from(req.ctx.server.icon_img) : null;
+  if (!buf) return res.status(404).json({ error: 'Sem ícone' });
+  res.set({ 'Content-Type': buf.toString('latin1', 0, 3) === 'GIF' ? 'image/gif' : 'image/jpeg', 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff' });
+  res.send(buf);
+});
+app.put('/api/servers/:sid/icon', auth, serverCtx, ownerOnly, limitAvatar, express.raw({ type: () => true, limit: MAX_AVATAR_GIF_BYTES }), (req, res) => {
+  const ok = Buffer.isBuffer(req.body) && ((isJpeg(req.body) && req.body.length <= MAX_AVATAR_BYTES) || isGif(req.body));
+  if (!ok) return res.status(400).json({ error: 'Imagem inválida (JPEG até 100 KB, ou GIF até 1 MB e 512×512)' });
+  const v = Date.now();
+  q.setServerIcon.run(req.body, v, req.ctx.server.id);
+  notifyServers(q.membersOf.all(req.ctx.server.id).map((m) => m.login));
+  res.json({ v });
+});
+app.delete('/api/servers/:sid/icon', auth, serverCtx, ownerOnly, limitAvatar, (req, res) => {
+  q.setServerIcon.run(null, null, req.ctx.server.id);
+  notifyServers(q.membersOf.all(req.ctx.server.id).map((m) => m.login));
   res.json({});
 });
 

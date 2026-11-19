@@ -930,3 +930,11 @@ small.status.busy { color: #e5484d; }
 .offline-bar { position: fixed; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 1250; display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 13px; color: #fff; background: #b4541a; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.45); pointer-events: none; }
 .offline-bar.back { background: #2f8f4e; }
 .offline-screen { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; }
+/* foto do ícone do servidor */
+.server-photo { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
+.server-icon { overflow: hidden; position: relative; }
+.server-icon.editable { cursor: pointer; }
+.server-icon .icon-edit { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); color: #fff; opacity: 0; transition: opacity .15s; }
+.server-icon.editable:hover .icon-edit, .server-icon.editable:focus-within .icon-edit { opacity: 1; }
+.server-icon .icon-edit svg.ico { width: 18px; height: 18px; }
+@media (hover: none) { .server-icon.editable .icon-edit { opacity: .7; } }
