@@ -25,7 +25,7 @@ import CameraCapture from './CameraCapture.jsx';
 import ImageEditor from './ImageEditor.jsx';
 import { readerStore, ReaderHost } from './EpubReader.jsx';
 import { outbox } from './outbox.js';
-import { startScreenRecording, screenRecordingSupported, MAX_SCREEN_SECONDS } from './screenRecorder.js';
+import { screenRec, useScreenRec, screenRecordingSupported } from './screenRecorder.js';
 import { net, useNet } from './net.js';
 import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob, gifAvatarOk } from './avatar.js';
@@ -1565,42 +1565,17 @@ function Chat({
   const [camera, setCamera] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
   const fileInput = useRef(null), galleryInput = useRef(null);
-  // gravação de tela: REC ... Parar (finaliza e envia) / Cancelar (descarta). Sai da conversa = cancela.
-  const [screenRec, setScreenRec] = useState(null); // null | { seconds }
-  const screenRef = useRef(null), screenTimer = useRef(0);
-  const clearScreenTimer = () => { clearInterval(screenTimer.current); screenTimer.current = 0; };
+  // gravação de tela: vive fora do chat (continua se você trocar de conversa) e é enviada à conversa em que começou
+  const activeRec = useScreenRec();
   const beginScreenRec = async (surface) => {
     if (!secret) return setError('Informe a chave da conversa para enviar');
     setError('');
     try {
-      const r = await startScreenRecording(surface, () => finishScreenRec());
-      screenRef.current = r;
-      setScreenRec({ seconds: 0 });
-      screenTimer.current = setInterval(() => {
-        const seconds = Math.floor((Date.now() - r.started) / 1000);
-        setScreenRec({ seconds });
-        if (seconds >= MAX_SCREEN_SECONDS) finishScreenRec();
-      }, 500);
+      await screenRec.start({ key: server ? serverKey(server.id) : friend, channel, surface });
     } catch (err) {
       if (err?.name !== 'NotAllowedError') setError(err.message || 'Não foi possível gravar a tela'); // NotAllowedError = a pessoa fechou a janela de escolha
     }
   };
-  const finishScreenRec = async () => {
-    const r = screenRef.current;
-    if (!r) return;
-    screenRef.current = null;
-    clearScreenTimer();
-    setScreenRec(null);
-    const file = await r.stop();
-    if (file) await sendFiles([file]);
-  };
-  const cancelScreenRec = () => {
-    screenRef.current?.cancel();
-    screenRef.current = null;
-    clearScreenTimer();
-    setScreenRec(null);
-  };
-  useEffect(() => () => { screenRef.current?.cancel(); clearInterval(screenTimer.current); }, []);
   const [imgEditing, setImgEditing] = useState(null); // imagem do chat aberta no editor (data URL)
   const sendImage = async (file) => {
     if (!secret) return;
@@ -2194,14 +2169,6 @@ function Chat({
           <button type="button" className="link" title="Cancelar resposta" aria-label="Cancelar resposta" onClick={() => setReplyTo(null)}><Icon name="close" /></button>
         </div>
       )}
-      {screenRec && (
-        <div className="screenrec" role="status">
-          <i className="rec-dot2" /> <b>REC</b> <span>{fmtTime(screenRec.seconds)}</span>
-          <span className="spacer" />
-          <button type="button" onClick={finishScreenRec} title="Parar a gravação e enviar o vídeo">⏹ Parar e enviar</button>
-          <button type="button" className="secondary" onClick={cancelScreenRec} title="Cancelar: descarta a gravação e não envia nada">✕ Cancelar</button>
-        </div>
-      )}
       <form className="composer" style={touchControls ? { display: 'none' } : undefined} onSubmit={(e) => { setPicker(null); send(e); }} onMouseDown={(e) => { if (e.target.tagName === 'TEXTAREA') setSelected(null); }}>
         <button type="button" className="link emoji-toggle" title="GIFs e emojis" aria-label="GIFs e emojis" disabled={!secret} onClick={() => setPicker((p) => (p === 'compose' ? null : 'compose'))}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z" /></svg>
@@ -2244,7 +2211,7 @@ function Chat({
         <input ref={galleryInput} type="file" hidden accept="image/*,video/*" multiple disabled={!secret} onChange={(e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) sendFiles(l); }} />
         {!rec && (
           <div className="attach-wrap">
-            <button type="button" className="attach attach-btn" title="Anexar: arquivo, galeria, câmera ou gravar a tela" aria-label="Anexar" aria-haspopup="menu" aria-expanded={attachOpen} disabled={!secret || !!screenRec} onClick={() => setAttachOpen((o) => !o)}>📎</button>
+            <button type="button" className="attach attach-btn" title="Anexar: arquivo, galeria, câmera ou gravar a tela" aria-label="Anexar" aria-haspopup="menu" aria-expanded={attachOpen} disabled={!secret || !!activeRec} onClick={() => setAttachOpen((o) => !o)}>📎</button>
             {attachOpen && (
               <>
                 <div className="more-backdrop" onClick={() => setAttachOpen(false)} />
@@ -2514,6 +2481,26 @@ function Messenger({ me, guest, onLogout }) {
     }
     await tconv.send(channel, await encryptText(forwardBody(out), secret, a, b), fid);
   };
+  // Envia a gravação de tela para a conversa em que ela começou (cifra com a chave dessa conversa, mesmo que você já esteja em outra)
+  useEffect(() => {
+    screenRec.setHandler(async (key, channel, file, onProgress) => {
+     try {
+      const secret = secretsRef.current[key] || DEFAULT_SECRET;
+      if (!secret) throw new Error('Defina a chave da conversa antes de enviar a gravação');
+      const [a, b] = isServerKey(key) ? [`server:${serverIdOf(key)}`, `server:${serverIdOf(key)}`] : [me, key];
+      await assertMediaFile(file);
+      const thumb = hasPreview(file) ? await makeThumb(file) : {};
+      const fid = crypto.randomUUID();
+      const tconv = convApi(targetOf(key));
+      await uploadFile(file, fid, await deriveKey(secret, a, b), (part, offset, final) => tconv.putFilePart(fid, channel, offset, final, part), ({ sent }) => onProgress(sent));
+      await tconv.send(channel, await encryptText(JSON.stringify({ k: 'file', id: fid, m: fileMime(file), n: file.name, s: file.size, ...thumb }), secret, a, b), fid);
+      say('Gravação de tela enviada');
+     } catch (err) {
+      say(err.message || 'Não foi possível enviar a gravação de tela', true);
+     }
+    });
+    return () => { screenRec.setHandler(null); screenRec.cancel(); };
+  }, [me]);
   const onlineRef = useRef(new Set()), onlineLoaded = useRef(false);
   onlineRef.current = online;
   // status "ocupado" (forçado por quem está online): vale em todos os aparelhos; o servidor guarda só enquanto a pessoa está online
@@ -3264,6 +3251,7 @@ function Messenger({ me, guest, onLogout }) {
         </div>
       )}
       <ReaderHost />
+      <ScreenRecBar label={(k) => (k === me ? 'Minhas notas' : isServerKey(k) ? `# ${servers.find((x) => serverKey(x.id) === k)?.name ?? 'servidor'}` : invLabels[k] ? `${invLabels[k]} · ${k}` : k)} />
       {forwarding && (
         <ForwardDialog
           friends={friends} servers={servers} me={me} labels={invLabels}
@@ -3749,6 +3737,28 @@ function InvitePanel({ setSecret, onChanged }) {
             </ul>
           )}
         </>
+      )}
+    </div>
+  );
+}
+
+// Barra da gravação de tela (no topo, em qualquer conversa): REC, tempo, para onde vai, e os botões Parar/Cancelar
+function ScreenRecBar({ label }) {
+  const r = useScreenRec();
+  if (!r) return null;
+  const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  return (
+    <div className="screenrec" role="status">
+      {r.phase === 'rec' ? (
+        <>
+          <i className="rec-dot2" /> <b>REC</b> <span>{fmt(r.seconds)}</span>
+          <span className="screenrec-to">enviará para {label(r.key)}</span>
+          <span className="spacer" />
+          <button type="button" onClick={() => screenRec.finish().catch((e) => alert(e.message))} title="Parar a gravação e enviar o vídeo">⏹ Parar e enviar</button>
+          <button type="button" className="secondary" onClick={() => screenRec.cancel()} title="Cancelar: descarta a gravação e não envia nada">✕ Cancelar</button>
+        </>
+      ) : (
+        <><i className="reproc-spinner" /> <span>Enviando a gravação para {label(r.key)}… {r.pct}%</span></>
       )}
     </div>
   );

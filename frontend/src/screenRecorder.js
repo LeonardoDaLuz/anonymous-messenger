@@ -32,3 +32,55 @@ export async function startScreenRecording(surface, onEnded) {
     finished,
   };
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Estado global da gravação: continua mesmo se a pessoa sair da conversa. Ao terminar, o vídeo vai para a conversa em que a gravação
+// COMEÇOU (o App registra a função que envia, com a chave dessa conversa).
+import { useSyncExternalStore } from 'react';
+
+let state = null; // null | { key, channel, phase: 'rec'|'sending', seconds, pct }
+let rec = null, timer = 0, handler = null;
+const subs = new Set();
+const set = (s) => { state = s; subs.forEach((f) => f()); };
+
+export const screenRec = {
+  subscribe: (f) => { subs.add(f); return () => subs.delete(f); },
+  get: () => state,
+  setHandler: (fn) => { handler = fn; }, // async (key, channel, file, onProgress) => void
+  async start({ key, channel, surface }) {
+    if (state) return;
+    const r = await startScreenRecording(surface, () => screenRec.finish());
+    rec = r;
+    set({ key, channel, phase: 'rec', seconds: 0, pct: 0 });
+    timer = setInterval(() => {
+      if (state?.phase !== 'rec') return;
+      const seconds = Math.floor((Date.now() - r.started) / 1000);
+      set({ ...state, seconds });
+      if (seconds >= MAX_SCREEN_SECONDS) screenRec.finish();
+    }, 500);
+  },
+  // Parar: finaliza o vídeo e envia
+  async finish() {
+    if (!state || state.phase !== 'rec' || !rec) return;
+    const { key, channel } = state, r = rec;
+    rec = null;
+    clearInterval(timer);
+    set({ ...state, phase: 'sending', pct: 0 });
+    let error = null;
+    try {
+      const file = await r.stop();
+      if (file && handler) await handler(key, channel, file, (pct) => set({ ...state, pct }));
+    } catch (e) { error = e; }
+    set(null);
+    if (error) throw error;
+  },
+  // Cancelar: descarta tudo, sem enviar
+  cancel() {
+    if (state?.phase === 'sending') return;
+    rec?.cancel();
+    rec = null;
+    clearInterval(timer);
+    set(null);
+  },
+};
+export const useScreenRec = () => useSyncExternalStore(screenRec.subscribe, screenRec.get);

@@ -949,12 +949,13 @@ small.status.busy { color: #e5484d; }
 /* menu de anexos e gravação de tela */
 .attach-wrap { position: relative; display: flex; align-items: center; }
 .attach-btn { background: none; border: 0; color: inherit; }
-.attach-menu { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 21; min-width: 230px; display: flex; flex-direction: column; padding: 4px; background: #2b2d31; border: 1px solid #3a3c42; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+.attach-menu { position: absolute; right: 0; max-width: calc(100vw - 24px); bottom: calc(100% + 8px); z-index: 21; min-width: 230px; display: flex; flex-direction: column; padding: 4px; background: #2b2d31; border: 1px solid #3a3c42; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 .attach-menu button { display: flex; align-items: center; gap: 10px; padding: 9px 12px; background: none; border: 0; border-radius: 6px; color: #e6e6e6; text-align: left; box-shadow: none; text-shadow: none; text-transform: none; }
 .attach-menu button:hover { background: #383a40; }
 .attach-menu svg.ico { width: 20px; height: 20px; }
 .attach-sep { margin: 6px 12px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; opacity: .65; }
-.screenrec { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #3a1d1d; border-top: 2px solid #e5484d; color: #fff; }
+.screenrec { position: fixed; top: 0; left: 0; right: 0; z-index: 1240; display: flex; align-items: center; gap: 10px; padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top)); background: #3a1d1d; border-bottom: 2px solid #e5484d; color: #fff; }
+.screenrec-to { font-size: 12px; opacity: .85; }
 .screenrec .spacer { flex: 1; }
 .screenrec button { padding: 6px 12px; }
 .rec-dot2 { width: 10px; height: 10px; border-radius: 50% !important; background: #e5484d; animation: camblink 1s infinite; }
