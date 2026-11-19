@@ -842,7 +842,7 @@ function saveSecrets(me, secrets) {
   } catch {}
 }
 
-const MAX_RECORDING_SECONDS = 300; // o Whisper na CPU leva ~1x a duração do áudio para transcrever
+const MAX_RECORDING_SECONDS = 20 * 60; // limite de uma mensagem de áudio: 20 minutos (o Whisper na CPU leva ~1x a duração para transcrever)
 const DEFAULT_CHANNELS = [{ id: 'main', name: 'geral' }];
 
 // Emoji do seletor: clique escolhe; segurar (toque) ou botão direito favorita/desfavorita.
@@ -1660,7 +1660,7 @@ function Chat({
       setRec(null);
     }
     // a transcrição só começa depois que o áudio chegou ao servidor (pode demorar se a conexão estiver ruim)
-    queued.delivered.then((sent) => transcribeLater(sent.id, blob, duration, replyTo, Date.now() - queued.cts > 20 * 60_000)).catch(() => {});
+    queued.delivered.then((sent) => transcribeLater(sent.id, blob, duration, replyTo, queued.cts)).catch(() => {});
   });
 
   // Reprocessar a transcrição de um áudio já enviado/recebido.
@@ -1698,11 +1698,13 @@ function Chat({
     });
   };
 
-  const transcribeLater = (id, blob, duration, reply, late = false) => trackTranscription(id, async () => {
+  const transcribeLater = (id, blob, duration, reply, cts = 0) => trackTranscription(id, async () => {
     try {
       const r = await api.transcribe(blob, behavior.whisper ?? 'normal'); // nível de reconhecimento escolhido nesta conversa
       const text = r.text.trim();
-      if (text) await conv.editMessage(id, await encrypt(withReply(await audioMessage(blob, text, duration, r.segments), reply)), late || undefined); // 'late': depois de 30 min o servidor só aceita edição marcada
+      // o servidor só aceita o ajuste automático nos primeiros 30 min; áudios longos (ou envio atrasado) terminam depois disso e entram como edição
+      const late = cts && Date.now() - cts > 25 * 60_000;
+      if (text) await conv.editMessage(id, await encrypt(withReply(await audioMessage(blob, text, duration, r.segments), reply)), late || undefined);
     } catch {
       // sem transcrição (serviço fora do ar, fila cheia...): o áudio já foi enviado
     }

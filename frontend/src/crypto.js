@@ -98,6 +98,7 @@ export async function gifToDataUrl(file) {
 
 // Gravação do microfone -> texto da mensagem (a ser cifrado). `transcript` pode ser vazio.
 export async function audioMessage(blob, transcript, duration, segments, sound) {
+  if (duration > 20 * 60 + 5) throw new Error('Áudio longo demais (máximo 20 minutos)');
   const src = `data:${blob.type.replace(/\s/g, '')};base64,${toB64(await blob.arrayBuffer())}`;
   if (!AUDIO_RE.test(src)) throw new Error('Formato de áudio não suportado');
   if (src.length > 9 * 1024 * 1024) throw new Error('Áudio grande demais');

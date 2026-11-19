@@ -50,7 +50,7 @@ const TRANSCRIBER_URL = process.env.TRANSCRIBER_URL || ''; // serviço Whisper i
 const KLIPY_KEY = process.env.KLIPY_API_KEY || ''; // busca de GIFs; vazio = recurso desligado
 const MAX_GIF_BYTES = 4 * 1024 * 1024;
 const MAX_SEND_GIF_BYTES = 2.5 * 1024 * 1024; // cabe no limite de mídia da mensagem (~3 MB) com folga
-const MAX_AUDIO_BYTES = 6 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 8 * 1024 * 1024; // 20 min de áudio a ~32 kbps ≈ 5 MB
 const MAX_CONCURRENT_TRANSCRIPTIONS = 20; // o serviço processa uma por vez; o resto espera na fila
 
 // ---------- usuários, amizades, bloqueios e sessões (SQLite) ----------
@@ -1572,7 +1572,7 @@ app.post('/api/transcribe', auth, limitTranscribe, express.raw({ type: () => tru
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
       body: req.body,
-      signal: AbortSignal.timeout(level === 'maximo' ? 900_000 : 300_000),
+      signal: AbortSignal.timeout(level === 'maximo' ? 3_600_000 : 1_500_000), // áudios de até 20 min: o Whisper leva ~1x a duração (o nível máximo, bem mais)
     });
     if (r.status === 400) return res.status(400).json({ error: 'Áudio inválido' });
     if (!r.ok) throw new Error(`transcriber ${r.status}`);

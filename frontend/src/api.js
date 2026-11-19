@@ -49,7 +49,7 @@ async function transcribeOnce(blob, level = 'normal') {
     method: 'POST',
     headers: { 'Content-Type': blob.type || 'application/octet-stream' },
     body: blob,
-    signal: AbortSignal.timeout(level === 'maximo' ? 920_000 : 320_000),
+    signal: AbortSignal.timeout(level === 'maximo' ? 3_620_000 : 1_520_000),
   });
   if (res.status === 401) onUnauthorized();
   const json = await res.json().catch(() => ({}));

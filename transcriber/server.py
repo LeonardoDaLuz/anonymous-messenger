@@ -17,7 +17,7 @@ MODEL_MAX = os.environ.get("WHISPER_MODEL_MAX", "medium")  # modelo do nível "m
 LANGUAGE = os.environ.get("WHISPER_LANGUAGE") or None  # None = detecta o idioma sozinho
 BEAM_SIZE = int(os.environ.get("WHISPER_BEAM_SIZE", "1"))  # 1 = guloso, o mais rápido na CPU
 THREADS = int(os.environ.get("WHISPER_THREADS", os.cpu_count() or 4))
-MAX_BYTES = int(os.environ.get("MAX_AUDIO_BYTES", 6 * 1024 * 1024))
+MAX_BYTES = int(os.environ.get("MAX_AUDIO_BYTES", 8 * 1024 * 1024))
 
 # Níveis de reconhecimento (o cliente escolhe por conversa): mais preciso = mais lento.
 #   normal : modelo padrão, busca gulosa (o mais rápido)
