@@ -2200,6 +2200,24 @@ app.post('/api/call/:friend', auth, limitCall, (req, res) => {
   res.json({});
 });
 
+// Sinalização da transmissão de tela ao vivo (WebRTC): o vídeo vai direto do navegador de quem transmite para o de quem assiste; aqui só
+// repassamos o pedido, a oferta/resposta e o ICE, sem guardar nada. Em conversa direta só entre amigos; em servidor, só entre membros dele.
+const LIVE_SIGNALS = new Set(['req', 'offer', 'answer', 'ice', 'end', 'full']);
+app.post('/api/live', auth, limitCall, (req, res) => {
+  const { to, server: sid, type, id, vid, data } = req.body ?? {};
+  const okStr = (v, n) => typeof v === 'string' && v.length > 0 && v.length <= n;
+  if (!LIVE_SIGNALS.has(type) || !okStr(id, 64) || !okStr(to, 100) || (vid !== undefined && !okStr(vid, 64))
+      || (sid !== undefined && !okStr(sid, 64)) || (data !== undefined && JSON.stringify(data).length > MAX_SIGNAL)) {
+    return res.status(400).json({ error: 'Sinal inválido' });
+  }
+  const target = q.userByLogin.get(to);
+  if (!target || target.id === req.user.id) return res.status(404).json({ error: 'Pessoa não encontrada' });
+  const allowed = sid !== undefined ? q.isMember.get(sid, req.user.id) && q.isMember.get(sid, target.id) : q.areFriends.get(req.user.id, target.id);
+  if (!allowed) return res.status(403).json({ error: 'Sem permissão' });
+  push(target.login, { type: 'live', from: req.user.login, ...(sid !== undefined && { server: sid }), signal: { type, id, ...(vid && { vid }), ...(data !== undefined && { data }) } });
+  res.json({});
+});
+
 // Sinalização das transferências de arquivo P2P (WebRTC DataChannel). O servidor só repassa a oferta,
 // o aceite, o SDP e os candidatos ICE; o arquivo vai direto entre os navegadores e nunca passa por aqui.
 // Para "Minhas notas" (friend = você) o sinal chega a todos os seus outros aparelhos/abas.

@@ -60,6 +60,19 @@ export function mediaOf(text) {
     return null;
   }
   if (text === '{"k":"nudge"}') return { kind: 'nudge' }; // "chamar atenção" (balança a tela de quem recebe)
+  if (text.startsWith('{"k":"live"')) { // transmissão de tela ao vivo: {k:'live', id, e:1 quando acabou}
+    try { const o = JSON.parse(text); if (o.k === 'live' && UUID_RE.test(o.id)) return { kind: 'live', id: o.id, ended: o.e === 1 }; } catch {}
+    return null;
+  }
+  if (text.startsWith('{"k":"loc"')) { // localização: {k:'loc', lat, lng, acc}
+    try {
+      const o = JSON.parse(text);
+      if (o.k === 'loc' && Number.isFinite(o.lat) && Number.isFinite(o.lng) && Math.abs(o.lat) <= 90 && Math.abs(o.lng) <= 180) {
+        return { kind: 'location', lat: o.lat, lng: o.lng, acc: Number.isFinite(o.acc) && o.acc >= 0 ? Math.round(o.acc) : 0 };
+      }
+    } catch {}
+    return null;
+  }
   if (text.startsWith('{"k":"file"')) {
     try {
       const o = JSON.parse(text);
@@ -188,7 +201,7 @@ export const withReply = (body, reply) => (reply ? JSON.stringify({ k: 'reply', 
 // Trecho curto do corpo, para mostrar na resposta.
 export function previewOf(body) {
   const media = mediaOf(body);
-  if (media) return media.kind === 'nudge' ? 'Chamou a atenção' : media.kind === 'audio' ? 'Mensagem de áudio' : media.kind === 'video' ? 'Vídeo' : media.kind === 'file' ? `Arquivo: ${media.file.name}` : 'Imagem';
+  if (media) return media.kind === 'live' ? 'Transmissão de tela' : media.kind === 'location' ? 'Localização' : media.kind === 'nudge' ? 'Chamou a atenção' : media.kind === 'audio' ? 'Mensagem de áudio' : media.kind === 'video' ? 'Vídeo' : media.kind === 'file' ? `Arquivo: ${media.file.name}` : 'Imagem';
   return body.replace(/\s+/g, ' ').trim().slice(0, 100);
 }
 

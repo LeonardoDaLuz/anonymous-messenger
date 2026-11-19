@@ -171,6 +171,8 @@ async function previewOfPush(p) {
       try { const o = JSON.parse(text); if (o.k === 'reply' && typeof o.b === 'string') text = o.b; } catch {}
     }
     if (text === '{"k":"nudge"}') return '📳 Chamou sua atenção';
+    if (text.startsWith('{"k":"live"')) return '🔴 Transmissão de tela ao vivo';
+    if (text.startsWith('{"k":"loc"')) return '📍 Localização';
     if (text.startsWith('{"k":"audio"')) return '🎤 Áudio';
     if (text.startsWith('{"k":"file"')) return /"m":"video\//.test(text) ? '🎬 Vídeo' : /"m":"image\//.test(text) ? '📷 Imagem' : '📎 Arquivo';
     if (/^data:image\//.test(text)) return '📷 Imagem';

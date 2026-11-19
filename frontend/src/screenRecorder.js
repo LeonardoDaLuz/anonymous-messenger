@@ -7,28 +7,55 @@ const TYPES = [
 export const screenRecordingSupported = () => !!navigator.mediaDevices?.getDisplayMedia && typeof MediaRecorder !== 'undefined';
 export const MAX_SCREEN_SECONDS = 10 * 60; // ~1,5 Mbps: 10 min ≈ 110 MB (cabe no limite de 200 MB para tocar no app)
 
+// Captura da tela (e do microfone, se pedido). Devolve um MediaStream com o vídeo da tela e UM áudio: o da aba/sistema (se o navegador deu),
+// o do microfone, ou os dois misturados. `cleanup()` solta tela, microfone e o mixador de áudio.
 // surface: 'browser' (aba) | 'window' (janela) | 'monitor' (tela inteira): dica para o navegador já abrir naquela aba da janela de escolha
-export async function startScreenRecording(surface, onEnded) {
-  const stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: surface, frameRate: 15 }, audio: true });
+export async function captureDisplay(surface, mic) {
+  const display = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: surface, frameRate: 30 }, audio: true });
+  let micStream = null, ac = null, micDenied = false, audio = display.getAudioTracks();
+  if (mic) {
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch { micDenied = true; } // sem permissão do microfone: segue só com o que a tela tem
+    if (micStream) {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      const dest = ac.createMediaStreamDestination();
+      if (audio.length) ac.createMediaStreamSource(new MediaStream(audio)).connect(dest);
+      ac.createMediaStreamSource(micStream).connect(dest);
+      audio = dest.stream.getAudioTracks();
+    }
+  }
+  const stream = new MediaStream([...display.getVideoTracks(), ...audio]);
+  const cleanup = () => {
+    display.getTracks().forEach((t) => t.stop());
+    micStream?.getTracks().forEach((t) => t.stop());
+    try { ac?.close(); } catch {}
+  };
+  return { stream, display, cleanup, micDenied };
+}
+
+export async function startScreenRecording(surface, onEnded, { mic = false } = {}) {
+  const cap = await captureDisplay(surface, mic);
   const pick = TYPES.find(([t]) => MediaRecorder.isTypeSupported(t));
-  if (!pick) { stream.getTracks().forEach((t) => t.stop()); throw new Error('Este navegador não grava vídeo'); }
-  const mr = new MediaRecorder(stream, { mimeType: pick[0], videoBitsPerSecond: 1_500_000, audioBitsPerSecond: 64_000 });
+  if (!pick) { cap.cleanup(); throw new Error('Este navegador não grava vídeo'); }
+  const mr = new MediaRecorder(cap.stream, { mimeType: pick[0], videoBitsPerSecond: 1_500_000, audioBitsPerSecond: 64_000 });
   const chunks = [];
   let cancelled = false, done = null;
   mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   const finished = new Promise((resolve) => {
     mr.onstop = () => {
-      stream.getTracks().forEach((t) => t.stop());
+      cap.cleanup();
       resolve(cancelled || !chunks.length ? null : new File(chunks, `gravacao-de-tela.${pick[2]}`, { type: pick[1] })); // tipo sem ";codecs=", como o app espera
     };
   });
   // o usuário clicou em "Parar de compartilhar" no aviso do navegador: encerra e envia o que foi gravado
-  stream.getVideoTracks()[0].addEventListener('ended', () => { if (mr.state !== 'inactive') { mr.stop(); onEnded?.(); } });
+  cap.display.getVideoTracks()[0].addEventListener('ended', () => { if (mr.state !== 'inactive') { mr.stop(); onEnded?.(); } });
   mr.start(1000);
   return {
     started: Date.now(),
+    micDenied: cap.micDenied,
     stop() { if (mr.state !== 'inactive') mr.stop(); return (done ||= finished); },
-    cancel() { cancelled = true; if (mr.state !== 'inactive') mr.stop(); else stream.getTracks().forEach((t) => t.stop()); },
+    cancel() { cancelled = true; if (mr.state !== 'inactive') mr.stop(); else cap.cleanup(); },
     finished,
   };
 }
@@ -102,11 +129,11 @@ export const screenRec = {
   subscribe: (f) => { subs.add(f); return () => subs.delete(f); },
   get: () => state,
   setHandler: (fn) => { handler = fn; }, // async (key, channel, file, onProgress) => void (não lança: mostra os próprios erros)
-  async start({ key, channel, surface }) {
+  async start({ key, channel, surface, mic }) {
     if (state) return;
-    const r = await startScreenRecording(surface, () => screenRec.finish());
+    const r = await startScreenRecording(surface, () => screenRec.finish(), { mic });
     rec = r;
-    set({ key, channel, phase: 'rec', seconds: 0, pct: 0 });
+    set({ key, channel, phase: 'rec', seconds: 0, pct: 0, micDenied: r.micDenied });
     timer = setInterval(() => {
       if (state?.phase !== 'rec') return;
       const seconds = Math.floor((Date.now() - r.started) / 1000);

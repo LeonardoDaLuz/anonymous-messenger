@@ -27,6 +27,8 @@ import { readerStore, ReaderHost } from './EpubReader.jsx';
 import { outbox } from './outbox.js';
 import { screenRec, useScreenRec, screenRecordingSupported } from './screenRecorder.js';
 import ScreenRecReview from './ScreenRecReview.jsx';
+import { live, useLive } from './live.js';
+import { LiveBlock, LocationCard, LocationConfirm } from './LiveUI.jsx';
 import { net, useNet } from './net.js';
 import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob, gifAvatarOk } from './avatar.js';
@@ -1568,14 +1570,48 @@ function Chat({
   const fileInput = useRef(null), galleryInput = useRef(null);
   // gravação de tela: vive fora do chat (continua se você trocar de conversa) e é enviada à conversa em que começou
   const activeRec = useScreenRec();
+  const [recMic, setRecMic] = useState(() => localStorage.getItem('am:rec-mic') === '1'); // incluir o microfone ao gravar/transmitir
+  const toggleMic = (on) => { setRecMic(on); try { localStorage.setItem('am:rec-mic', on ? '1' : '0'); } catch {} };
+  const liveState = useLive();
   const beginScreenRec = async (surface) => {
     if (!secret) return setError('Informe a chave da conversa para enviar');
     setError('');
     try {
-      await screenRec.start({ key: server ? serverKey(server.id) : friend, channel, surface });
+      await screenRec.start({ key: server ? serverKey(server.id) : friend, channel, surface, mic: recMic });
+      if (screenRec.get()?.micDenied) setError('Sem permissão do microfone: gravando só o som da tela');
     } catch (err) {
       if (err?.name !== 'NotAllowedError') setError(err.message || 'Não foi possível gravar a tela'); // NotAllowedError = a pessoa fechou a janela de escolha
     }
+  };
+  // transmissão ao vivo: o bloco aparece na conversa e quem quiser clica em "Assistir"
+  const beginLive = async (surface) => {
+    if (!secret) return setError('Informe a chave da conversa para transmitir');
+    if (self) return setError('A transmissão ao vivo é para conversas com outras pessoas');
+    setError('');
+    try {
+      const r = await live.start({ key: server ? serverKey(server.id) : friend, channel, server: server?.id, surface, mic: recMic });
+      if (r?.micDenied) setError('Sem permissão do microfone: transmitindo só o som da tela');
+    } catch (err) {
+      if (err?.name !== 'NotAllowedError') setError(err.message || 'Não foi possível transmitir a tela');
+    }
+  };
+  // localização: pede ao navegador, mostra o ponto no mapa e só envia depois de confirmar
+  const [locConfirm, setLocConfirm] = useState(null);
+  const [locating, setLocating] = useState(false);
+  const shareLocation = () => {
+    if (!secret) return setError('Informe a chave da conversa para enviar');
+    if (!navigator.geolocation) return setError('Este navegador não consegue obter a localização');
+    setError(''); setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => { setLocating(false); setLocConfirm({ lat: Math.round(pos.coords.latitude * 1e6) / 1e6, lng: Math.round(pos.coords.longitude * 1e6) / 1e6, acc: Math.round(pos.coords.accuracy || 0) }); },
+      (err) => { setLocating(false); setError(err.code === 1 ? 'Permissão de localização negada' : err.code === 3 ? 'Não consegui obter a localização a tempo' : 'Não foi possível obter a localização'); },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
+    );
+  };
+  const sendLocation = async () => {
+    const loc = locConfirm;
+    setLocConfirm(null);
+    if (loc) { queueSend(await encrypt(withReply(JSON.stringify({ k: 'loc', lat: loc.lat, lng: loc.lng, acc: loc.acc }), replyTo))); setReplyTo(null); }
   };
   const [imgEditing, setImgEditing] = useState(null); // imagem do chat aberta no editor (data URL)
   const sendImage = async (file) => {
@@ -1820,6 +1856,8 @@ function Chat({
     if (plain[m.id] == null) return <em className="locked">🔒 chave incorreta</em>;
     const p = messageOf(plain[m.id]).body;
     const media = mediaOf(p);
+    if (media?.kind === 'live') return <LiveBlock media={media} m={m} me={me} server={server?.id} />;
+    if (media?.kind === 'location') return <LocationCard media={media} />;
     if (media?.kind === 'nudge') return <em className="nudge-line">📳 {m.from === me ? 'Você chamou' : `${m.from} chamou`} a atenção!</em>;
     if (media?.kind === 'audio') {
       const ov = trOv[ovKey(m)]; // transcrição refeita neste navegador (áudio de outra pessoa)
@@ -2123,7 +2161,7 @@ function Chat({
                   <button type="button" title="Reagir" aria-label="Reagir" onClick={() => { setSelected(null); setPicker(picker === m.id ? null : m.id); }}><Icon name="smile" /></button>
                   {parts && <button type="button" title="Responder" aria-label="Responder" onClick={() => startReply(m)}><Icon name="reply" /></button>}
                   {parts && mediaOf(parts.body)?.kind === 'audio' && !mediaOf(parts.body).sound && !transcribing.has(m.id) && <button type="button" title="Reprocessar a transcrição" aria-label="Reprocessar a transcrição" onClick={() => setReprocessing({ m, parts })}><Icon name="refresh" /></button>}
-                  {parts && mediaOf(parts.body)?.kind !== 'nudge' && <button type="button" title="Encaminhar" aria-label="Encaminhar" onClick={() => onForward?.({ body: parts.body, source: { conv, secret, saltA, saltB } })}><Icon name="forward" /></button>}
+                  {parts && !['nudge', 'live'].includes(mediaOf(parts.body)?.kind) && <button type="button" title="Encaminhar" aria-label="Encaminhar" onClick={() => onForward?.({ body: parts.body, source: { conv, secret, saltA, saltB } })}><Icon name="forward" /></button>}
                   {canEdit(m) && <button type="button" title="Editar" aria-label="Editar" onClick={() => startEdit(m)}><Icon name="edit" /></button>}
                   {canDelete(m) && <button type="button" className="danger" title="Apagar" aria-label="Apagar" onClick={() => remove(m)}><Icon name="trash" /></button>}
                 </div>
@@ -2224,12 +2262,26 @@ function Chat({
                   {!!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined' && (
                     <button type="button" role="menuitem" onClick={() => setCamera(true)}><Icon name="camera" /> <span>Câmera (foto ou vídeo)</span></button>
                   )}
+                  {!!navigator.geolocation && (
+                    <button type="button" role="menuitem" onClick={shareLocation}>📍 <span>Localização (Google Maps)</span></button>
+                  )}
                   {screenRecordingSupported() && (
                     <>
                       <p className="attach-sep">⏺ Gravar a tela</p>
                       <button type="button" role="menuitem" onClick={() => beginScreenRec('browser')}><span>Aba do navegador</span></button>
                       <button type="button" role="menuitem" onClick={() => beginScreenRec('window')}><span>Janela</span></button>
                       <button type="button" role="menuitem" onClick={() => beginScreenRec('monitor')}><span>Tela inteira</span></button>
+                      {!self && (
+                        <>
+                          <p className="attach-sep">🔴 Transmitir a tela ao vivo</p>
+                          <button type="button" role="menuitem" disabled={!!liveState.broadcast} onClick={() => beginLive('browser')}><span>Aba do navegador</span></button>
+                          <button type="button" role="menuitem" disabled={!!liveState.broadcast} onClick={() => beginLive('window')}><span>Janela</span></button>
+                          <button type="button" role="menuitem" disabled={!!liveState.broadcast} onClick={() => beginLive('monitor')}><span>Tela inteira</span></button>
+                        </>
+                      )}
+                      <label className="attach-check" onClick={(e) => e.stopPropagation()}>
+                        <input type="checkbox" checked={recMic} onChange={(e) => toggleMic(e.target.checked)} /> 🎤 <span>Incluir o microfone (gravar ou transmitir)</span>
+                      </label>
                     </>
                   )}
                 </div>
@@ -2264,6 +2316,8 @@ function Chat({
       </form>
       {touchControls && <TouchPad onClose={() => setTouch(false)} />}
       {reprocessing && <ReprocessDialog current={behavior.whisper ?? 'normal'} onCancel={() => setReprocessing(null)} onPick={(level) => reprocess(reprocessing.m, reprocessing.parts, level)} />}
+      {locConfirm && <LocationConfirm loc={locConfirm} onSend={sendLocation} onCancel={() => setLocConfirm(null)} />}
+      {locating && <div className="media-status" role="status"><span className="spinner" /> Obtendo sua localização…</div>}
       {pasted && <PasteConfirm file={pasted} onCancel={() => setPasted(null)} onSend={() => { const f = pasted; setPasted(null); sendImage(f); }} />}
       {imgEditing && (
         <ImageEditor
@@ -2482,6 +2536,29 @@ function Messenger({ me, guest, onLogout }) {
     }
     await tconv.send(channel, await encryptText(forwardBody(out), secret, a, b), fid);
   };
+  // Transmissão ao vivo: anuncia no chat (mensagem-bloco) e, ao parar, marca como encerrada
+  useEffect(() => {
+    const ctx = (key) => {
+      const secret = secretsRef.current[key] || DEFAULT_SECRET;
+      if (!secret) throw new Error('Defina a chave da conversa antes de transmitir');
+      const [a, b] = isServerKey(key) ? [`server:${serverIdOf(key)}`, `server:${serverIdOf(key)}`] : [me, key];
+      return { secret, a, b, tconv: convApi(targetOf(key)) };
+    };
+    live.setMe(me);
+    live.setHandlers({
+      announce: async (key, channel, id) => {
+        const { secret, a, b, tconv } = ctx(key);
+        return (await tconv.send(channel, await encryptText(JSON.stringify({ k: 'live', id }), secret, a, b))).id;
+      },
+      end: async (key, messageId, id, startedAt) => {
+        if (!messageId) return;
+        const { secret, a, b, tconv } = ctx(key);
+        const late = Date.now() - (startedAt || Date.now()) > 25 * 60_000; // depois de 30 min o servidor só aceita edição marcada
+        await tconv.editMessage(messageId, await encryptText(JSON.stringify({ k: 'live', id, e: 1 }), secret, a, b), late || undefined);
+      },
+    });
+    return () => live.reset();
+  }, [me]);
   // Envia a gravação de tela para a conversa em que ela começou (cifra com a chave dessa conversa, mesmo que você já esteja em outra)
   useEffect(() => {
     screenRec.setHandler(async (key, channel, file, onProgress) => {
@@ -2686,7 +2763,7 @@ function Messenger({ me, guest, onLogout }) {
     // áudio recebido toca sozinho enquanto a tela está ligada (com ela apagada o navegador não deixa)
     if (media?.kind === 'audio' && beh.audio && document.visibilityState === 'visible') return playAudio(media.src, m.from);
     if (!beh.speak || media?.kind === 'nudge') return;
-    const said = media ? (media.kind === 'audio' ? (media.transcript || 'enviou um áudio') : media.kind === 'video' ? 'enviou um vídeo' : media.kind === 'file' ? 'enviou um arquivo' : 'enviou uma imagem') : inner;
+    const said = media ? (media.kind === 'live' ? 'começou a transmitir a tela' : media.kind === 'location' ? 'enviou a localização' : media.kind === 'audio' ? (media.transcript || 'enviou um áudio') : media.kind === 'video' ? 'enviou um vídeo' : media.kind === 'file' ? 'enviou um arquivo' : 'enviou uma imagem') : inner;
     speak(me, m.from, said);
   }, [me]);
   // respostas do Claude (Anon Builder) também são lidas em voz alta quando a voz está ligada no chat dele.
@@ -2719,7 +2796,7 @@ function Messenger({ me, guest, onLogout }) {
     const salt = `server:${m.server}`;
     const plain = secret && (await (m.server ? decryptText(m.data, secret, salt, salt) : decryptText(m.data, secret, me, m.from)));
     const inner = plain && messageOf(plain).body;
-    const text = !inner ? 'Nova mensagem 🔒' : mediaOf(inner)?.kind === 'nudge' ? '📳 Chamou sua atenção' : mediaOf(inner)?.kind === 'video' ? '🎬 Vídeo' : mediaOf(inner)?.kind === 'audio' ? '🎤 Áudio' : mediaOf(inner)?.kind === 'file' ? '📎 Arquivo' : mediaOf(inner) ? '📷 Imagem' : inner;
+    const text = !inner ? 'Nova mensagem 🔒' : mediaOf(inner)?.kind === 'nudge' ? '📳 Chamou sua atenção' : mediaOf(inner)?.kind === 'live' ? '🔴 Transmissão de tela ao vivo' : mediaOf(inner)?.kind === 'location' ? '📍 Localização' : mediaOf(inner)?.kind === 'video' ? '🎬 Vídeo' : mediaOf(inner)?.kind === 'audio' ? '🎤 Áudio' : mediaOf(inner)?.kind === 'file' ? '📎 Arquivo' : mediaOf(inner) ? '📷 Imagem' : inner;
     const chName = (m.server || m.channel !== 'main') && channelsByRef.current[key]?.find((c) => c.id === m.channel)?.name;
     const place = m.server ? serversRef.current.find((s) => s.id === m.server)?.name ?? 'Servidor' : m.from;
     notify(chName ? `${place} · #${chName}` : place, {
@@ -2926,6 +3003,7 @@ function Messenger({ me, guest, onLogout }) {
       }; // ao reconectar, ressincroniza (inclui quem está online)
       ws.onmessage = (e) => {
         const ev = JSON.parse(e.data);
+        if (ev.type === 'live') return live.onEvent(ev); // transmissão de tela ao vivo (WebRTC)
         if (ev.type === 'mascot') return mascotBus.emit(ev); // mascote dos outros: ~15x/s, fora do estado do React
         if (ev.type === 'fight' || (ev.type === 'p2p' && (ev.signal?.type === 'fsdp' || ev.signal?.type === 'fice'))) return fightBus.emit(ev); // jogo de luta: estado (reserva) e sinais do canal direto
         if (ev.type === 'message') {

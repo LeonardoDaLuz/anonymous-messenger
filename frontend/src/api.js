@@ -161,6 +161,7 @@ export const api = {
   chessKo: (id, loser) => request('POST', `/chess/games/${enc(id)}/resign`, { ko: true, loser }), // luta: informa quem perdeu por nocaute
   chessMove: (id, move) => request('POST', `/chess/games/${enc(id)}/move`, { move }),
   chessDraw: (id, action) => request('POST', `/chess/games/${enc(id)}/draw`, { action }), // offer | accept | decline
+  liveSignal: (body) => request('POST', '/live', body), // { to, server?, type, id, vid?, data? }
   callSignal: (friend, type, data) => request('POST', `/call/${enc(friend)}`, { type, data }),
   p2pSignal: (friend, body) => request('POST', `/p2p/${enc(friend)}`, body),
   pushKey: () => request('GET', '/push/key'),
