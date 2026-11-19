@@ -991,3 +991,7 @@ small.status.busy { color: #e5484d; }
 .loc-card iframe { width: 100%; height: 220px; border: 0; border-radius: 8px; background: #222; }
 .loc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; }
 .loc-confirm { width: min(92vw, 400px); }
+/* caixas de áudio na gravação/transmissão */
+.audio-toggles { display: inline-flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.rec-opt { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.rec-opt input:disabled + * , .rec-opt:has(input:disabled) { opacity: .55; cursor: not-allowed; }

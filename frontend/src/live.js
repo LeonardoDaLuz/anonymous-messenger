@@ -30,14 +30,14 @@ const watchers = new Map(); // espectador: liveId -> { pc, vid, to, server, pend
 const sendSignal = (body) => api.liveSignal(body).catch(() => {});
 
 // ---------------------------------------------------------------- transmissor
-async function start({ key, channel, server, surface, mic }) {
+async function start({ key, channel, server, surface }) {
   if (state.broadcast) throw new Error('Você já está transmitindo');
-  cap = await captureDisplay(surface, mic);
+  cap = await captureDisplay(surface);
   const id = rid();
   const [video] = cap.stream.getVideoTracks();
   if (video) video.contentHint = 'detail'; // tela: prioriza nitidez ao invés de fluidez
   cap.display.getVideoTracks()[0].addEventListener('ended', () => stop()); // "Parar de compartilhar" do navegador
-  set({ broadcast: { id, key, channel, server, startedAt: Date.now(), stream: cap.stream, viewers: 0, messageId: null } });
+  set({ broadcast: { id, key, channel, server, startedAt: Date.now(), stream: cap.stream, viewers: 0, messageId: null, audio: audioView() } });
   try {
     const messageId = await handlers.announce(key, channel, id);
     if (state.broadcast?.id === id) set({ broadcast: { ...state.broadcast, messageId } });
@@ -47,6 +47,10 @@ async function start({ key, channel, server, surface, mic }) {
   }
   return { micDenied: cap.micDenied };
 }
+
+const audioView = () => ({ mic: cap.mic, desktop: cap.desktop, hasDesktop: cap.hasDesktop, micDenied: cap.micDenied });
+async function setMic(on) { if (!cap) return; await cap.setMic(on); if (state.broadcast) set({ broadcast: { ...state.broadcast, audio: audioView() } }); }
+function setDesktop(on) { if (!cap) return; cap.setDesktop(on); if (state.broadcast) set({ broadcast: { ...state.broadcast, audio: audioView() } }); }
 
 function teardown() {
   for (const { pc } of peers.values()) { try { pc.close(); } catch {} }
@@ -174,7 +178,7 @@ export const live = {
   get: () => state,
   setHandlers: (h) => { handlers = { ...handlers, ...h }; },
   setMe: (login) => { me = login; },
-  start, stop, watch, leave, onEvent, reset,
+  start, stop, setMic, setDesktop, watch, leave, onEvent, reset,
   get me() { return me; },
 };
 export const useLive = () => useSyncExternalStore(live.subscribe, live.get);

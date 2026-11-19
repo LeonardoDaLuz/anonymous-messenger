@@ -1,6 +1,21 @@
 import { useEffect, useRef } from 'react';
 import { live, useLive } from './live.js';
 
+// Caixas de microfone / áudio do computador, valem na hora durante a gravação ou a transmissão (a última escolha fica memorizada)
+export function AudioToggles({ audio, onMic, onDesktop }) {
+  if (!audio) return null;
+  return (
+    <span className="audio-toggles">
+      <label className="rec-opt" title={audio.micDenied ? 'Sem permissão do microfone neste navegador' : 'Liga/desliga o seu microfone'}>
+        <input type="checkbox" checked={audio.mic} disabled={audio.micDenied} onChange={(e) => onMic(e.target.checked)} /> 🎤 Microfone
+      </label>
+      <label className="rec-opt" title={audio.hasDesktop ? 'Liga/desliga o som da aba ou do computador' : 'O navegador não trouxe o som da tela: na janela de escolha, marque “Compartilhar áudio”'}>
+        <input type="checkbox" checked={audio.hasDesktop && audio.desktop} disabled={!audio.hasDesktop} onChange={(e) => onDesktop(e.target.checked)} /> 🔊 Áudio do computador
+      </label>
+    </span>
+  );
+}
+
 // Bloco da transmissão de tela ao vivo dentro do chat. Clicar no vídeo abre em tela cheia.
 export function LiveBlock({ media, m, me, server }) {
   const st = useLive();
@@ -28,6 +43,7 @@ export function LiveBlock({ media, m, me, server }) {
         <div className="live-bar">
           <b>🔴 Você está transmitindo a tela</b>
           <span>{st.broadcast.viewers === 1 ? '1 pessoa assistindo' : `${st.broadcast.viewers} pessoas assistindo`}</span>
+          <AudioToggles audio={st.broadcast.audio} onMic={(on) => live.setMic(on)} onDesktop={(on) => live.setDesktop(on)} />
           <span className="spacer" />
           <button type="button" className="secondary" onClick={fullscreen} title="Tela cheia">⛶</button>
           <button type="button" className="danger" onClick={() => live.stop()}>⏹ Parar transmissão</button>

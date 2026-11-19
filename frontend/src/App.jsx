@@ -28,7 +28,7 @@ import { outbox } from './outbox.js';
 import { screenRec, useScreenRec, screenRecordingSupported } from './screenRecorder.js';
 import ScreenRecReview from './ScreenRecReview.jsx';
 import { live, useLive } from './live.js';
-import { LiveBlock, LocationCard, LocationConfirm } from './LiveUI.jsx';
+import { LiveBlock, LocationCard, LocationConfirm, AudioToggles } from './LiveUI.jsx';
 import { net, useNet } from './net.js';
 import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob, gifAvatarOk } from './avatar.js';
@@ -1570,15 +1570,13 @@ function Chat({
   const fileInput = useRef(null), galleryInput = useRef(null);
   // gravação de tela: vive fora do chat (continua se você trocar de conversa) e é enviada à conversa em que começou
   const activeRec = useScreenRec();
-  const [recMic, setRecMic] = useState(() => localStorage.getItem('am:rec-mic') === '1'); // incluir o microfone ao gravar/transmitir
-  const toggleMic = (on) => { setRecMic(on); try { localStorage.setItem('am:rec-mic', on ? '1' : '0'); } catch {} };
   const liveState = useLive();
   const beginScreenRec = async (surface) => {
     if (!secret) return setError('Informe a chave da conversa para enviar');
     setError('');
     try {
-      await screenRec.start({ key: server ? serverKey(server.id) : friend, channel, surface, mic: recMic });
-      if (screenRec.get()?.micDenied) setError('Sem permissão do microfone: gravando só o som da tela');
+      await screenRec.start({ key: server ? serverKey(server.id) : friend, channel, surface }); // microfone/áudio do computador: caixas na barra de gravação
+      if (screenRec.get()?.audio?.micDenied) setError('Sem permissão do microfone: gravando só o som da tela');
     } catch (err) {
       if (err?.name !== 'NotAllowedError') setError(err.message || 'Não foi possível gravar a tela'); // NotAllowedError = a pessoa fechou a janela de escolha
     }
@@ -1589,7 +1587,7 @@ function Chat({
     if (self) return setError('A transmissão ao vivo é para conversas com outras pessoas');
     setError('');
     try {
-      const r = await live.start({ key: server ? serverKey(server.id) : friend, channel, server: server?.id, surface, mic: recMic });
+      const r = await live.start({ key: server ? serverKey(server.id) : friend, channel, server: server?.id, surface });
       if (r?.micDenied) setError('Sem permissão do microfone: transmitindo só o som da tela');
     } catch (err) {
       if (err?.name !== 'NotAllowedError') setError(err.message || 'Não foi possível transmitir a tela');
@@ -2279,9 +2277,6 @@ function Chat({
                           <button type="button" role="menuitem" disabled={!!liveState.broadcast} onClick={() => beginLive('monitor')}><span>Tela inteira</span></button>
                         </>
                       )}
-                      <label className="attach-check" onClick={(e) => e.stopPropagation()}>
-                        <input type="checkbox" checked={recMic} onChange={(e) => toggleMic(e.target.checked)} /> 🎤 <span>Incluir o microfone (gravar ou transmitir)</span>
-                      </label>
                     </>
                   )}
                 </div>
@@ -3834,6 +3829,7 @@ function ScreenRecBar({ label }) {
         <>
           <i className="rec-dot2" /> <b>REC</b> <span>{fmt(r.seconds)}</span>
           <span className="screenrec-to">enviará para {label(r.key)}</span>
+          <AudioToggles audio={r.audio} onMic={(on) => screenRec.setMic(on)} onDesktop={(on) => screenRec.setDesktop(on)} />
           <span className="spacer" />
           <button type="button" onClick={() => screenRec.finish().catch((e) => alert(e.message))} title="Parar a gravação e enviar o vídeo">⏹ Parar e enviar</button>
           <button type="button" className="secondary" onClick={() => screenRec.cancel()} title="Cancelar: descarta a gravação e não envia nada">✕ Cancelar</button>
