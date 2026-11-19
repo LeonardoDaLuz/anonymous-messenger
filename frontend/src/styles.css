@@ -912,3 +912,7 @@ small.status.busy { color: #e5484d; }
 .epub-chip-open { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .epub-chip-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .epub-chip-close { opacity: .7; border-left: 1px solid #3a3c42 !important; }
+/* nível do Whisper */
+.opt-select { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.opt-select select { width: 100%; }
+.opt-select small { opacity: .75; }

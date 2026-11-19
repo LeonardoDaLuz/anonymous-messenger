@@ -43,12 +43,12 @@ async function putPart(path, blob) {
 }
 
 // O áudio vai cru (não JSON) para o backend repassar ao Whisper; ele não é guardado lá.
-async function transcribeOnce(blob) {
-  const res = await fetch(`${basePath}/api/transcribe`, {
+async function transcribeOnce(blob, level = 'normal') {
+  const res = await fetch(`${basePath}/api/transcribe?level=${enc(level)}`, {
     method: 'POST',
     headers: { 'Content-Type': blob.type || 'application/octet-stream' },
     body: blob,
-    signal: AbortSignal.timeout(320_000),
+    signal: AbortSignal.timeout(level === 'maximo' ? 920_000 : 320_000),
   });
   if (res.status === 401) onUnauthorized();
   const json = await res.json().catch(() => ({}));
@@ -59,12 +59,12 @@ async function transcribeOnce(blob) {
 // Fila: os áudios deste aparelho são transcritos um por vez, na ordem; se o serviço estiver ocupado
 // ou falhar, tenta de novo (até 3 vezes) em vez de desistir.
 let transcribeQueue = Promise.resolve();
-function transcribe(blob) {
+function transcribe(blob, level = 'normal') {
   const job = transcribeQueue.then(async () => {
     let lastErr;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        return await transcribeOnce(blob);
+        return await transcribeOnce(blob, level);
       } catch (err) {
         lastErr = err;
         if (err.status && ![502, 503].includes(err.status)) break; // erro definitivo (áudio inválido, sem login...)

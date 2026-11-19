@@ -9,7 +9,7 @@ import ErrorBoundary from './ErrorBoundary.jsx';
 import { useCall } from './useCall.js';
 import { blockUpdate } from './updater.js';
 import { disablePush, enablePush, notify, notifyLocal, syncPush } from './push.js';
-import { loadSettings, saveSettings, shouldNotifyOnline, markNotifiedOnline } from './settings.js';
+import { loadSettings, saveSettings, shouldNotifyOnline, markNotifiedOnline, loadTranscriptOverrides, saveTranscriptOverrides } from './settings.js';
 import { embedOf, splitLinks } from './embeds.js';
 import { Markdown, hasMarkdown } from './markdown.jsx';
 import { htmlToMarkdown } from './htmlToMd.js';
@@ -59,6 +59,7 @@ function Avatar({ login, size = 40 }) {
 const ICON = {
   camera: 'M9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z',
   forward: 'M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z',
+  refresh: 'M17.65 6.35A7.96 7.96 0 0012 4a8 8 0 108 8h-2a6 6 0 11-1.76-4.24L13 11h7V4l-2.35 2.35z',
   smile: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z',
   reply: 'M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z',
   edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
@@ -100,6 +101,38 @@ function ForwardDialog({ friends, servers, me, labels, onCancel, onSend }) {
           <button type="button" className="secondary" onClick={onCancel} disabled={!!busy}>Cancelar</button>
           <button type="button" onClick={go} disabled={!picked.length || !!busy}>{busy ? 'Encaminhando…' : `Encaminhar${picked.length ? ` (${picked.length})` : ''} ➤`}</button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// Níveis de reconhecimento do Whisper (escolhidos por conversa): mais preciso = mais lento (a transcrição roda em CPU).
+const WHISPER_LEVELS = [
+  { id: 'normal', name: 'Rápido (padrão)', info: 'O mais rápido; bom para áudios claros.' },
+  { id: 'alto', name: 'Alto', info: 'Mais fiel, com um pouco mais de tempo de espera.' },
+  { id: 'maximo', name: 'Máximo', info: 'Modelo maior: o mais preciso, mas pode levar vários minutos em áudios longos.' },
+];
+
+// Escolha do nível para refazer a transcrição de um áudio.
+function ReprocessDialog({ current, onPick, onCancel }) {
+  useEffect(() => {
+    const key = (e) => { if (e.key === 'Escape') onCancel(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+  return (
+    <div className="share-overlay" onClick={onCancel}>
+      <div className="share-box" role="dialog" aria-label="Reprocessar transcrição" onClick={(e) => e.stopPropagation()}>
+        <h3>Reprocessar a transcrição</h3>
+        <p className="share-what">Escolha a qualidade. Níveis maiores demoram mais, e o texto atual é substituído quando terminar.</p>
+        <ul className="forward-list">
+          {WHISPER_LEVELS.map((l) => (
+            <li key={l.id} onClick={() => onPick(l.id)}>
+              <span><b>{l.name}</b>{l.id === current && ' · nível desta conversa'}<br /><small>{l.info}</small></span>
+            </li>
+          ))}
+        </ul>
+        <div className="paste-actions"><button type="button" className="secondary" onClick={onCancel}>Cancelar</button></div>
       </div>
     </div>
   );
@@ -1585,9 +1618,44 @@ function Chat({
     transcribeLater(sent.id, blob, duration, replyTo);
   });
 
+  // Reprocessar a transcrição de um áudio já enviado/recebido.
+  // Áudio meu: a mensagem é editada com o texto novo. Áudio de outra pessoa: não dá para editar, então o texto novo fica só neste navegador.
+  const [reprocessing, setReprocessing] = useState(null); // { m, parts }
+  const [trOv, setTrOv] = useState(() => loadTranscriptOverrides(me));
+  const ovKey = (m) => `${server ? server.id : friend}:${m.id}`;
+  const dataUrlBlob = (src) => {
+    const [head, b64] = src.split(',');
+    const bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: /^data:([^;,]+)/.exec(head)?.[1] || 'audio/webm' });
+  };
+  const reprocess = (m, parts, level) => {
+    setReprocessing(null);
+    const media = mediaOf(parts.body);
+    if (media?.kind !== 'audio') return;
+    trackTranscription(m.id, async () => {
+      try {
+        const r = await api.transcribe(dataUrlBlob(media.src), level);
+        const text = r.text.trim();
+        if (!text) return setError('Não consegui reconhecer fala neste áudio');
+        const segs = Array.isArray(r.segments) ? r.segments : [];
+        if (m.from === me) {
+          const o = JSON.parse(parts.body);
+          o.t = text.slice(0, 5000);
+          if (segs.length) o.s = segs; else delete o.s;
+          await conv.editMessage(m.id, await encrypt(withReply(JSON.stringify(o), parts.reply)), true); // vale a qualquer hora; fica marcada como editada
+        } else {
+          setTrOv((cur) => { const n = { ...cur }; delete n[ovKey(m)]; n[ovKey(m)] = { t: text.slice(0, 5000), s: segs }; saveTranscriptOverrides(me, n); return n; });
+        }
+      } catch (err) {
+        setError(err.message);
+      }
+    });
+  };
+
   const transcribeLater = (id, blob, duration, reply) => trackTranscription(id, async () => {
     try {
-      const r = await api.transcribe(blob);
+      const r = await api.transcribe(blob, behavior.whisper ?? 'normal'); // nível de reconhecimento escolhido nesta conversa
       const text = r.text.trim();
       if (text) await conv.editMessage(id, await encrypt(withReply(await audioMessage(blob, text, duration, r.segments), reply)));
     } catch {
@@ -1665,7 +1733,10 @@ function Chat({
     const p = messageOf(plain[m.id]).body;
     const media = mediaOf(p);
     if (media?.kind === 'nudge') return <em className="nudge-line">📳 {m.from === me ? 'Você chamou' : `${m.from} chamou`} a atenção!</em>;
-    if (media?.kind === 'audio') return <VoiceMessage media={media} pending={transcribing.has(m.id)} />;
+    if (media?.kind === 'audio') {
+      const ov = trOv[ovKey(m)]; // transcrição refeita neste navegador (áudio de outra pessoa)
+      return <VoiceMessage media={ov ? { ...media, transcript: ov.t, segments: ov.s } : media} pending={transcribing.has(m.id)} />;
+    }
     if (!media) {
       const embed = embedOf(p);
       return <>{hasMarkdown(p) ? <Markdown text={p} /> : <Linkified text={p} />}{embed && <EmbedCard embed={embed} />}</>;
@@ -1815,6 +1886,13 @@ function Chat({
               <input type="checkbox" checked={!!behavior.audio} onChange={(e) => onBehavior({ audio: e.target.checked })} />
               <span>Ler mensagens de áudio automaticamente</span>
             </label>
+            <label className="opt opt-select">
+              <span>Qualidade da transcrição dos áudios</span>
+              <select value={behavior.whisper ?? 'normal'} onChange={(e) => onBehavior({ whisper: e.target.value })}>
+                {WHISPER_LEVELS.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </select>
+              <small>{WHISPER_LEVELS.find((l) => l.id === (behavior.whisper ?? 'normal'))?.info} Vale para os áudios que você envia nesta conversa.</small>
+            </label>
             <label className="opt">
               <input type="checkbox" checked={behavior.noSonic ?? true} onChange={(e) => onBehavior({ noSonic: e.target.checked })} />
               <span>Desativar o Sonic (mascote, TV, raio e bolinha)</span>
@@ -1961,6 +2039,7 @@ function Chat({
                 <div className="msg-actions" role="toolbar">
                   <button type="button" title="Reagir" aria-label="Reagir" onClick={() => { setSelected(null); setPicker(picker === m.id ? null : m.id); }}><Icon name="smile" /></button>
                   {parts && <button type="button" title="Responder" aria-label="Responder" onClick={() => startReply(m)}><Icon name="reply" /></button>}
+                  {parts && mediaOf(parts.body)?.kind === 'audio' && !mediaOf(parts.body).sound && !transcribing.has(m.id) && <button type="button" title="Reprocessar a transcrição" aria-label="Reprocessar a transcrição" onClick={() => setReprocessing({ m, parts })}><Icon name="refresh" /></button>}
                   {parts && mediaOf(parts.body)?.kind !== 'nudge' && <button type="button" title="Encaminhar" aria-label="Encaminhar" onClick={() => onForward?.({ body: parts.body, source: { conv, secret, saltA, saltB } })}><Icon name="forward" /></button>}
                   {canEdit(m) && <button type="button" title="Editar" aria-label="Editar" onClick={() => startEdit(m)}><Icon name="edit" /></button>}
                   {canDelete(m) && <button type="button" className="danger" title="Apagar" aria-label="Apagar" onClick={() => remove(m)}><Icon name="trash" /></button>}
@@ -2082,6 +2161,7 @@ function Chat({
         )}
       </form>
       {touchControls && <TouchPad onClose={() => setTouch(false)} />}
+      {reprocessing && <ReprocessDialog current={behavior.whisper ?? 'normal'} onCancel={() => setReprocessing(null)} onPick={(level) => reprocess(reprocessing.m, reprocessing.parts, level)} />}
       {pasted && <PasteConfirm file={pasted} onCancel={() => setPasted(null)} onSend={() => { const f = pasted; setPasted(null); sendImage(f); }} />}
       {imgEditing && (
         <ImageEditor

@@ -1542,11 +1542,12 @@ app.post('/api/transcribe', auth, limitTranscribe, express.raw({ type: () => tru
   }
   transcribing++;
   try {
-    const r = await fetch(`${TRANSCRIBER_URL}/transcribe`, {
+    const level = ['normal', 'alto', 'maximo'].includes(req.query.level) ? req.query.level : 'normal'; // nível de reconhecimento escolhido na conversa
+    const r = await fetch(`${TRANSCRIBER_URL}/transcribe?level=${level}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
       body: req.body,
-      signal: AbortSignal.timeout(300_000),
+      signal: AbortSignal.timeout(level === 'maximo' ? 900_000 : 300_000),
     });
     if (r.status === 400) return res.status(400).json({ error: 'Áudio inválido' });
     if (!r.ok) throw new Error(`transcriber ${r.status}`);
