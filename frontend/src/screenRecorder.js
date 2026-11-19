@@ -34,19 +34,74 @@ export async function startScreenRecording(surface, onEnded) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// Estado global da gravação: continua mesmo se a pessoa sair da conversa. Ao terminar, o vídeo vai para a conversa em que a gravação
-// COMEÇOU (o App registra a função que envia, com a chave dessa conversa).
+// Corte (crop) do vídeo gravado: o vídeo é tocado de novo, só a área escolhida é desenhada num canvas e esse canvas (mais o áudio) é
+// regravado. Acontece em tempo real: um vídeo de 2 min leva uns 2 min para cortar, e a aba precisa ficar aberta e visível.
+// rect: { x, y, w, h } em frações (0 a 1) do vídeo.
+export async function cropVideo(file, rect, durationHint, onProgress, signal) {
+  const url = URL.createObjectURL(file);
+  const v = document.createElement('video');
+  v.playsInline = true; v.preload = 'auto'; v.src = url;
+  let ac = null;
+  const cleanup = () => { URL.revokeObjectURL(url); try { ac?.close(); } catch {} };
+  try {
+    await new Promise((resolve, reject) => { v.onloadedmetadata = resolve; v.onerror = () => reject(new Error('Não foi possível abrir o vídeo para cortar')); });
+    const W = v.videoWidth, H = v.videoHeight;
+    const even = (n) => Math.max(2, Math.round(n / 2) * 2); // codecs de vídeo gostam de tamanhos pares
+    const sx = Math.min(W - 2, Math.max(0, Math.round(rect.x * W))), sy = Math.min(H - 2, Math.max(0, Math.round(rect.y * H)));
+    const sw = Math.min(W - sx, even(rect.w * W)), sh = Math.min(H - sy, even(rect.h * H));
+    const k = Math.min(1, 1280 / sw);
+    const canvas = document.createElement('canvas');
+    canvas.width = even(sw * k); canvas.height = even(sh * k);
+    const ctx = canvas.getContext('2d');
+    const out = canvas.captureStream(30);
+    try { // o áudio do vídeo entra na gravação sem tocar no alto-falante (não vai para o destino do AudioContext)
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      const dest = ac.createMediaStreamDestination();
+      ac.createMediaElementSource(v).connect(dest);
+      dest.stream.getAudioTracks().forEach((t) => out.addTrack(t));
+      await ac.resume();
+    } catch { /* sem áudio no corte */ }
+    const pick = TYPES.find(([t]) => MediaRecorder.isTypeSupported(t));
+    if (!pick) throw new Error('Este navegador não grava vídeo');
+    const mr = new MediaRecorder(out, { mimeType: pick[0], videoBitsPerSecond: 1_500_000, audioBitsPerSecond: 64_000 });
+    const chunks = [];
+    mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    let aborted = false;
+    const done = new Promise((resolve) => {
+      mr.onstop = () => resolve(aborted || !chunks.length ? null : new File(chunks, `gravacao-de-tela-cortada.${pick[2]}`, { type: pick[1] }));
+    });
+    const total = () => (Number.isFinite(v.duration) && v.duration > 0 ? v.duration : durationHint || 0);
+    const draw = () => {
+      if (aborted || v.ended) return;
+      ctx.drawImage(v, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      if (total()) onProgress?.(Math.min(99, Math.floor((v.currentTime / total()) * 100)));
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(draw); else requestAnimationFrame(draw);
+    };
+    signal?.addEventListener('abort', () => { aborted = true; v.pause(); if (mr.state !== 'inactive') mr.stop(); });
+    v.onended = () => { ctx.drawImage(v, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height); setTimeout(() => { if (mr.state !== 'inactive') mr.stop(); }, 300); };
+    mr.start(500);
+    await v.play();
+    draw();
+    return await done;
+  } finally {
+    cleanup();
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Estado global da gravação: continua mesmo se a pessoa sair da conversa. Ao parar, abre a tela de corte (revisão); depois o vídeo vai para
+// a conversa em que a gravação COMEÇOU (o App registra a função que envia, com a chave dessa conversa).
 import { useSyncExternalStore } from 'react';
 
-let state = null; // null | { key, channel, phase: 'rec'|'sending', seconds, pct }
-let rec = null, timer = 0, handler = null;
+let state = null; // null | { key, channel, phase: 'rec'|'review'|'cropping'|'sending', seconds, pct, file? }
+let rec = null, timer = 0, handler = null, abortCrop = null;
 const subs = new Set();
 const set = (s) => { state = s; subs.forEach((f) => f()); };
 
 export const screenRec = {
   subscribe: (f) => { subs.add(f); return () => subs.delete(f); },
   get: () => state,
-  setHandler: (fn) => { handler = fn; }, // async (key, channel, file, onProgress) => void
+  setHandler: (fn) => { handler = fn; }, // async (key, channel, file, onProgress) => void (não lança: mostra os próprios erros)
   async start({ key, channel, surface }) {
     if (state) return;
     const r = await startScreenRecording(surface, () => screenRec.finish());
@@ -59,24 +114,46 @@ export const screenRec = {
       if (seconds >= MAX_SCREEN_SECONDS) screenRec.finish();
     }, 500);
   },
-  // Parar: finaliza o vídeo e envia
+  // Parar: finaliza a gravação e abre a tela de corte
   async finish() {
     if (!state || state.phase !== 'rec' || !rec) return;
-    const { key, channel } = state, r = rec;
+    const r = rec;
     rec = null;
     clearInterval(timer);
-    set({ ...state, phase: 'sending', pct: 0 });
-    let error = null;
-    try {
-      const file = await r.stop();
-      if (file && handler) await handler(key, channel, file, (pct) => set({ ...state, pct }));
-    } catch (e) { error = e; }
-    set(null);
-    if (error) throw error;
+    const seconds = state.seconds;
+    set({ ...state, phase: 'review' });
+    const file = await r.stop();
+    if (!file) return set(null);
+    set({ ...state, phase: 'review', file, seconds });
   },
-  // Cancelar: descarta tudo, sem enviar
+  // Da tela de corte: rect = área escolhida (frações) ou null para enviar o vídeo inteiro
+  async confirm(rect) {
+    if (!state || state.phase !== 'review' || !state.file) return;
+    let file = state.file;
+    const { key, channel, seconds } = state;
+    const full = !rect || (rect.x < 0.005 && rect.y < 0.005 && rect.w > 0.99 && rect.h > 0.99);
+    if (!full) {
+      const ctl = new AbortController();
+      abortCrop = ctl;
+      set({ ...state, phase: 'cropping', pct: 0 });
+      try {
+        file = await cropVideo(file, rect, seconds, (pct) => state?.phase === 'cropping' && set({ ...state, pct }), ctl.signal);
+      } catch (err) {
+        abortCrop = null;
+        set({ ...state, phase: 'review', pct: 0 });
+        throw err;
+      }
+      abortCrop = null;
+      if (!file) return set(null); // cancelado durante o corte
+    }
+    set({ ...state, phase: 'sending', pct: 0, file: undefined });
+    if (handler) await handler(key, channel, file, (pct) => set({ ...state, pct }));
+    set(null);
+  },
+  // Cancelar/descartar: apaga tudo, sem enviar (durante o envio já não dá)
   cancel() {
     if (state?.phase === 'sending') return;
+    abortCrop?.abort(); abortCrop = null;
     rec?.cancel();
     rec = null;
     clearInterval(timer);

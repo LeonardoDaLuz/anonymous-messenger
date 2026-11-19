@@ -26,6 +26,7 @@ import ImageEditor from './ImageEditor.jsx';
 import { readerStore, ReaderHost } from './EpubReader.jsx';
 import { outbox } from './outbox.js';
 import { screenRec, useScreenRec, screenRecordingSupported } from './screenRecorder.js';
+import ScreenRecReview from './ScreenRecReview.jsx';
 import { net, useNet } from './net.js';
 import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob, gifAvatarOk } from './avatar.js';
@@ -2501,6 +2502,7 @@ function Messenger({ me, guest, onLogout }) {
     });
     return () => { screenRec.setHandler(null); screenRec.cancel(); };
   }, [me]);
+  const recLabel = (k) => (k === me ? 'Minhas notas' : isServerKey(k) ? `# ${servers.find((x) => serverKey(x.id) === k)?.name ?? 'servidor'}` : invLabels[k] ? `${invLabels[k]} · ${k}` : k);
   const onlineRef = useRef(new Set()), onlineLoaded = useRef(false);
   onlineRef.current = online;
   // status "ocupado" (forçado por quem está online): vale em todos os aparelhos; o servidor guarda só enquanto a pessoa está online
@@ -3251,7 +3253,8 @@ function Messenger({ me, guest, onLogout }) {
         </div>
       )}
       <ReaderHost />
-      <ScreenRecBar label={(k) => (k === me ? 'Minhas notas' : isServerKey(k) ? `# ${servers.find((x) => serverKey(x.id) === k)?.name ?? 'servidor'}` : invLabels[k] ? `${invLabels[k]} · ${k}` : k)} />
+      <ScreenRecReview label={recLabel} />
+      <ScreenRecBar label={recLabel} />
       {forwarding && (
         <ForwardDialog
           friends={friends} servers={servers} me={me} labels={invLabels}
@@ -3745,7 +3748,7 @@ function InvitePanel({ setSecret, onChanged }) {
 // Barra da gravação de tela (no topo, em qualquer conversa): REC, tempo, para onde vai, e os botões Parar/Cancelar
 function ScreenRecBar({ label }) {
   const r = useScreenRec();
-  if (!r) return null;
+  if (!r || r.phase === 'review') return null; // na revisão (corte) quem aparece é a tela de corte
   const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   return (
     <div className="screenrec" role="status">
@@ -3756,6 +3759,12 @@ function ScreenRecBar({ label }) {
           <span className="spacer" />
           <button type="button" onClick={() => screenRec.finish().catch((e) => alert(e.message))} title="Parar a gravação e enviar o vídeo">⏹ Parar e enviar</button>
           <button type="button" className="secondary" onClick={() => screenRec.cancel()} title="Cancelar: descarta a gravação e não envia nada">✕ Cancelar</button>
+        </>
+      ) : r.phase === 'cropping' ? (
+        <>
+          <i className="reproc-spinner" /> <span>Cortando o vídeo… {r.pct}% · mantenha esta aba aberta e visível</span>
+          <span className="spacer" />
+          <button type="button" className="secondary" onClick={() => screenRec.cancel()}>✕ Cancelar</button>
         </>
       ) : (
         <><i className="reproc-spinner" /> <span>Enviando a gravação para {label(r.key)}… {r.pct}%</span></>

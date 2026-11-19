@@ -959,3 +959,21 @@ small.status.busy { color: #e5484d; }
 .screenrec .spacer { flex: 1; }
 .screenrec button { padding: 6px 12px; }
 .rec-dot2 { width: 10px; height: 10px; border-radius: 50% !important; background: #e5484d; animation: camblink 1s infinite; }
+/* corte da gravação de tela */
+.screrev { position: fixed; inset: 0; z-index: 1260; display: flex; flex-direction: column; background: #101114; color: #eee; }
+.screrev-top { padding: 10px 14px; padding-top: calc(10px + env(safe-area-inset-top)); background: #1b1c21; border-bottom: 1px solid #333; }
+.screrev-to { opacity: .75; font-size: 13px; margin-left: 8px; }
+.screrev-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 12px; overflow: hidden; }
+.crop-wrap { position: relative; display: inline-block; line-height: 0; overflow: hidden; touch-action: none; user-select: none; }
+.crop-wrap video { display: block; max-width: 92vw; max-height: calc(100vh - 190px); }
+.crop-box { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgba(0,0,0,.6); cursor: move; touch-action: none; box-sizing: border-box; }
+.crop-h { position: absolute; width: 16px; height: 16px; background: #fff; border: 2px solid #2f6feb; box-sizing: border-box; border-radius: 3px !important; touch-action: none; }
+.crop-h.nw { left: -9px; top: -9px; cursor: nwse-resize; } .crop-h.n { left: calc(50% - 8px); top: -9px; cursor: ns-resize; } .crop-h.ne { right: -9px; top: -9px; cursor: nesw-resize; }
+.crop-h.e { right: -9px; top: calc(50% - 8px); cursor: ew-resize; } .crop-h.se { right: -9px; bottom: -9px; cursor: nwse-resize; } .crop-h.s { left: calc(50% - 8px); bottom: -9px; cursor: ns-resize; }
+.crop-h.sw { left: -9px; bottom: -9px; cursor: nesw-resize; } .crop-h.w { left: -9px; top: calc(50% - 8px); cursor: ew-resize; }
+.screrev-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); background: #1b1c21; border-top: 1px solid #333; }
+.screrev-bar .spacer { flex: 1; }
+.screrev-presets { display: flex; gap: 6px; flex-wrap: wrap; }
+.screrev-size { font-size: 12px; opacity: .75; font-variant-numeric: tabular-nums; }
+.screrev-hint { margin: 0; padding: 6px 14px; font-size: 12px; opacity: .8; background: #1b1c21; }
+.screrev-error { margin: 0; padding: 6px 14px; background: #1b1c21; }
