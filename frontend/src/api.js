@@ -141,6 +141,7 @@ export const api = {
   createServer: (name, icon, color) => request('POST', '/servers', { name, icon, color }),
   deleteServer: (id) => request('DELETE', `/servers/${enc(id)}`),
   addServerMember: (id, email) => request('POST', `/servers/${enc(id)}/members`, { email }),
+  setServerAdmin: (id, login, admin) => request('PUT', `/servers/${enc(id)}/admins/${enc(login)}`, { admin }),
   removeServerMember: (id, login) => request('DELETE', `/servers/${enc(id)}/members/${enc(login)}`),
   notes: (sid) => request('GET', `/servers/${enc(sid)}/notes`),
   note: (sid, id) => request('GET', `/servers/${enc(sid)}/notes/${enc(id)}`),

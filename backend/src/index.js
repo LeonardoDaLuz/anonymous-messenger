@@ -169,6 +169,9 @@ if (!db.prepare('PRAGMA table_info(messages)').all().some((c) => c.name === 'cid
   db.exec('ALTER TABLE messages ADD COLUMN cts INTEGER'); // horário de criação medido no navegador: define a ordem de exibição
 }
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS messages_cid ON messages (conv, from_id, cid) WHERE cid IS NOT NULL');
+if (!db.prepare('PRAGMA table_info(server_members)').all().some((c) => c.name === 'is_admin')) {
+  db.exec('ALTER TABLE server_members ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0'); // admin: o dono promove membros para ajudar a gerenciar
+}
 if (!db.prepare('PRAGMA table_info(servers)').all().some((c) => c.name === 'icon_img')) {
   db.exec('ALTER TABLE servers ADD COLUMN icon_img BLOB'); // foto do ícone do servidor (JPEG ou GIF); sem foto usa o emoji/iniciais
   db.exec('ALTER TABLE servers ADD COLUMN icon_v INTEGER'); // versão (data do envio) para o navegador renovar o cache
@@ -440,6 +443,9 @@ const q = {
   ),
   insertServer: db.prepare('INSERT INTO servers (id, name, icon, color, owner_id) VALUES (?, ?, ?, ?, ?)'),
   serverById: db.prepare('SELECT * FROM servers WHERE id = ?'),
+  memberRole: db.prepare('SELECT is_admin FROM server_members WHERE server_id = ? AND user_id = ?'),
+  setAdmin: db.prepare('UPDATE server_members SET is_admin = ? WHERE server_id = ? AND user_id = ?'),
+  adminsOf: db.prepare('SELECT u.login FROM server_members m JOIN users u ON u.id = m.user_id WHERE m.server_id = ? AND m.is_admin = 1'),
   setServerIcon: db.prepare('UPDATE servers SET icon_img = ?, icon_v = ? WHERE id = ?'),
   deleteServer: db.prepare('DELETE FROM servers WHERE id = ?'),
   notesOf: db.prepare('SELECT n.id, n.parent_id AS parent, n.pos, n.head, n.locked, n.kind, n.col, n.updated_at AS ts, u.login AS by FROM notes n LEFT JOIN users u ON u.id = n.updated_by WHERE n.server_id = ? ORDER BY n.pos'),
@@ -471,7 +477,7 @@ const q = {
   chessPurge: db.prepare("DELETE FROM chess_games WHERE (status NOT IN ('invited', 'active') AND updated_at < ?) OR (status = 'invited' AND updated_at < ?) OR (status = 'active' AND updated_at < ?)"),
   deleteServerMembers: db.prepare('DELETE FROM server_members WHERE server_id = ?'),
   serversOf: db.prepare(
-    `SELECT s.id, s.name, s.icon, s.color, s.icon_v AS iconV, o.login AS owner
+    `SELECT s.id, s.name, s.icon, s.color, s.icon_v AS iconV, m.is_admin AS admin, o.login AS owner
      FROM server_members m JOIN servers s ON s.id = m.server_id JOIN users o ON o.id = s.owner_id
      WHERE m.user_id = ? ORDER BY m.rowid`
   ),
@@ -1275,6 +1281,7 @@ function dmCtx(req, res, next) {
     friend,
     server: null,
     canManage: true,
+    isOwner: true,
     emit(event) {
       push(req.user.login, { ...event, with: friend.login });
       if (friend.id !== req.user.id) push(friend.login, { ...event, with: req.user.login });
@@ -1285,12 +1292,15 @@ function dmCtx(req, res, next) {
 
 function serverCtx(req, res, next) {
   const server = q.serverById.get(req.params.sid);
-  if (!server || !q.isMember.get(server.id, req.user.id)) return res.status(404).json({ error: 'Servidor não encontrado' });
+  const role = server ? q.memberRole.get(server.id, req.user.id) : null;
+  if (!server || !role) return res.status(404).json({ error: 'Servidor não encontrado' });
+  const isOwner = server.owner_id === req.user.id;
   req.ctx = {
     conv: serverConv(server.id),
     friend: null,
     server,
-    canManage: server.owner_id === req.user.id,
+    isOwner,
+    canManage: isOwner || !!role.is_admin, // dono e admins gerenciam (canais, membros, ícone, apagar mensagens); só o dono apaga o servidor e define admins
     emit(event) {
       for (const m of q.membersOf.all(server.id)) push(m.login, { ...event, server: server.id });
     },
@@ -1298,6 +1308,8 @@ function serverCtx(req, res, next) {
   next();
 }
 
+// só o dono de verdade (apagar o servidor, definir admins)
+const strictOwner = (req, res, next) => (req.ctx.isOwner ? next() : res.status(403).json({ error: 'Só o dono do servidor pode fazer isso' }));
 const ownerOnly = (req, res, next) => {
   if (req.ctx.canManage) return next();
   res.status(403).json({ error: 'Só o dono do servidor pode fazer isso' });
@@ -1675,7 +1687,7 @@ const MAX_SERVER_MEMBERS = 100;
 const MAX_SERVER_NAME = 32;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
 
-const serverInfo = (s) => ({ id: s.id, name: s.name, icon: s.icon, color: s.color, owner: s.owner, iconV: s.iconV ?? s.icon_v ?? null });
+const serverInfo = (s) => ({ id: s.id, name: s.name, icon: s.icon, color: s.color, owner: s.owner, iconV: s.iconV ?? s.icon_v ?? null, admin: !!s.admin });
 const notifyServers = (logins) => {
   for (const login of new Set(logins)) push(login, { type: 'servers' });
 };
@@ -1712,6 +1724,7 @@ app.get('/api/servers/:sid', auth, serverCtx, (req, res) => {
   res.json({
     ...serverInfo({ ...server, owner: q.userById.get(server.owner_id).login }),
     members: q.membersOf.all(server.id).map((m) => m.login),
+    admins: q.adminsOf.all(server.id).map((m) => m.login),
   });
 });
 
@@ -1743,13 +1756,27 @@ app.delete('/api/servers/:sid/members/:login', auth, serverCtx, (req, res) => {
   const target = q.userByLogin.get(req.params.login);
   if (!target || !q.isMember.get(server.id, target.id)) return res.status(404).json({ error: 'Membro não encontrado' });
   if (target.id === server.owner_id) return res.status(400).json({ error: 'O dono não pode sair; apague o servidor' });
-  if (target.id !== req.user.id && !canManage) return res.status(403).json({ error: 'Só o dono do servidor pode fazer isso' });
+  const targetAdmin = !!q.memberRole.get(server.id, target.id)?.is_admin;
+  // o dono remove qualquer um; admin remove membros comuns (não outros admins); cada um pode sair sozinho
+  if (target.id !== req.user.id && (!canManage || (targetAdmin && !req.ctx.isOwner))) return res.status(403).json({ error: 'Só o dono do servidor pode remover um admin' });
   const logins = q.membersOf.all(server.id).map((m) => m.login);
   tx(() => {
     q.removeMember.run(server.id, target.id);
     q.deleteReadsOfUser.run(serverConv(server.id), target.id);
   });
   notifyServers(logins);
+  res.json({});
+});
+
+// Só o dono define quem é admin (o dono não precisa; admin não promove outros)
+app.put('/api/servers/:sid/admins/:login', auth, serverCtx, strictOwner, limitMembers, (req, res) => {
+  const { server } = req.ctx;
+  const target = q.userByLogin.get(req.params.login);
+  if (!target || !q.isMember.get(server.id, target.id)) return res.status(404).json({ error: 'Membro não encontrado' });
+  if (target.id === server.owner_id) return res.status(400).json({ error: 'O dono já tem todos os poderes' });
+  if (typeof req.body?.admin !== 'boolean') return res.status(400).json({ error: 'Valor inválido' });
+  q.setAdmin.run(req.body.admin ? 1 : 0, server.id, target.id);
+  notifyServers(q.membersOf.all(server.id).map((m) => m.login));
   res.json({});
 });
 
@@ -1774,7 +1801,7 @@ app.delete('/api/servers/:sid/icon', auth, serverCtx, ownerOnly, limitAvatar, (r
   res.json({});
 });
 
-app.delete('/api/servers/:sid', auth, serverCtx, ownerOnly, (req, res) => {
+app.delete('/api/servers/:sid', auth, serverCtx, strictOwner, (req, res) => {
   const { server, conv } = req.ctx;
   const logins = q.membersOf.all(server.id).map((m) => m.login);
   wipeConversation(conv);

@@ -945,3 +945,4 @@ small.status.busy { color: #e5484d; }
 /* selo de mensagens novas dos servidores (mesmo estilo do selo dos amigos) */
 .rail-item { position: relative; flex-shrink: 0; display: flex; }
 .rail-item .rail-badge { position: absolute; right: -8px; bottom: -4px; z-index: 2; font-size: 12px; line-height: 1.5; font-weight: 700; box-shadow: 0 0 0 2px #232428; pointer-events: none; }
+.member-actions { display: flex; align-items: center; gap: 4px; }

@@ -2989,8 +2989,10 @@ function Messenger({ me, guest, onLogout }) {
   };
 
   const view = servers.find((s) => s.id === serverView) ?? null; // servidor aberto na lateral
-  const isOwner = view?.owner === me;
+  const isOwner = view?.owner === me; // o dono de verdade: apaga o servidor e define admins
+  const canManageServer = isOwner || !!view?.admin; // dono e admins: canais, membros, ícone, apagar mensagens
   const members = view && serverInfo?.id === view.id ? serverInfo.members : [];
+  const admins = view && serverInfo?.id === view.id ? serverInfo.admins ?? [] : [];
   const dmUnread = Object.keys(unread).reduce((a, k) => a + (isServerKey(k) ? 0 : friendUnread(k)), 0);
   const activeServer = isServerKey(active) ? servers.find((s) => serverKey(s.id) === active) ?? null : null;
   // notas do servidor: usam a mesma chave do servidor (vale para todos os canais)
@@ -3279,7 +3281,7 @@ function Messenger({ me, guest, onLogout }) {
         {view ? (
           <>
             <div className="server-head">
-              {isOwner ? (
+              {canManageServer ? (
                 <label className="server-icon editable" style={{ background: view.color }} title="Trocar o ícone do servidor (foto)">
                   <ServerGlyph s={view} />
                   <span className="icon-edit" aria-hidden="true"><Icon name="camera" /></span>
@@ -3289,12 +3291,12 @@ function Messenger({ me, guest, onLogout }) {
                 <span className="server-icon" style={{ background: view.color }}><ServerGlyph s={view} /></span>
               )}
               <strong>{view.name}</strong>
-              {isOwner && view.iconV && <button type="button" className="link" title="Remover a foto do ícone" aria-label="Remover a foto do ícone" onClick={removeServerIcon}><Icon name="close" /></button>}
+              {canManageServer && view.iconV && <button type="button" className="link" title="Remover a foto do ícone" aria-label="Remover a foto do ícone" onClick={removeServerIcon}><Icon name="close" /></button>}
             </div>
             {info.text && <p className={info.error ? 'error' : 'ok'}>{info.text}</p>}
             <h3 className="side-title">
               Canais
-              {isOwner && <button type="button" className="link" title="Novo canal" onClick={newServerChannel}><PlusIcon /></button>}
+              {canManageServer && <button type="button" className="link" title="Novo canal" onClick={newServerChannel}><PlusIcon /></button>}
             </h3>
             <ul>
               {(channelsBy[viewKey] ?? DEFAULT_CHANNELS).map((c) => (
@@ -3318,14 +3320,19 @@ function Messenger({ me, guest, onLogout }) {
             <ul>
               {members.map((m) => (
                 <li key={m} className="member">
-                  <span><i className={`presence${m === me ? (settings.busy ? ' busy' : ' on') : online.has(m) ? (busyLogins.has(m) ? ' busy' : idle.has(m) ? ' away' : ' on') : ''}`} />{m}{m === view.owner && ' 👑'}</span>
-                  {isOwner && m !== me && (
-                    <button type="button" className="link danger" title="Remover do servidor" onClick={() => removeMember(m)}>✕</button>
-                  )}
+                  <span><i className={`presence${m === me ? (settings.busy ? ' busy' : ' on') : online.has(m) ? (busyLogins.has(m) ? ' busy' : idle.has(m) ? ' away' : ' on') : ''}`} />{m}{m === view.owner && ' 👑'}{admins.includes(m) && <span title="Admin" aria-label="Admin"> 🛡️</span>}</span>
+                  <span className="member-actions">
+                    {isOwner && m !== me && m !== view.owner && (
+                      <button type="button" className="link" title={admins.includes(m) ? 'Tirar o cargo de admin' : 'Tornar admin'} aria-label={admins.includes(m) ? `Tirar admin de ${m}` : `Tornar ${m} admin`} onClick={() => act(() => api.setServerAdmin(view.id, m, !admins.includes(m)), admins.includes(m) ? `${m} não é mais admin` : `${m} agora é admin`)}>🛡️</button>
+                    )}
+                    {canManageServer && m !== me && m !== view.owner && (isOwner || !admins.includes(m)) && (
+                      <button type="button" className="link danger" title="Remover do servidor" onClick={() => removeMember(m)}>✕</button>
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>
-            {isOwner && (
+            {canManageServer && (
               <form className="add-row" onSubmit={addMember}>
                 <input
                   type="email"
@@ -3444,7 +3451,7 @@ function Messenger({ me, guest, onLogout }) {
           onRegister={guest ? () => setRegOpen(true) : undefined}
           friend={active}
           server={activeServer}
-          canManage={activeServer ? activeServer.owner === me : true}
+          canManage={activeServer ? activeServer.owner === me || !!activeServer.admin : true}
           memberCount={activeServer && serverInfo?.id === activeServer.id ? serverInfo.members.length : undefined}
           channel={activeChannel}
           channels={channelsBy[active] ?? DEFAULT_CHANNELS}
