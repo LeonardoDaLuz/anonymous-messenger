@@ -951,7 +951,7 @@ function TouchPad({ onClose }) {
   );
 }
 
-const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, hidden, onHasText, onTyping, onFocusChange, onEscape, onPaste }, ref) {
+const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, hidden, onHasText, onTyping, onFocusChange, onEscape, onArrowUp, onPaste }, ref) {
   const [text, setText] = useState('');
   const el = useRef(null);
   useImperativeHandle(ref, () => ({
@@ -990,6 +990,8 @@ const MessageInput = forwardRef(function MessageInput({ placeholder, disabled, h
       onKeyDown={(e) => {
         // Enter envia e Shift+Enter quebra a linha; no celular (teclado de toque) Enter quebra a linha
         if (e.key === 'Escape') return onEscape();
+        // seta para cima com a caixa vazia: edita a última mensagem enviada por você (como no Discord/Slack)
+        if (e.key === 'ArrowUp' && !text && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing && onArrowUp) { e.preventDefault(); onArrowUp(); return; }
         if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || matchMedia('(pointer: coarse)').matches) return;
         e.preventDefault();
         e.currentTarget.form.requestSubmit();
@@ -1479,6 +1481,14 @@ function Chat({
   const startEdit = (m) => {
     setEditing({ id: m.id, text: partsOf(m).body });
     setSelected(null);
+  };
+  // Abre a edição da última mensagem de texto enviada por mim (seta para cima na caixa vazia; o Sonic olhando para cima faz o mesmo)
+  const editLast = () => {
+    if (editing) return;
+    const last = [...view].reverse().find((m) => !m.pending && canEdit(m));
+    if (!last) return;
+    startEdit(last);
+    setTimeout(() => document.getElementById(`msg-${last.id}`)?.scrollIntoView({ block: 'nearest' }), 0);
   };
   const saveEdit = guard(async (m) => {
     const parts = partsOf(m);
@@ -1982,14 +1992,7 @@ function Chat({
           if (!m || !canDelete(m)) return false;
           conv.deleteMessage(m.id).catch(() => unshatter(node));
           return true;
-        }} onLookUp={() => {
-          // o mascote olhou para cima: abre a edição da última mensagem enviada por mim
-          if (editing) return;
-          const last = [...raw].reverse().find(canEdit);
-          if (!last) return;
-          startEdit(last);
-          setTimeout(() => document.getElementById(`msg-${last.id}`)?.scrollIntoView({ block: 'nearest' }), 0);
-        }} />}
+        }} onLookUp={editLast} />}
       {sr && (
         <div className="searchbar" role="search">
           <input
@@ -2158,6 +2161,7 @@ function Chat({
           onFocusChange={setInputFocused}
           onTyping={(on) => sendTyping(on ? 'typing' : '')}
           onEscape={() => replyTo && setReplyTo(null)}
+          onArrowUp={editLast}
           onPaste={paste}
         />
         {rec ? (
