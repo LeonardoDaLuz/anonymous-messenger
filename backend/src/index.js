@@ -372,6 +372,13 @@ const q = {
      FROM messages m JOIN users a ON a.id = m.from_id LEFT JOIN users b ON b.id = m.to_id
      WHERE m.conv = ? AND m.channel = ? AND m.rowid < ? ORDER BY m.rowid DESC LIMIT ?`
   ),
+  // mensagens de outras pessoas ainda não lidas (depois da marca de leitura de quem pergunta), por canal
+  unreadOf: db.prepare(
+    `SELECT m.channel, COUNT(*) AS n FROM messages m
+     LEFT JOIN reads r ON r.conv = m.conv AND r.channel = m.channel AND r.user_id = ?
+     WHERE m.conv = ? AND m.from_id != ? AND m.rowid > COALESCE(r.seq, 0)
+     GROUP BY m.channel`
+  ),
   maxSeq: db.prepare('SELECT MAX(rowid) AS n FROM messages WHERE conv = ? AND channel = ?'),
   readOf: db.prepare('SELECT seq FROM reads WHERE conv = ? AND channel = ? AND user_id = ?'),
   upsertRead: db.prepare(
@@ -1143,6 +1150,22 @@ app.delete('/api/avatar', auth, limitAvatar, (req, res) => {
   q.setAvatar.run(null, null, req.user.id);
   announceAvatar(req.user, null);
   res.json({});
+});
+
+// Contadores de mensagens novas (amigos e canais dos servidores), calculados no servidor a partir das marcas de leitura: valem também
+// para o que chegou com o app fechado ou desconectado.
+app.get('/api/unread', auth, rateLimit({ windowMs: MIN, max: 60, key: (req) => req.user.id }), (req, res) => {
+  const out = [];
+  const me = req.user.id;
+  for (const f of q.friendsOf.all(me)) {
+    const friend = q.userByLogin.get(f.login);
+    if (!friend || friend.id === me) continue;
+    for (const r of q.unreadOf.all(me, convKey(me, friend.id), me)) out.push({ friend: f.login, channel: r.channel, n: Math.min(r.n, 99) });
+  }
+  for (const s of q.serversOf.all(me)) {
+    for (const r of q.unreadOf.all(me, serverConv(s.id), me)) out.push({ server: s.id, channel: r.channel, n: Math.min(r.n, 99) });
+  }
+  res.json(out);
 });
 
 app.get('/api/presence', auth, (req, res) => res.json([...watchersOf(req.user.id)].filter((l) => sockets.has(l))));

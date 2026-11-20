@@ -1290,7 +1290,7 @@ function Chat({
   // Marca como lido o que o amigo mandou, mas só se a janela está em foco, a lista no fim e a mensagem decifrada.
   const markRead = () => {
     if (!document.hasFocus() || document.visibilityState !== 'visible' || !stick.current) return;
-    const last = raw.reduce((a, m) => (m.from === friend && m.seq > a && plain[m.id] != null ? m.seq : a), 0);
+    const last = raw.reduce((a, m) => ((server ? m.from !== me : m.from === friend) && m.seq > a && plain[m.id] != null ? m.seq : a), 0); // em servidor vale o que qualquer outra pessoa mandou
     if (last > readSent.current) {
       readSent.current = last;
       conv.markRead(channel, last).catch(() => {});
@@ -2694,6 +2694,16 @@ function Messenger({ me, guest, onLogout }) {
     setOnline(new Set(on));
     setIdle(new Set(idl));
     api.viewing().then((v) => setViewers(new Set(v))).catch(() => {});
+    // contadores de mensagens novas vindos do servidor (inclui o que chegou com o app fechado ou desconectado); a conversa aberta e em foco não conta
+    api.unread().then((list) => {
+      const next = {};
+      for (const r of list) {
+        const key = r.server ? serverKey(r.server) : r.friend;
+        if (document.hasFocus() && activeRef.current === key && (channelOfRef.current[key] ?? 'main') === r.channel) continue;
+        next[key] = { ...next[key], [r.channel]: r.n };
+      }
+      setUnread(next);
+    }).catch(() => {});
     api.mobile().then((l) => setMobileLogins(new Set(l))).catch(() => {});
     api.busy().then((l) => { setBusyLogins(new Set(l.filter((x) => x !== me))); if (l.includes(me) && !settingsRef.current.busy) updateSettings({ busy: true }); }).catch(() => {});
     setFriends(f);

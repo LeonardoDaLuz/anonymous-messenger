@@ -124,6 +124,7 @@ export const api = {
   logout: () => request('POST', '/logout'),
   presence: () => request('GET', '/presence'),
   idle: () => request('GET', '/presence/idle'),
+  unread: () => request('GET', '/unread'), // [{ friend | server, channel, n }]
   mobile: () => request('GET', '/presence/mobile'), // quem está online só no celular
   busy: () => request('GET', '/presence/busy'), // quem está com o status "ocupado" (inclui você)
   viewing: () => request('GET', '/presence/viewing'), // quem está com a conversa com você aberta e em foco
