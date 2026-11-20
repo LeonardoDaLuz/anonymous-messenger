@@ -995,3 +995,7 @@ small.status.busy { color: #e5484d; }
 .audio-toggles { display: inline-flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .rec-opt { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .rec-opt input:disabled + * , .rec-opt:has(input:disabled) { opacity: .55; cursor: not-allowed; }
+/* baixar do YouTube */
+.yt-dl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; max-width: 420px; }
+.yt-dl button { padding: 4px 10px; font-size: 13px; }
+.yt-dl small { flex-basis: 100%; }

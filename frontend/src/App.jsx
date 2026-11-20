@@ -642,6 +642,44 @@ function ConfirmEmail({ token, onAuth }) {
 }
 
 // YouTube e posts do X são carregados direto ao exibir a mensagem (o provedor vê o IP de quem lê).
+// Baixar o vídeo (ou só o áudio) de um link do YouTube: o servidor prepara o arquivo (yt-dlp), o navegador acompanha e depois baixa.
+function YtDownload({ id }) {
+  const [st, setSt] = useState({ phase: 'idle', kind: null, error: '' }); // idle | working | done | error
+  const timer = useRef(0);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const start = async (kind) => {
+    setSt({ phase: 'working', kind, error: '' });
+    try {
+      const { id: job } = await api.ytdlStart(`https://www.youtube.com/watch?v=${id}`, kind);
+      const poll = async () => {
+        try {
+          const r = await api.ytdlStatus(job);
+          if (r.status === 'working') { timer.current = setTimeout(poll, 2000); return; }
+          if (r.status === 'error') return setSt({ phase: 'error', kind, error: r.error || 'Não foi possível baixar' });
+          setSt({ phase: 'done', kind, error: '' });
+          const a = document.createElement('a');
+          a.href = api.ytdlFileUrl(job); // o servidor entrega o arquivo e o apaga em seguida
+          a.rel = 'noopener';
+          document.body.appendChild(a); a.click(); a.remove();
+        } catch (err) { setSt({ phase: 'error', kind, error: err.message }); }
+      };
+      poll();
+    } catch (err) {
+      setSt({ phase: 'error', kind, error: err.message });
+    }
+  };
+  const working = st.phase === 'working';
+  return (
+    <div className="yt-dl">
+      <button type="button" className="secondary" disabled={working} onClick={() => start('video')} title="Baixa o vídeo em MP4 (até 720p)">⬇ Baixar vídeo</button>
+      <button type="button" className="secondary" disabled={working} onClick={() => start('audio')} title="Baixa só o áudio em MP3">🎵 Baixar áudio</button>
+      {working && <small><i className="reproc-spinner" /> Preparando no servidor… pode levar alguns minutos</small>}
+      {st.phase === 'done' && <small className="ok">✓ Download iniciado no navegador</small>}
+      {st.phase === 'error' && <small className="error" role="alert">{st.error}</small>}
+    </div>
+  );
+}
+
 function EmbedCard({ embed }) {
   const tweet = embed.kind === 'tweet', insta = embed.kind === 'instagram', trello = embed.kind === 'trello';
   const src = tweet
@@ -651,7 +689,7 @@ function EmbedCard({ embed }) {
       : insta
       ? `https://www.instagram.com/${embed.type}/${embed.code}/embed/`
       : `https://www.youtube-nocookie.com/embed/${embed.id}?rel=0${embed.start ? `&start=${embed.start}` : ''}`;
-  return (
+  const frame = (
     <iframe
       className={`embed ${tweet ? 'tweet' : insta ? 'insta' : trello ? `trello trello-${embed.type}` : 'yt'}`}
       src={src}
@@ -662,6 +700,7 @@ function EmbedCard({ embed }) {
       referrerPolicy="strict-origin-when-cross-origin"
     />
   );
+  return embed.kind === 'youtube' ? <>{frame}<YtDownload id={embed.id} /></> : frame;
 }
 
 function Linkified({ text }) {
