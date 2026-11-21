@@ -999,3 +999,11 @@ small.status.busy { color: #e5484d; }
 .yt-dl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; max-width: 420px; }
 .yt-dl button { padding: 4px 10px; font-size: 13px; }
 .yt-dl small { flex-basis: 100%; }
+/* botão de baixar no canto superior direito do embed (YouTube, X, Instagram) */
+.embed-wrap { position: relative; display: inline-block; max-width: 100%; vertical-align: top; }
+.embed-dl { position: absolute; top: 14px; right: 6px; z-index: 3; width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: rgba(0,0,0,.7); color: #fff; border: 1px solid rgba(255,255,255,.35); box-shadow: none; text-shadow: none; opacity: 0; transition: opacity .15s; }
+.embed-wrap:hover .embed-dl, .embed-dl:focus-visible, .embed-dl.busy, .embed-dl.err { opacity: 1; }
+.embed-dl.err { background: #b3261e; }
+@media (hover: none) { .embed-dl { opacity: .85; } }
+.embed-dl .reproc-spinner { width: 16px; height: 16px; }
+.embed-dl-note { display: block; margin-top: 4px; max-width: 420px; }

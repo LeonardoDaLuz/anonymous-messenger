@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { spawn } from 'node:child_process';
 import os from 'node:os';
+import { registerYtdl } from './ytdl.js';
 import { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer } from 'ws';
 import webpush from 'web-push';
@@ -2225,129 +2226,8 @@ app.post('/api/call/:friend', auth, limitCall, (req, res) => {
   res.json({});
 });
 
-// ---------- baixar vídeo/áudio do YouTube pelo link ----------
-// É assim que os sites "baixar do YouTube" funcionam: um programa no servidor (yt-dlp) abre o vídeo como um navegador faria, acha o arquivo
-// de vídeo/áudio, junta as partes (ffmpeg) e entrega o resultado. Aqui: o pedido cria uma tarefa, o navegador acompanha o andamento e,
-// quando termina, baixa o arquivo (que é apagado em seguida). Só links do YouTube, 1 tarefa por pessoa e poucas ao mesmo tempo.
-// Se o YouTube bloquear o IP do servidor ("confirme que você não é um robô"), dá para configurar YTDL_COOKIES (arquivo cookies.txt) e/ou YTDL_PROXY.
-const YT_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtu.be']);
-const YT_ID = /^[\w-]{11}$/;
-function ytUrlOf(raw) {
-  let u;
-  try { u = new URL(String(raw)); } catch { return null; }
-  if (u.protocol !== 'https:' || !YT_HOSTS.has(u.hostname.toLowerCase())) return null;
-  const parts = u.pathname.split('/').filter(Boolean);
-  const id = u.hostname.toLowerCase().endsWith('youtu.be') ? parts[0] : u.pathname === '/watch' ? u.searchParams.get('v') : ['shorts', 'embed', 'live', 'v'].includes(parts[0]) ? parts[1] : null;
-  return id && YT_ID.test(id) ? `https://www.youtube.com/watch?v=${id}` : null; // sempre a URL canônica: nada do que vem do link é repassado ao programa
-}
-// Também X/Twitter e Instagram (o yt-dlp entende os três). Sempre se reconstrói a URL canônica a partir dos identificadores validados.
-const TW_HOSTS = new Set(['twitter.com', 'www.twitter.com', 'mobile.twitter.com', 'x.com', 'www.x.com']);
-const IG_HOSTS = new Set(['instagram.com', 'www.instagram.com']);
-function dlUrlOf(raw) {
-  const yt = ytUrlOf(raw);
-  if (yt) return yt;
-  let u;
-  try { u = new URL(String(raw)); } catch { return null; }
-  if (u.protocol !== 'https:') return null;
-  const host = u.hostname.toLowerCase();
-  if (TW_HOSTS.has(host)) {
-    const m = /^\/(?:[\w]{1,15}|i)\/status(?:es)?\/(\d{1,20})(?:\/|$)/.exec(u.pathname);
-    return m ? `https://x.com/i/status/${m[1]}` : null;
-  }
-  if (IG_HOSTS.has(host)) {
-    const m = /^\/(?:[\w.]{1,30}\/)?(p|reels?|tv)\/([\w-]{5,20})(?:\/|$)/.exec(u.pathname);
-    return m ? `https://www.instagram.com/${m[1] === 'p' ? 'p' : m[1] === 'tv' ? 'tv' : 'reel'}/${m[2]}/` : null;
-  }
-  return null;
-}
-const YTDL_DIR = path.join(os.tmpdir(), 'ytdl');
-const YTDL_MAX_ACTIVE = 2, YTDL_TIMEOUT_MS = 12 * 60_000, YTDL_KEEP_MS = 20 * 60_000;
-// no início, diz nos logs se o arquivo de cookies está visível dentro do container (só a contagem de linhas; nunca o conteúdo)
-if (process.env.YTDL_COOKIES) {
-  try { console.log(`downloads: cookies do yt-dlp em ${process.env.YTDL_COOKIES} (${fs.readFileSync(process.env.YTDL_COOKIES, 'utf8').split('\n').filter((l) => l && !l.startsWith('# ')).length} linhas)`); }
-  catch (e) { console.log(`downloads: cookies configurados (${process.env.YTDL_COOKIES}) mas ilegíveis: ${e.code ?? e.message}`); }
-} else console.log('downloads: sem cookies do yt-dlp (YTDL_COOKIES vazio)');
-const ytJobs = new Map(); // id -> { userId, dir, status: 'working'|'done'|'error', file, name, size, error, createdAt, child }
-const limitYtdl = rateLimit({ windowMs: 60 * MIN, max: 12, key: (req) => req.user.id });
-const ytCleanup = (job) => { try { job.child?.kill('SIGKILL'); } catch {} fsp.rm(job.dir, { recursive: true, force: true }).catch(() => {}); ytJobs.delete(job.id); };
-setInterval(() => { const now = Date.now(); for (const j of ytJobs.values()) if (now - j.createdAt > YTDL_KEEP_MS) ytCleanup(j); }, 60_000).unref();
-
-function ytError(stderr) {
-  if (/instagram/i.test(stderr) && /login|rate-limit|not available|cookies/i.test(stderr)) return 'O Instagram exige login para este conteúdo. O administrador precisa configurar cookies no servidor.';
-  if (/no video|no media|There is no video/i.test(stderr)) return 'Este post não tem vídeo para baixar (só vídeos e áudios podem ser baixados).';
-  if (/twitter|x\.com/i.test(stderr) && /protected|sign in|log in|nsfw|age|authorization|guest/i.test(stderr)) return 'O X/Twitter exige login para este post. O administrador precisa configurar cookies no servidor.';
-  if (/not a bot|Sign in to confirm/i.test(stderr)) return 'O YouTube bloqueou este servidor (verificação anti-robô). O administrador precisa configurar cookies ou um proxy para o download.';
-  if (/Private video|members-only|Join this channel/i.test(stderr)) return 'Este vídeo é privado ou exclusivo para membros.';
-  if (/age|confirm your age|inappropriate/i.test(stderr)) return 'Este vídeo exige login por restrição de idade.';
-  if (/unavailable|removed|does not exist|not available/i.test(stderr)) return 'Este vídeo não está disponível.';
-  if (/does not pass filter|too large|larger than/i.test(stderr)) return 'Vídeo longo ou grande demais (limite: 2 h e 500 MB).';
-  return 'Não foi possível baixar este vídeo agora.';
-}
-
-app.post('/api/ytdl', auth, notGuest, limitYtdl, (req, res) => {
-  const url = dlUrlOf(req.body?.url);
-  const kind = req.body?.kind === 'audio' ? 'audio' : 'video';
-  if (!url) return res.status(400).json({ error: 'Link inválido (só YouTube, X/Twitter e Instagram)' });
-  const mine = [...ytJobs.values()].filter((j) => j.userId === req.user.id && j.status === 'working');
-  if (mine.length) return res.status(409).json({ error: 'Você já tem um download em andamento' });
-  if ([...ytJobs.values()].filter((j) => j.status === 'working').length >= YTDL_MAX_ACTIVE) return res.status(503).json({ error: 'Servidor ocupado com outros downloads. Tente em instantes.' });
-  const id = crypto.randomUUID();
-  const dir = path.join(YTDL_DIR, id);
-  fs.mkdirSync(dir, { recursive: true });
-  const job = { id, userId: req.user.id, dir, status: 'working', createdAt: Date.now(), kind };
-  ytJobs.set(id, job);
-  const args = ['--js-runtimes', 'node', '--remote-components', 'ejs:github', '--no-playlist', '--no-warnings', '--no-progress', '--socket-timeout', '20', '--max-filesize', '500M',
-    '--match-filter', 'duration<=7200', '--restrict-filenames', '-o', path.join(dir, '%(title).60B.%(ext)s'), '--print', 'after_move:filepath'];
-  if (kind === 'audio') args.push('-x', '--audio-format', 'mp3', '--audio-quality', '5');
-  // prefere H.264 + AAC (toca em qualquer aparelho); se não houver, o melhor disponível até 720p
-  else args.push('-f', 'bv*[height<=720][vcodec^=avc1]+ba[acodec^=mp4a]/bv*[height<=720]+ba/b[height<=720]/b', '--merge-output-format', 'mp4');
-  if (process.env.YTDL_COOKIES && fs.existsSync(process.env.YTDL_COOKIES)) {
-    // o yt-dlp regrava o arquivo de cookies ao terminar: usa uma cópia (apagada junto com a pasta da tarefa) e deixa o original intacto/somente leitura
-    const copy = path.join(dir, 'cookies.txt');
-    fs.copyFileSync(process.env.YTDL_COOKIES, copy);
-    fs.chmodSync(copy, 0o600);
-    args.push('--cookies', copy);
-  }
-  if (process.env.YTDL_PROXY) args.push('--proxy', process.env.YTDL_PROXY);
-  args.push('--', url);
-  let out = '', err = '';
-  const child = spawn('yt-dlp', args, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, HOME: dir } });
-  job.child = child;
-  const timer = setTimeout(() => child.kill('SIGKILL'), YTDL_TIMEOUT_MS);
-  child.stdout.on('data', (d) => { out += d; if (out.length > 8192) out = out.slice(-8192); });
-  child.stderr.on('data', (d) => { err += d; if (err.length > 16384) err = err.slice(-16384); });
-  child.on('error', () => { clearTimeout(timer); job.status = 'error'; job.error = 'O recurso de download não está instalado neste servidor.'; });
-  child.on('close', async (code) => {
-    clearTimeout(timer);
-    const file = out.trim().split('\n').filter(Boolean).pop();
-    try {
-      if (code !== 0 || !file || !path.resolve(file).startsWith(path.resolve(dir) + path.sep)) throw new Error('falhou');
-      const st = await fsp.stat(file);
-      job.file = file; job.size = st.size; job.name = path.basename(file); job.status = 'done';
-    } catch {
-      if (code !== 0) console.error('yt-dlp falhou:', err.split('\n').slice(-3).join(' | ').slice(0, 300));
-      job.status = 'error'; job.error = ytError(err);
-    }
-  });
-  res.status(202).json({ id });
-});
-
-app.get('/api/ytdl/:id', auth, (req, res) => {
-  const job = ytJobs.get(req.params.id);
-  if (!job || job.userId !== req.user.id) return res.status(404).json({ error: 'Download não encontrado' });
-  res.json({ status: job.status, ...(job.status === 'done' && { name: job.name, size: job.size }), ...(job.status === 'error' && { error: job.error }) });
-});
-
-app.get('/api/ytdl/:id/file', auth, (req, res) => {
-  const job = ytJobs.get(req.params.id);
-  if (!job || job.userId !== req.user.id || job.status !== 'done') return res.status(404).json({ error: 'Arquivo não disponível' });
-  const type = job.kind === 'audio' ? 'audio/mpeg' : 'video/mp4';
-  res.set({ 'Content-Type': type, 'Content-Length': job.size, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(job.name)}`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
-  const stream = fs.createReadStream(job.file);
-  stream.on('error', () => res.destroy());
-  res.on('close', () => { if (res.writableFinished) ytCleanup(job); }); // entregue: apaga o arquivo do servidor
-  stream.pipe(res);
-});
+// ---------- baixar vídeo do YouTube / X / Instagram pelo link (streaming; veja ytdl.js) ----------
+registerYtdl({ app, auth, notGuest, rateLimit, MIN });
 
 // Sinalização da transmissão de tela ao vivo (WebRTC): o vídeo vai direto do navegador de quem transmite para o de quem assiste; aqui só
 // repassamos o pedido, a oferta/resposta e o ICE, sem guardar nada. Em conversa direta só entre amigos; em servidor, só entre membros dele.

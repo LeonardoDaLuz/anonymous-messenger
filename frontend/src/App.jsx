@@ -650,41 +650,39 @@ function ConfirmEmail({ token, onAuth }) {
 }
 
 // YouTube e posts do X são carregados direto ao exibir a mensagem (o provedor vê o IP de quem lê).
-// Baixar o vídeo (ou só o áudio) de um link do YouTube, X/Twitter ou Instagram: o servidor prepara o arquivo (yt-dlp), o navegador acompanha e depois baixa.
+// Baixar o vídeo de um link do YouTube, X/Twitter ou Instagram. O servidor descobre o vídeo (rápido) e o navegador abre o download: o arquivo vai
+// chegando enquanto é baixado do site (streaming), sem ficar guardado no servidor. O botão é um ícone no canto superior direito do embed.
 function YtDownload({ url }) {
-  const [st, setSt] = useState({ phase: 'idle', kind: null, error: '' }); // idle | working | done | error
-  const timer = useRef(0);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const start = async (kind) => {
-    setSt({ phase: 'working', kind, error: '' });
+  const [st, setSt] = useState({ phase: 'idle', error: '', name: '' }); // idle | working | done | error
+  const start = async () => {
+    if (st.phase === 'working') return;
+    setSt({ phase: 'working', error: '', name: '' });
     try {
-      const { id: job } = await api.ytdlStart(url, kind);
-      const poll = async () => {
-        try {
-          const r = await api.ytdlStatus(job);
-          if (r.status === 'working') { timer.current = setTimeout(poll, 2000); return; }
-          if (r.status === 'error') return setSt({ phase: 'error', kind, error: r.error || 'Não foi possível baixar' });
-          setSt({ phase: 'done', kind, error: '' });
-          const a = document.createElement('a');
-          a.href = api.ytdlFileUrl(job); // o servidor entrega o arquivo e o apaga em seguida
-          a.rel = 'noopener';
-          document.body.appendChild(a); a.click(); a.remove();
-        } catch (err) { setSt({ phase: 'error', kind, error: err.message }); }
-      };
-      poll();
+      const { id, name } = await api.ytdlStart(url);
+      const a = document.createElement('a');
+      a.href = api.ytdlStreamUrl(id); // o navegador baixa direto da resposta em andamento
+      a.rel = 'noopener';
+      document.body.appendChild(a); a.click(); a.remove();
+      setSt({ phase: 'done', error: '', name });
+      setTimeout(() => setSt((s) => (s.phase === 'done' ? { phase: 'idle', error: '', name: '' } : s)), 6000);
     } catch (err) {
-      setSt({ phase: 'error', kind, error: err.message });
+      setSt({ phase: 'error', error: err.message, name: '' });
     }
   };
   const working = st.phase === 'working';
   return (
-    <div className="yt-dl">
-      <button type="button" className="secondary" disabled={working} onClick={() => start('video')} title="Baixa o vídeo em MP4 (até 720p)">⬇ Baixar vídeo</button>
-      <button type="button" className="secondary" disabled={working} onClick={() => start('audio')} title="Baixa só o áudio em MP3">🎵 Baixar áudio</button>
-      {working && <small><i className="reproc-spinner" /> Preparando no servidor… pode levar alguns minutos</small>}
-      {st.phase === 'done' && <small className="ok">✓ Download iniciado no navegador</small>}
-      {st.phase === 'error' && <small className="error" role="alert">{st.error}</small>}
-    </div>
+    <>
+      <button
+        type="button" className={`embed-dl${working ? ' busy' : ''}${st.phase === 'error' ? ' err' : ''}`} disabled={working} onClick={start}
+        title={working ? 'Preparando o download…' : 'Baixar o vídeo (MP4)'} aria-label="Baixar o vídeo"
+      >
+        {working ? <i className="reproc-spinner" /> : st.phase === 'done' ? '✓' : (
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14" /></svg>
+        )}
+      </button>
+      {st.phase === 'done' && <small className="embed-dl-note ok">Download iniciado: {st.name}</small>}
+      {st.phase === 'error' && <small className="embed-dl-note error" role="alert">{st.error}</small>}
+    </>
   );
 }
 
@@ -712,7 +710,7 @@ function EmbedCard({ embed }) {
   const dl = embed.kind === 'youtube' ? `https://www.youtube.com/watch?v=${embed.id}`
     : embed.kind === 'tweet' ? `https://x.com/i/status/${embed.id}`
     : embed.kind === 'instagram' ? `https://www.instagram.com/${embed.type}/${embed.code}/` : null;
-  return dl ? <>{frame}<YtDownload url={dl} /></> : frame;
+  return dl ? <span className="embed-wrap">{frame}<YtDownload url={dl} /></span> : frame;
 }
 
 function Linkified({ text }) {
