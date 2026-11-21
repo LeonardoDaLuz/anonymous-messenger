@@ -10,3 +10,8 @@ deploy/.agent.lock
 
 # arquivos enviados pelo chat do Claude
 uploads/
+
+# cookies exportados do navegador (sessões logadas): nunca no git
+cookies.txt
+cookie*.txt
+*.cookies.txt
