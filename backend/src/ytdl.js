@@ -103,7 +103,7 @@ export function registerYtdl({ app, auth, notGuest, rateLimit, MIN }) {
   const limit = rateLimit({ windowMs: 60 * MIN, max: 20, key: (req) => req.user.id });
   const cleanup = (job) => {
     for (const c of job.children ?? []) { try { c.kill('SIGKILL'); } catch {} }
-    fsp.rm(job.dir, { recursive: true, force: true }).catch(() => {});
+    try { fs.rmSync(job.dir, { recursive: true, force: true }); } catch {} // síncrono: a pasta tem só alguns KB e some mesmo se o processo for encerrado em seguida
     jobs.delete(job.id);
   };
   setInterval(() => { const now = Date.now(); for (const j of jobs.values()) if (!j.streaming && now - j.createdAt > KEEP_MS) cleanup(j); }, 30_000).unref();
@@ -128,7 +128,9 @@ export function registerYtdl({ app, auth, notGuest, rateLimit, MIN }) {
     child.stdout.on('data', (d) => { out += d; if (out.length > 20 * 1024 * 1024) { child.kill('SIGKILL'); fail('Resposta grande demais'); } });
     child.stderr.on('data', (d) => { err += d; if (err.length > 16384) err = err.slice(-16384); });
     child.on('error', () => { clearTimeout(timer); fail('O recurso de download não está instalado neste servidor.', 503); });
-    req.on('close', () => { if (!answered) { clearTimeout(timer); answered = true; cleanup(job); } });
+    // atenção: no Node moderno o 'close' do REQUEST dispara assim que o corpo foi lido (não só quando a conexão cai); era isso que cancelava a tarefa
+    // na hora e deixava o navegador esperando para sempre. O sinal certo de "o navegador foi embora" é o 'close' da RESPOSTA, antes de ela terminar.
+    res.on('close', () => { if (!answered) { clearTimeout(timer); answered = true; cleanup(job); } });
     child.on('close', async (code) => {
       clearTimeout(timer);
       if (answered) return;
