@@ -2296,10 +2296,11 @@ app.post('/api/ytdl', auth, notGuest, limitYtdl, (req, res) => {
   fs.mkdirSync(dir, { recursive: true });
   const job = { id, userId: req.user.id, dir, status: 'working', createdAt: Date.now(), kind };
   ytJobs.set(id, job);
-  const args = ['--js-runtimes', 'node', '--no-playlist', '--no-warnings', '--no-progress', '--socket-timeout', '20', '--max-filesize', '500M',
+  const args = ['--js-runtimes', 'node', '--remote-components', 'ejs:github', '--no-playlist', '--no-warnings', '--no-progress', '--socket-timeout', '20', '--max-filesize', '500M',
     '--match-filter', 'duration<=7200', '--restrict-filenames', '-o', path.join(dir, '%(title).60B.%(ext)s'), '--print', 'after_move:filepath'];
   if (kind === 'audio') args.push('-x', '--audio-format', 'mp3', '--audio-quality', '5');
-  else args.push('-f', 'bv*[height<=720]+ba/b[height<=720]/b', '--merge-output-format', 'mp4');
+  // prefere H.264 + AAC (toca em qualquer aparelho); se não houver, o melhor disponível até 720p
+  else args.push('-f', 'bv*[height<=720][vcodec^=avc1]+ba[acodec^=mp4a]/bv*[height<=720]+ba/b[height<=720]/b', '--merge-output-format', 'mp4');
   if (process.env.YTDL_COOKIES && fs.existsSync(process.env.YTDL_COOKIES)) {
     // o yt-dlp regrava o arquivo de cookies ao terminar: usa uma cópia (apagada junto com a pasta da tarefa) e deixa o original intacto/somente leitura
     const copy = path.join(dir, 'cookies.txt');
