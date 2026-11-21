@@ -219,6 +219,20 @@ const fileAad = (fid, i, last) => enc.encode(`${fid}|${i}|${last ? 1 : 0}`);
 export const fileMime = (file) => { const t = fileType(file); return MIME_RE.test(t) ? t : 'application/octet-stream'; };
 export const hasPreview = (file) => FILE_MIMES.has(fileType(file));
 
+// O vídeo usa HEVC/H.265? (procura o código de codec 'hvc1'/'hev1' no começo e no fim do arquivo, onde ficam os metadados do MP4/MOV)
+export async function hasHevc(file) {
+  try {
+    const win = 3 * 1024 * 1024;
+    const parts = [file.slice(0, win)];
+    if (file.size > win) parts.push(file.slice(Math.max(win, file.size - win)));
+    for (const p of parts) {
+      const t = new TextDecoder('latin1').decode(await p.arrayBuffer());
+      if (t.includes('hvc1') || t.includes('hev1')) return true;
+    }
+  } catch {}
+  return false;
+}
+
 export async function assertMediaFile(file) {
   const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
   const magic = String.fromCharCode(...head);

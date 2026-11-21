@@ -30,7 +30,7 @@ import ScreenRecReview from './ScreenRecReview.jsx';
 import { live, useLive } from './live.js';
 import { LiveBlock, LocationCard, LocationConfirm, AudioToggles } from './LiveUI.jsx';
 import { net, useNet } from './net.js';
-import { assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
+import { hasHevc, assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob, gifAvatarOk } from './avatar.js';
 import { typeIn } from './typewriter.js';
 import { NotesTree, NotePage, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
@@ -420,7 +420,15 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom, extra }) {
 
   if (url && !unplayable) {
     return isVideoMime(f.mime)
-      ? <video src={url} controls loop playsInline preload="metadata" onError={() => setUnplayable(true)} />
+      ? (
+        <video
+          src={url} controls loop playsInline preload="metadata"
+          style={f.w && f.h ? { aspectRatio: `${f.w} / ${f.h}` } : undefined}
+          onError={() => setUnplayable(true)}
+          // som sem imagem (videoWidth 0): o navegador não decodifica o vídeo, quase sempre HEVC/H.265 de iPhone; mostra o aviso e o botão de baixar
+          onLoadedMetadata={(e) => { if (e.currentTarget.duration > 0 && e.currentTarget.videoWidth === 0) setUnplayable(true); }}
+        />
+      )
       : <img src={url} alt="GIF" onClick={() => onZoom(url)} />;
   }
   const icon = f.generic ? '📎' : isVideoMime(f.mime) ? '🎬' : '🖼️';
@@ -443,7 +451,7 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom, extra }) {
           <span className="play">{busy ? `${pct}%` : canPlay ? '▶' : '⬇'}</span>
           <span className="meta">{f.duration ? `${fmtDur(f.duration)} · ` : ''}{fmtSize(f.size)}</span>
         </button>
-        {unplayable && <small className="hint">Este navegador não consegue tocar este vídeo; baixe para assistir.</small>}
+        {unplayable && <small className="hint">Este navegador não consegue mostrar a imagem deste vídeo (quase sempre é HEVC/H.265, comum em vídeos de iPhone); baixe para assistir em outro player.</small>}
         {!f.playable && <small className="hint">Grande demais para tocar aqui (máx. {fmtSize(200 * 1024 * 1024)}); baixa já decifrado.</small>}
         {error && <small className="error">{error}</small>}
       </div>
@@ -452,7 +460,7 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom, extra }) {
   return (
     <div className="file-card">
       <span>{icon} {f.name} · {fmtSize(f.size)}</span>
-      {unplayable && <small>Este navegador não consegue tocar este vídeo; baixe para assistir.</small>}
+      {unplayable && <small>Este navegador não consegue mostrar a imagem deste vídeo (quase sempre é HEVC/H.265, comum em vídeos de iPhone); baixe para assistir em outro player.</small>}
       {canPlay ? (
         <button type="button" disabled={busy} onClick={load}>
           {busy ? `Baixando… ${Math.min(100, Math.floor((loaded / f.size) * 100))}%` : `▶ Carregar ${isVideoMime(f.mime) ? 'vídeo' : 'GIF'}`}
@@ -1662,6 +1670,8 @@ function Chat({
     const setJob = (text) => setMediaJobs((j) => (j.some((x) => x.id === job) ? j.map((x) => (x.id === job ? { ...x, text } : x)) : [...j, { id: job, text }]));
     try {
       const type = fileType(file);
+      // vídeo em HEVC/H.265 (iPhone): Chromium/Firefox quase sempre não mostram a imagem de quem recebe; avisa antes de enviar
+      if (isVideoMime(type) && (await hasHevc(file)) && !window.confirm('Este vídeo está em HEVC (H.265), comum em iPhone. Quem abrir no Chrome/Chromium/Firefox pode ouvir o som mas ver a tela preta e só poderá baixá-lo. Enviar mesmo assim?')) { setMediaJobs((j) => j.filter((x) => x.id !== job)); return; }
       if (isVideoMime(type) || (type === 'image/gif' && file.size > 512 * 1024) || !type.startsWith('image/')) {
         // vídeo/GIF grande: bytes cifrados em blocos (AES-GCM, chave da conversa) e enviados como arquivo
         await assertMediaFile(file);
