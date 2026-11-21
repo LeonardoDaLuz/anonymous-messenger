@@ -15,8 +15,10 @@ services:
       - MAIL_FROM=${MAIL_FROM:-}
       - TRANSCRIBER_URL=http://transcriber:9000
       - KLIPY_API_KEY=${KLIPY_API_KEY:-} # busca de GIFs (Klipy); vazio = sem GIFs. Fica no .env
+      - YTDL_COOKIES=/run/ytdl-cookies.txt # cookies do YouTube/Google para o yt-dlp (baixar vídeos); o arquivo fica fora do git
     volumes:
       - db-data:/data
+      - ./cookies.youtube.txt:/run/ytdl-cookies.txt:ro # só leitura; o backend usa uma cópia por download
     restart: unless-stopped
 
   # Whisper (faster-whisper, CPU). Só o backend acessa: sem porta publicada.

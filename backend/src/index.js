@@ -2295,7 +2295,13 @@ app.post('/api/ytdl', auth, notGuest, limitYtdl, (req, res) => {
     '--match-filter', 'duration<=7200', '--restrict-filenames', '-o', path.join(dir, '%(title).60B.%(ext)s'), '--print', 'after_move:filepath'];
   if (kind === 'audio') args.push('-x', '--audio-format', 'mp3', '--audio-quality', '5');
   else args.push('-f', 'bv*[height<=720]+ba/b[height<=720]/b', '--merge-output-format', 'mp4');
-  if (process.env.YTDL_COOKIES && fs.existsSync(process.env.YTDL_COOKIES)) args.push('--cookies', process.env.YTDL_COOKIES);
+  if (process.env.YTDL_COOKIES && fs.existsSync(process.env.YTDL_COOKIES)) {
+    // o yt-dlp regrava o arquivo de cookies ao terminar: usa uma cópia (apagada junto com a pasta da tarefa) e deixa o original intacto/somente leitura
+    const copy = path.join(dir, 'cookies.txt');
+    fs.copyFileSync(process.env.YTDL_COOKIES, copy);
+    fs.chmodSync(copy, 0o600);
+    args.push('--cookies', copy);
+  }
   if (process.env.YTDL_PROXY) args.push('--proxy', process.env.YTDL_PROXY);
   args.push('--', url);
   let out = '', err = '';
