@@ -125,7 +125,8 @@ export const api = {
   presence: () => request('GET', '/presence'),
   idle: () => request('GET', '/presence/idle'),
   ytdlStart: (url) => request('POST', '/ytdl', { url }), // prepara o download (YouTube, X, Instagram): { id, name, approx }
-  ytdlStreamUrl: (id) => `${basePath}/api/ytdl/${enc(id)}/stream`, // abrir como download: o arquivo chega enquanto é baixado do site
+  ytdlStreamUrl: (id, audio) => `${basePath}/api/ytdl/${enc(id)}/stream${audio ? `?audio=${enc(audio)}` : ''}`, // abrir como download: o arquivo chega enquanto é baixado do site
+  ytdlCancel: (id) => request('DELETE', `/ytdl/${enc(id)}`),
   unread: () => request('GET', '/unread'), // [{ friend | server, channel, n }]
   mobile: () => request('GET', '/presence/mobile'), // quem está online só no celular
   busy: () => request('GET', '/presence/busy'), // quem está com o status "ocupado" (inclui você)

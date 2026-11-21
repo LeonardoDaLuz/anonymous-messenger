@@ -25,7 +25,7 @@ import CameraCapture from './CameraCapture.jsx';
 import ImageEditor from './ImageEditor.jsx';
 import { readerStore, ReaderHost } from './EpubReader.jsx';
 import { outbox } from './outbox.js';
-import { downloadUrlOf, downloadFromLink, useDownloadState } from './ytdlClient.js';
+import { downloadUrlOf, downloadFromLink, useDownloadState, chooseAudio, useAudioChoice } from './ytdlClient.js';
 import { screenRec, useScreenRec, screenRecordingSupported } from './screenRecorder.js';
 import ScreenRecReview from './ScreenRecReview.jsx';
 import { live, useLive } from './live.js';
@@ -655,13 +655,41 @@ function ConfirmEmail({ token, onAuth }) {
 // Botão "Baixar o vídeo" no painel de ações do balão (mensagens com link do YouTube, X/Twitter ou Instagram) e o aviso embaixo da mensagem
 function DlButton({ url }) {
   const st = useDownloadState(url);
-  const working = st.phase === 'working';
+  const working = st.phase === 'working' || st.phase === 'choose';
   return (
     <button type="button" title={working ? 'Preparando o download…' : 'Baixar o vídeo (MP4)'} aria-label="Baixar o vídeo" disabled={working} onClick={() => downloadFromLink(url)}>
       {working ? <i className="reproc-spinner" /> : <Icon name="download" />}
     </button>
   );
 }
+// Janela para escolher o idioma do áudio quando o vídeo tem mais de uma faixa (português primeiro, depois inglês)
+function YtAudioDialog() {
+  const c = useAudioChoice();
+  useEffect(() => {
+    if (!c) return undefined;
+    const key = (e) => { if (e.key === 'Escape') chooseAudio(c.url, null); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [c?.url]);
+  if (!c) return null;
+  return (
+    <div className="share-overlay" onClick={() => chooseAudio(c.url, null)}>
+      <div className="share-box" role="dialog" aria-label="Idioma do áudio" onClick={(e) => e.stopPropagation()}>
+        <h3>Em qual idioma baixar o áudio?</h3>
+        <p className="share-what">{c.name}</p>
+        <ul className="forward-list">
+          {c.audios.map((a, i) => (
+            <li key={a.key} onClick={() => chooseAudio(c.url, a.key)}>
+              <span><b>{a.label}</b>{i === 0 && ' · sugerido'}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="paste-actions"><button type="button" className="secondary" onClick={() => chooseAudio(c.url, null)}>Cancelar</button></div>
+      </div>
+    </div>
+  );
+}
+
 function DlNote({ url }) {
   const st = useDownloadState(url);
   if (st.phase === 'done') return <small className="embed-dl-note ok">⬇ Download iniciado: {st.name}</small>;
@@ -3368,6 +3396,7 @@ function Messenger({ me, guest, onLogout }) {
         </div>
       )}
       <ReaderHost />
+      <YtAudioDialog />
       <ScreenRecReview label={recLabel} />
       <ScreenRecBar label={recLabel} />
       {forwarding && (

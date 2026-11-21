@@ -81,8 +81,23 @@ export function plan(info) {
   const aScore = (f) => (String(f.acodec).startsWith('mp4a') ? 1e6 : 0) + (f.abr ?? f.tbr ?? 0);
   const size = (f) => f?.filesize ?? f?.filesize_approx ?? 0;
   if (videoOnly.length && audioOnly.length) {
-    const v = best(videoOnly, vScore), a = best(audioOnly, aScore);
-    return { mode: 'merge', video: v.format_id, audio: a.format_id, ext: 'mp4', approx: size(v) + size(a) };
+    const v = best(videoOnly, vScore);
+    // vários idiomas de áudio (o YouTube tem faixas dubladas): uma faixa por idioma, a melhor de cada; português primeiro, depois inglês
+    const byLang = new Map();
+    for (const f of audioOnly) {
+      const k = String(f.language || 'und').toLowerCase();
+      const cur = byLang.get(k);
+      if (!cur || aScore(f) > aScore(cur)) byLang.set(k, f);
+    }
+    const rank = (k) => (k.startsWith('pt') ? 0 : k.startsWith('en') ? 1 : 2);
+    const names = new Intl.DisplayNames(['pt-BR'], { type: 'language', fallback: 'code' });
+    const audios = [...byLang.entries()].map(([k, f]) => {
+      let name = 'Áudio original';
+      if (k !== 'und') { try { name = names.of(k) || k; } catch { name = k; } }
+      const original = /original/i.test(f.format_note ?? '');
+      return { key: f.format_id, lang: k, original, label: `${name.charAt(0).toUpperCase()}${name.slice(1)}${original ? ' (original)' : ''}`, size: size(f) };
+    }).sort((x, y) => rank(x.lang) - rank(y.lang) || Number(y.original) - Number(x.original) || x.lang.localeCompare(y.lang));
+    return { mode: 'merge', video: v.format_id, audio: audios[0].key, audios, ext: 'mp4', approx: size(v) + size(byLang.get(audios[0].lang)) };
   }
   if (combined.length) {
     const c = best(combined, (f) => (f.height ?? 0) * 100 + (f.tbr ?? 0) / 100);
@@ -144,12 +159,21 @@ export function registerYtdl({ app, auth, notGuest, rateLimit, MIN }) {
         const base = String(info.title || 'video').replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'video';
         job.plan = { ...p, name: `${base}.${p.ext}` };
         answered = true;
-        res.status(202).json({ id, name: job.plan.name, approx: p.approx || null });
+        // mais de um idioma de áudio: o navegador pergunta qual (a lista já vem em ordem: português, inglês, o resto)
+        const audios = (p.audios ?? []).length > 1 ? p.audios.map(({ key, label, original }) => ({ key, label, original })) : [];
+        res.status(202).json({ id, name: job.plan.name, approx: p.approx || null, audios });
       } catch {
         if (code !== 0) console.error('yt-dlp falhou:', err.split('\n').slice(-3).join(' | ').slice(0, 300));
         fail(ytError(err));
       }
     });
+  });
+
+  // o navegador desistiu (fechou a escolha de idioma): apaga a preparação
+  app.delete('/api/ytdl/:id', auth, (req, res) => {
+    const job = jobs.get(req.params.id);
+    if (job && job.userId === req.user.id && !job.streaming) cleanup(job);
+    res.json({});
   });
 
   // 2) transmite: os arquivos vêm do site, o ffmpeg junta e o resultado já sai para o navegador. Nada fica no disco.
@@ -172,7 +196,8 @@ export function registerYtdl({ app, auth, notGuest, rateLimit, MIN }) {
     if (p.mode === 'merge') {
       const ff = spawn('ffmpeg', ['-v', 'error', '-nostdin', '-i', 'pipe:3', '-i', 'pipe:4', '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy',
         '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1'], { stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'] });
-      const v = mk(p.video), a = mk(p.audio);
+      const chosen = (p.audios ?? []).find((c) => c.key === String(req.query.audio ?? '')) ?? (p.audios ?? [])[0];
+      const v = mk(p.video), a = mk(chosen ? chosen.key : p.audio);
       job.children.push(ff, v, a);
       v.stdout.pipe(ff.stdio[3]); a.stdout.pipe(ff.stdio[4]);
       for (const w of [ff.stdio[3], ff.stdio[4], v.stdout, a.stdout]) w.on('error', () => {});
