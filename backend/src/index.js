@@ -2240,6 +2240,26 @@ function ytUrlOf(raw) {
   const id = u.hostname.toLowerCase().endsWith('youtu.be') ? parts[0] : u.pathname === '/watch' ? u.searchParams.get('v') : ['shorts', 'embed', 'live', 'v'].includes(parts[0]) ? parts[1] : null;
   return id && YT_ID.test(id) ? `https://www.youtube.com/watch?v=${id}` : null; // sempre a URL canônica: nada do que vem do link é repassado ao programa
 }
+// Também X/Twitter e Instagram (o yt-dlp entende os três). Sempre se reconstrói a URL canônica a partir dos identificadores validados.
+const TW_HOSTS = new Set(['twitter.com', 'www.twitter.com', 'mobile.twitter.com', 'x.com', 'www.x.com']);
+const IG_HOSTS = new Set(['instagram.com', 'www.instagram.com']);
+function dlUrlOf(raw) {
+  const yt = ytUrlOf(raw);
+  if (yt) return yt;
+  let u;
+  try { u = new URL(String(raw)); } catch { return null; }
+  if (u.protocol !== 'https:') return null;
+  const host = u.hostname.toLowerCase();
+  if (TW_HOSTS.has(host)) {
+    const m = /^\/(?:[\w]{1,15}|i)\/status(?:es)?\/(\d{1,20})(?:\/|$)/.exec(u.pathname);
+    return m ? `https://x.com/i/status/${m[1]}` : null;
+  }
+  if (IG_HOSTS.has(host)) {
+    const m = /^\/(?:[\w.]{1,30}\/)?(p|reels?|tv)\/([\w-]{5,20})(?:\/|$)/.exec(u.pathname);
+    return m ? `https://www.instagram.com/${m[1] === 'p' ? 'p' : m[1] === 'tv' ? 'tv' : 'reel'}/${m[2]}/` : null;
+  }
+  return null;
+}
 const YTDL_DIR = path.join(os.tmpdir(), 'ytdl');
 const YTDL_MAX_ACTIVE = 2, YTDL_TIMEOUT_MS = 12 * 60_000, YTDL_KEEP_MS = 20 * 60_000;
 const ytJobs = new Map(); // id -> { userId, dir, status: 'working'|'done'|'error', file, name, size, error, createdAt, child }
@@ -2248,6 +2268,9 @@ const ytCleanup = (job) => { try { job.child?.kill('SIGKILL'); } catch {} fsp.rm
 setInterval(() => { const now = Date.now(); for (const j of ytJobs.values()) if (now - j.createdAt > YTDL_KEEP_MS) ytCleanup(j); }, 60_000).unref();
 
 function ytError(stderr) {
+  if (/instagram/i.test(stderr) && /login|rate-limit|not available|cookies/i.test(stderr)) return 'O Instagram exige login para este conteúdo. O administrador precisa configurar cookies no servidor.';
+  if (/no video|no media|There is no video/i.test(stderr)) return 'Este post não tem vídeo para baixar (só vídeos e áudios podem ser baixados).';
+  if (/twitter|x\.com/i.test(stderr) && /protected|sign in|log in|nsfw|age|authorization|guest/i.test(stderr)) return 'O X/Twitter exige login para este post. O administrador precisa configurar cookies no servidor.';
   if (/not a bot|Sign in to confirm/i.test(stderr)) return 'O YouTube bloqueou este servidor (verificação anti-robô). O administrador precisa configurar cookies ou um proxy para o download.';
   if (/Private video|members-only|Join this channel/i.test(stderr)) return 'Este vídeo é privado ou exclusivo para membros.';
   if (/age|confirm your age|inappropriate/i.test(stderr)) return 'Este vídeo exige login por restrição de idade.';
@@ -2257,9 +2280,9 @@ function ytError(stderr) {
 }
 
 app.post('/api/ytdl', auth, notGuest, limitYtdl, (req, res) => {
-  const url = ytUrlOf(req.body?.url);
+  const url = dlUrlOf(req.body?.url);
   const kind = req.body?.kind === 'audio' ? 'audio' : 'video';
-  if (!url) return res.status(400).json({ error: 'Link do YouTube inválido' });
+  if (!url) return res.status(400).json({ error: 'Link inválido (só YouTube, X/Twitter e Instagram)' });
   const mine = [...ytJobs.values()].filter((j) => j.userId === req.user.id && j.status === 'working');
   if (mine.length) return res.status(409).json({ error: 'Você já tem um download em andamento' });
   if ([...ytJobs.values()].filter((j) => j.status === 'working').length >= YTDL_MAX_ACTIVE) return res.status(503).json({ error: 'Servidor ocupado com outros downloads. Tente em instantes.' });

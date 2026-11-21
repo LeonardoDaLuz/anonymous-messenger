@@ -642,15 +642,15 @@ function ConfirmEmail({ token, onAuth }) {
 }
 
 // YouTube e posts do X são carregados direto ao exibir a mensagem (o provedor vê o IP de quem lê).
-// Baixar o vídeo (ou só o áudio) de um link do YouTube: o servidor prepara o arquivo (yt-dlp), o navegador acompanha e depois baixa.
-function YtDownload({ id }) {
+// Baixar o vídeo (ou só o áudio) de um link do YouTube, X/Twitter ou Instagram: o servidor prepara o arquivo (yt-dlp), o navegador acompanha e depois baixa.
+function YtDownload({ url }) {
   const [st, setSt] = useState({ phase: 'idle', kind: null, error: '' }); // idle | working | done | error
   const timer = useRef(0);
   useEffect(() => () => clearTimeout(timer.current), []);
   const start = async (kind) => {
     setSt({ phase: 'working', kind, error: '' });
     try {
-      const { id: job } = await api.ytdlStart(`https://www.youtube.com/watch?v=${id}`, kind);
+      const { id: job } = await api.ytdlStart(url, kind);
       const poll = async () => {
         try {
           const r = await api.ytdlStatus(job);
@@ -700,7 +700,11 @@ function EmbedCard({ embed }) {
       referrerPolicy="strict-origin-when-cross-origin"
     />
   );
-  return embed.kind === 'youtube' ? <>{frame}<YtDownload id={embed.id} /></> : frame;
+  // link para baixar: YouTube, X/Twitter e Instagram (o servidor usa o yt-dlp)
+  const dl = embed.kind === 'youtube' ? `https://www.youtube.com/watch?v=${embed.id}`
+    : embed.kind === 'tweet' ? `https://x.com/i/status/${embed.id}`
+    : embed.kind === 'instagram' ? `https://www.instagram.com/${embed.type}/${embed.code}/` : null;
+  return dl ? <>{frame}<YtDownload url={dl} /></> : frame;
 }
 
 function Linkified({ text }) {
