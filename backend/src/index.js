@@ -2262,6 +2262,11 @@ function dlUrlOf(raw) {
 }
 const YTDL_DIR = path.join(os.tmpdir(), 'ytdl');
 const YTDL_MAX_ACTIVE = 2, YTDL_TIMEOUT_MS = 12 * 60_000, YTDL_KEEP_MS = 20 * 60_000;
+// no início, diz nos logs se o arquivo de cookies está visível dentro do container (só a contagem de linhas; nunca o conteúdo)
+if (process.env.YTDL_COOKIES) {
+  try { console.log(`downloads: cookies do yt-dlp em ${process.env.YTDL_COOKIES} (${fs.readFileSync(process.env.YTDL_COOKIES, 'utf8').split('\n').filter((l) => l && !l.startsWith('# ')).length} linhas)`); }
+  catch (e) { console.log(`downloads: cookies configurados (${process.env.YTDL_COOKIES}) mas ilegíveis: ${e.code ?? e.message}`); }
+} else console.log('downloads: sem cookies do yt-dlp (YTDL_COOKIES vazio)');
 const ytJobs = new Map(); // id -> { userId, dir, status: 'working'|'done'|'error', file, name, size, error, createdAt, child }
 const limitYtdl = rateLimit({ windowMs: 60 * MIN, max: 12, key: (req) => req.user.id });
 const ytCleanup = (job) => { try { job.child?.kill('SIGKILL'); } catch {} fsp.rm(job.dir, { recursive: true, force: true }).catch(() => {}); ytJobs.delete(job.id); };
