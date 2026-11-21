@@ -25,6 +25,7 @@ import CameraCapture from './CameraCapture.jsx';
 import ImageEditor from './ImageEditor.jsx';
 import { readerStore, ReaderHost } from './EpubReader.jsx';
 import { outbox } from './outbox.js';
+import { downloadUrlOf, downloadFromLink, useDownloadState } from './ytdlClient.js';
 import { screenRec, useScreenRec, screenRecordingSupported } from './screenRecorder.js';
 import ScreenRecReview from './ScreenRecReview.jsx';
 import { live, useLive } from './live.js';
@@ -64,6 +65,7 @@ function Avatar({ login, size = 40 }) {
 
 const ICON = {
   camera: 'M9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z',
+  download: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
   forward: 'M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z',
   refresh: 'M17.65 6.35A7.96 7.96 0 0012 4a8 8 0 108 8h-2a6 6 0 11-1.76-4.24L13 11h7V4l-2.35 2.35z',
   smile: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z',
@@ -650,40 +652,21 @@ function ConfirmEmail({ token, onAuth }) {
 }
 
 // YouTube e posts do X são carregados direto ao exibir a mensagem (o provedor vê o IP de quem lê).
-// Baixar o vídeo de um link do YouTube, X/Twitter ou Instagram. O servidor descobre o vídeo (rápido) e o navegador abre o download: o arquivo vai
-// chegando enquanto é baixado do site (streaming), sem ficar guardado no servidor. O botão é um ícone no canto superior direito do embed.
-function YtDownload({ url }) {
-  const [st, setSt] = useState({ phase: 'idle', error: '', name: '' }); // idle | working | done | error
-  const start = async () => {
-    if (st.phase === 'working') return;
-    setSt({ phase: 'working', error: '', name: '' });
-    try {
-      const { id, name } = await api.ytdlStart(url);
-      const a = document.createElement('a');
-      a.href = api.ytdlStreamUrl(id); // o navegador baixa direto da resposta em andamento
-      a.rel = 'noopener';
-      document.body.appendChild(a); a.click(); a.remove();
-      setSt({ phase: 'done', error: '', name });
-      setTimeout(() => setSt((s) => (s.phase === 'done' ? { phase: 'idle', error: '', name: '' } : s)), 6000);
-    } catch (err) {
-      setSt({ phase: 'error', error: err.message, name: '' });
-    }
-  };
+// Botão "Baixar o vídeo" no painel de ações do balão (mensagens com link do YouTube, X/Twitter ou Instagram) e o aviso embaixo da mensagem
+function DlButton({ url }) {
+  const st = useDownloadState(url);
   const working = st.phase === 'working';
   return (
-    <>
-      <button
-        type="button" className={`embed-dl${working ? ' busy' : ''}${st.phase === 'error' ? ' err' : ''}`} disabled={working} onClick={start}
-        title={working ? 'Preparando o download…' : 'Baixar o vídeo (MP4)'} aria-label="Baixar o vídeo"
-      >
-        {working ? <i className="reproc-spinner" /> : st.phase === 'done' ? '✓' : (
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14" /></svg>
-        )}
-      </button>
-      {st.phase === 'done' && <small className="embed-dl-note ok">Download iniciado: {st.name}</small>}
-      {st.phase === 'error' && <small className="embed-dl-note error" role="alert">{st.error}</small>}
-    </>
+    <button type="button" title={working ? 'Preparando o download…' : 'Baixar o vídeo (MP4)'} aria-label="Baixar o vídeo" disabled={working} onClick={() => downloadFromLink(url)}>
+      {working ? <i className="reproc-spinner" /> : <Icon name="download" />}
+    </button>
   );
+}
+function DlNote({ url }) {
+  const st = useDownloadState(url);
+  if (st.phase === 'done') return <small className="embed-dl-note ok">⬇ Download iniciado: {st.name}</small>;
+  if (st.phase === 'error') return <small className="embed-dl-note error" role="alert">{st.error}</small>;
+  return null;
 }
 
 function EmbedCard({ embed }) {
@@ -706,11 +689,7 @@ function EmbedCard({ embed }) {
       referrerPolicy="strict-origin-when-cross-origin"
     />
   );
-  // link para baixar: YouTube, X/Twitter e Instagram (o servidor usa o yt-dlp)
-  const dl = embed.kind === 'youtube' ? `https://www.youtube.com/watch?v=${embed.id}`
-    : embed.kind === 'tweet' ? `https://x.com/i/status/${embed.id}`
-    : embed.kind === 'instagram' ? `https://www.instagram.com/${embed.type}/${embed.code}/` : null;
-  return dl ? <span className="embed-wrap">{frame}<YtDownload url={dl} /></span> : frame;
+  return frame;
 }
 
 function Linkified({ text }) {
@@ -2190,6 +2169,7 @@ function Chat({
                   </div>
                 )}
                 {m.pending && <SendStatus item={m.pending} />}
+                {parts && downloadUrlOf(parts.body) && <DlNote url={downloadUrlOf(parts.body)} />}
                 {(m.reactions ?? []).length > 0 && (
                   <div className="reactions">
                     {m.reactions.map((r) => (
@@ -2210,6 +2190,7 @@ function Chat({
                   <button type="button" title="Reagir" aria-label="Reagir" onClick={() => { setSelected(null); setPicker(picker === m.id ? null : m.id); }}><Icon name="smile" /></button>
                   {parts && <button type="button" title="Responder" aria-label="Responder" onClick={() => startReply(m)}><Icon name="reply" /></button>}
                   {parts && mediaOf(parts.body)?.kind === 'audio' && !mediaOf(parts.body).sound && !transcribing.has(m.id) && <button type="button" title="Reprocessar a transcrição" aria-label="Reprocessar a transcrição" onClick={() => setReprocessing({ m, parts })}><Icon name="refresh" /></button>}
+                  {parts && downloadUrlOf(parts.body) && <DlButton url={downloadUrlOf(parts.body)} />}
                   {parts && !['nudge', 'live'].includes(mediaOf(parts.body)?.kind) && <button type="button" title="Encaminhar" aria-label="Encaminhar" onClick={() => onForward?.({ body: parts.body, source: { conv, secret, saltA, saltB } })}><Icon name="forward" /></button>}
                   {canEdit(m) && <button type="button" title="Editar" aria-label="Editar" onClick={() => startEdit(m)}><Icon name="edit" /></button>}
                   {canDelete(m) && <button type="button" className="danger" title="Apagar" aria-label="Apagar" onClick={() => remove(m)}><Icon name="trash" /></button>}
