@@ -174,6 +174,7 @@ export const api = {
   docAssetUrl: (sid, noteId, src) => {
     const s = String(src);
     if (/^\/?assets\//.test(s)) return `${basePath}/api/servers/${enc(sid)}/docs/asset/${enc(s.replace(/^\/?assets\//, ''))}`;
+    if (!s.includes('/')) return `${basePath}/api/servers/${enc(sid)}/docs/media?path=${enc(`${noteId}/${s}`)}`; // só o nome do arquivo: está na pasta com o nome da nota
     return `${basePath}/api/servers/${enc(sid)}/docs/media?path=${enc(resolvePath(noteId.includes('/') ? noteId.slice(0, noteId.lastIndexOf('/')) : '', s))}`;
   },
   uploadDocAsset: (sid, id, file, onProgress, name) => new Promise((resolve, reject) => {
