@@ -93,7 +93,9 @@ function pump() {
   const [next, ...rest] = snap.queue;
   dispatching = true;
   set({ queue: rest });
-  call('POST', '/send', { text: next.text })
+  // avisa o Claude que ainda há pedidos na fila: ele só faz deploy/restart no último
+  const note = rest.length ? `\n\n[Fila do chat: ainda há ${rest.length} pedido(s) na fila depois deste. NÃO rode ./deploy/request (deploy ou restart) agora: faça só as edições, os testes e o commit. O deploy e o restart ficam para o último pedido da fila.]` : '';
+  call('POST', '/send', { text: next.text + note })
     .catch((err) => {
       if (err.status === 409) set((s) => ({ queue: [next, ...s.queue] })); // ainda ocupado: volta para a frente e espera o próximo aviso de status
       else set((s) => ({ queue: [next, ...s.queue], paused: true })); // erro de verdade: pausa para a pessoa decidir
