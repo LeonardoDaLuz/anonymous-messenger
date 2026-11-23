@@ -1844,7 +1844,7 @@ app.delete('/api/servers/:sid', auth, serverCtx, strictOwner, (req, res) => {
 
 // ---------- notas do servidor ----------
 // Páginas de texto = arquivos .md (docs.js). A tabela `notes` ficou só para quadros e cartões (Todo List), cifrados.
-const docs = registerDocs({ app, auth, serverCtx, rateLimit, MIN, dataDir: path.dirname(DB_PATH), db });
+const docs = registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, dataDir: path.dirname(DB_PATH), db });
 // Qualquer membro cria, edita, move e apaga. Apagar leva junto as notas de dentro. Quem mexe avisa os outros
 // pelo WebSocket ({type:'notes', id}); a edição simultânea fica com a última gravação.
 const MAX_NOTES = 1000, MAX_NOTE_HEAD = 4096, MAX_NOTE_BODY = 4 * 1024 * 1024;

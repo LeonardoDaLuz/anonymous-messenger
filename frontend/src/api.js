@@ -161,6 +161,13 @@ export const api = {
   moveDoc: (sid, id, patch) => request('PATCH', `/servers/${enc(sid)}/docs`, { id, ...patch }),
   deleteDoc: (sid, id) => request('DELETE', `/servers/${enc(sid)}/docs?id=${enc(id)}`),
   lockDoc: (sid, id, locked) => request('POST', `/servers/${enc(sid)}/docs/lock`, { id, locked }),
+  docsZipUrl: (sid) => `${basePath}/api/servers/${enc(sid)}/docs/zip`,
+  uploadDocsZip: async (sid, file) => {
+    const res = await fetch(`${basePath}/api/servers/${enc(sid)}/docs/zip`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || 'Não foi possível importar o zip');
+    return j;
+  },
   docAssetUrl: (sid, src) => `${basePath}/api/servers/${enc(sid)}/docs/asset/${enc(String(src).replace(/^\/?assets\//, ''))}`,
   uploadDocAsset: (sid, id, file, onProgress, name) => new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();

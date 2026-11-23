@@ -3227,6 +3227,19 @@ function Messenger({ me, guest, onLogout }) {
       openRoute(boardRoute(r.id));
     } catch (err) { say(err.message, true); }
   };
+  const zipPicker = useRef(null);
+  const importZip = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    if (!window.confirm(`Subir "${f.name}"? TODAS as notas atuais deste servidor serão apagadas e substituídas pelas do zip (mesma estrutura de pastas). Não dá para desfazer.`)) return;
+    try {
+      const r = await api.uploadDocsZip(notesSid, f);
+      await reloadNotes();
+      if (activeNote) openChannel('main');
+      say(`${r.notes} nota(s) importada(s)`);
+    } catch (err) { say(err.message, true); }
+  };
   const newNote = async (parent, open = true) => {
     try {
       const r = await createNote(notesSid, notesSecret, parent);
@@ -3521,7 +3534,12 @@ function Messenger({ me, guest, onLogout }) {
             </ul>
             <h3 className="side-title">
               Notas
-              <button type="button" className="link" title="Nova nota" onClick={() => newNote(null)}><PlusIcon /></button>
+              <span className="side-actions">
+                <a className="link" title="Baixar todas as notas (.zip)" href={api.docsZipUrl(view.id)} download>⬇</a>
+                {canManageServer && <button type="button" className="link" title="Subir um .zip de notas (apaga todas as atuais)" onClick={() => zipPicker.current?.click()}>⬆</button>}
+                <button type="button" className="link" title="Nova nota" onClick={() => newNote(null)}><PlusIcon /></button>
+              </span>
+              <input ref={zipPicker} type="file" accept=".zip,application/zip" hidden onChange={importZip} />
             </h3>
             <NotesTree key={view.id} sid={view.id} notes={notes} activeId={active === viewKey ? noteIdOf(activeChannel) : null} onOpen={openNote} onCreate={(parent) => newNote(parent)} onError={(m) => say(m, true)} viewers={viewersByNote} />
             <h3 className="side-title">

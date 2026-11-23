@@ -1007,3 +1007,5 @@ small.status.busy { color: #e5484d; }
 @media (hover: none) { .embed-dl { opacity: .85; } }
 .embed-dl .reproc-spinner { width: 16px; height: 16px; }
 .embed-dl-note { display: block; margin-top: 4px; max-width: 420px; }
+.side-title .side-actions { display: flex; gap: 8px; align-items: center; }
+.side-title a.link { font-size: 16px; line-height: 1; text-decoration: none; color: inherit; }

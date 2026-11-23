@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { unzipSync, zipSync } from 'fflate';
 
 const MAX_DEPTH = 8, MAX_DOCS = 3000, MAX_DOC_BYTES = 4 * 1024 * 1024, MAX_ASSET_BYTES = 200 * 1024 * 1024, MAX_NAME = 100;
 const ASSETS = 'assets';
@@ -236,6 +237,94 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
     res.set('Cache-Control', 'private, max-age=3600');
     if (!INLINE_EXT.has(ext)) res.set('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.slice(13))}`);
     res.sendFile(p, { dotfiles: 'deny' });
+  });
+
+
+  // ---------- zip: baixar tudo / subir (substitui tudo) ----------
+  const MAX_ZIP_BYTES = 300 * 1024 * 1024;
+  app.get('/api/servers/:sid/docs/zip', auth, serverCtx, limitUp, (req, res) => {
+    const sid = req.ctx.server.id, base = serverDir(sid), files = {};
+    let total = 0, count = 0;
+    const rec = (dir, rel, depth) => {
+      if (depth > MAX_DEPTH + 1) return;
+      let ents; try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const e of ents) {
+        if (e.isSymbolicLink() || e.name.startsWith('.') || e.name.endsWith('.tmp')) continue;
+        const r = rel ? `${rel}/${e.name}` : e.name;
+        if (e.isDirectory()) rec(path.join(dir, e.name), r, depth + 1);
+        else if (e.isFile() && (depth > 0 && rel.split('/')[0] === ASSETS ? true : e.name.toLowerCase().endsWith('.md'))) {
+          const st = fs.statSync(path.join(dir, e.name));
+          total += st.size; count++;
+          if (total > MAX_ZIP_BYTES || count > MAX_DOCS * 4) throw new Error('grande demais');
+          files[r] = [fs.readFileSync(path.join(dir, e.name)), { level: /\.md$/i.test(e.name) ? 6 : 0 }];
+        }
+      }
+    };
+    try { rec(base, '', 0); } catch { return res.status(413).json({ error: 'Notas grandes demais para um zip' }); }
+    let zip;
+    try { zip = Buffer.from(zipSync(files)); } catch { return res.status(500).json({ error: 'Não foi possível montar o zip' }); }
+    res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="notas-${new Date().toISOString().slice(0, 10)}.zip"`, 'Content-Length': zip.length, 'X-Content-Type-Options': 'nosniff' });
+    res.end(zip);
+  });
+
+  // sobe um zip: apaga TODAS as notas do servidor e recria com a mesma estrutura de pastas (só dono/admins)
+  app.post('/api/servers/:sid/docs/zip', auth, serverCtx, (req, res, next) => (req.ctx.canManage ? next() : res.status(403).json({ error: 'Só o dono ou admins podem substituir as notas' })), limitUp, express.raw({ type: () => true, limit: MAX_ZIP_BYTES }), (req, res) => {
+    const sid = req.ctx.server.id;
+    if (!Buffer.isBuffer(req.body) || req.body.length < 22) return res.status(400).json({ error: 'Zip inválido' });
+    let entries;
+    try {
+      let total = 0;
+      entries = unzipSync(new Uint8Array(req.body), {
+        filter: (f) => {
+          if (f.name.endsWith('/')) return false;
+          total += f.originalSize;
+          if (total > MAX_ZIP_BYTES * 2 || f.originalSize > MAX_ASSET_BYTES) throw new Error('grande demais');
+          return true;
+        },
+      });
+    } catch { return res.status(400).json({ error: 'Zip inválido ou grande demais' }); }
+    const plan = [];
+    for (const [name, data] of Object.entries(entries)) {
+      const segs = name.split('/');
+      if (name.includes('\\') || name.startsWith('/') || segs.some((x) => x === '..' || x === '.' || x === '')) return res.status(400).json({ error: `Caminho inválido no zip: ${name.slice(0, 80)}` });
+      if (segs.some((x) => x.startsWith('.') || x === '__MACOSX')) continue; // lixo do macOS etc.
+      if (segs.length === 2 && segs[0].toLowerCase() === ASSETS) { // anexo
+        if (!safeFile(segs[1])) return res.status(400).json({ error: `Anexo com nome inválido: ${name.slice(0, 80)}` });
+        plan.push([[ASSETS, segs[1]], data]);
+        continue;
+      }
+      if (!/\.md$/i.test(name)) continue; // só .md
+      const ps = [...segs.slice(0, -1), segs.at(-1).replace(/\.md$/i, '')];
+      if (ps.length > MAX_DEPTH || ps.some((x) => cleanName(x) !== x) || ps[0].toLowerCase() === ASSETS) return res.status(400).json({ error: `Nome ou pasta inválida no zip: ${name.slice(0, 80)}` });
+      if (data.length > MAX_DOC_BYTES) return res.status(400).json({ error: `Nota grande demais: ${name.slice(0, 80)}` });
+      plan.push([ps, data]);
+    }
+    if (!plan.some(([ps]) => ps[0] !== ASSETS)) return res.status(400).json({ error: 'O zip não tem nenhum arquivo .md' });
+    if (plan.length > MAX_DOCS * 4) return res.status(400).json({ error: 'Arquivos demais no zip' });
+    const base = serverDir(sid), fresh = `${base}.new-${crypto.randomBytes(3).toString('hex')}`, old = `${base}.old-${crypto.randomBytes(3).toString('hex')}`;
+    const seen = new Set();
+    try {
+      for (const [ps, data] of plan) {
+        const rel = ps[0] === ASSETS ? ps.join('/') : `${ps.join('/')}.md`;
+        if (seen.has(rel.toLowerCase())) continue;
+        seen.add(rel.toLowerCase());
+        const f = path.join(fresh, ...(ps[0] === ASSETS ? ps : [...ps.slice(0, -1), `${ps.at(-1)}.md`]));
+        if (path.relative(fresh, f).startsWith('..')) throw new Error('caminho');
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(f, data);
+      }
+      fs.mkdirSync(ROOT, { recursive: true });
+      const had = fs.existsSync(base);
+      if (had) fs.renameSync(base, old);
+      try { fs.renameSync(fresh, base); } catch (err) { if (had) fs.renameSync(old, base); throw err; }
+      fs.rmSync(old, { recursive: true, force: true });
+    } catch {
+      fs.rmSync(fresh, { recursive: true, force: true });
+      return res.status(500).json({ error: 'Não foi possível importar o zip (nada foi apagado)' });
+    }
+    db.prepare('DELETE FROM doc_locks WHERE server_id = ?').run(sid);
+    emitDocs(req, { reset: true });
+    res.json({ notes: walk(sid).filter((n) => !n.folder).length });
   });
 
   // apaga os arquivos de um servidor que foi apagado
