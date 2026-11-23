@@ -153,6 +153,27 @@ export const api = {
   saveNote: (sid, id, head, body) => request('PUT', `/servers/${enc(sid)}/notes/${enc(id)}`, { head, body }),
   moveNote: (sid, id, parent, pos, col) => request('PATCH', `/servers/${enc(sid)}/notes/${enc(id)}`, { parent, pos, ...(col && { col }) }),
   deleteNote: (sid, id) => request('DELETE', `/servers/${enc(sid)}/notes/${enc(id)}`),
+  // notas de texto = arquivos .md no servidor (id = caminho sem .md)
+  docs: (sid) => request('GET', `/servers/${enc(sid)}/docs`),
+  doc: (sid, id) => request('GET', `/servers/${enc(sid)}/docs/file?id=${enc(id)}`),
+  createDoc: (sid, parent, title = '') => request('POST', `/servers/${enc(sid)}/docs`, { parent, title }),
+  saveDoc: (sid, id, md) => request('PUT', `/servers/${enc(sid)}/docs/file`, { id, md }),
+  moveDoc: (sid, id, patch) => request('PATCH', `/servers/${enc(sid)}/docs`, { id, ...patch }),
+  deleteDoc: (sid, id) => request('DELETE', `/servers/${enc(sid)}/docs?id=${enc(id)}`),
+  lockDoc: (sid, id, locked) => request('POST', `/servers/${enc(sid)}/docs/lock`, { id, locked }),
+  docAssetUrl: (sid, src) => `${basePath}/api/servers/${enc(sid)}/docs/asset/${enc(String(src).replace(/^\/?assets\//, ''))}`,
+  uploadDocAsset: (sid, id, file, onProgress, name) => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${basePath}/api/servers/${enc(sid)}/docs/asset?id=${enc(id)}&name=${enc(name ?? file.name ?? '')}`);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100)); };
+    xhr.onerror = () => reject(new Error('Falha de rede ao enviar'));
+    xhr.onload = () => {
+      let j = {}; try { j = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status >= 200 && xhr.status < 300) resolve(j); else reject(new Error(j.error || 'Não foi possível enviar'));
+    };
+    xhr.send(file);
+  }),
   noteViewers: (sid) => request('GET', `/servers/${enc(sid)}/note-viewers`),
   lockNote: (sid, id, locked) => request('POST', `/servers/${enc(sid)}/notes/${enc(id)}/lock`, { locked }),
   linkNoteFile: (sid, id, fid) => request('POST', `/servers/${enc(sid)}/notes/${enc(id)}/files`, { fid }),

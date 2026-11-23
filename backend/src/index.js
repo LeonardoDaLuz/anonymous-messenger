@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { spawn } from 'node:child_process';
 import os from 'node:os';
+import { registerDocs } from './docs.js';
 import { registerYtdl } from './ytdl.js';
 import { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer } from 'ws';
@@ -1836,11 +1837,14 @@ app.delete('/api/servers/:sid', auth, serverCtx, strictOwner, (req, res) => {
     q.deleteServerMembers.run(server.id);
     q.deleteServer.run(server.id);
   });
+  docs.wipe(server.id);
   notifyServers(logins);
   res.json({});
 });
 
 // ---------- notas do servidor ----------
+// Páginas de texto = arquivos .md (docs.js). A tabela `notes` ficou só para quadros e cartões (Todo List), cifrados.
+const docs = registerDocs({ app, auth, serverCtx, rateLimit, MIN, dataDir: path.dirname(DB_PATH), db });
 // Qualquer membro cria, edita, move e apaga. Apagar leva junto as notas de dentro. Quem mexe avisa os outros
 // pelo WebSocket ({type:'notes', id}); a edição simultânea fica com a última gravação.
 const MAX_NOTES = 1000, MAX_NOTE_HEAD = 4096, MAX_NOTE_BODY = 4 * 1024 * 1024;
@@ -1929,9 +1933,9 @@ function setNoteView(user, ws, m) {
   const now = Date.now();
   if (now - (ws.noteViewAt ?? 0) < 200) return; // no máximo ~5 por segundo
   ws.noteViewAt = now;
-  const sid = typeof m.server === 'string' ? m.server : null, note = typeof m.note === 'string' && UUID_RE.test(m.note) ? m.note : null;
+  const sid = typeof m.server === 'string' ? m.server : null, note = typeof m.note === 'string' && m.note.length > 0 && m.note.length <= 900 ? m.note : null;
   const prev = ws.noteView;
-  const next = sid && note && q.isMember.get(sid, user.id) && q.noteParent.get(note, sid) ? { sid, note } : null;
+  const next = sid && note && q.isMember.get(sid, user.id) && (!UUID_RE.test(note) || q.noteParent.get(note, sid)) ? { sid, note } : null;
   if (prev?.sid === next?.sid && prev?.note === next?.note) return;
   ws.noteView = next;
   if (prev && prev.sid !== next?.sid) emitNoteViewers(prev.sid);

@@ -5,12 +5,14 @@ import { InlineMd, hasInline } from './markdown.jsx';
 import { htmlToMarkdown } from './htmlToMd.js';
 import { mascotBus } from './mascotBus.js';
 import { appTitles } from './embeds.js';
+import { blocksToMd, mdToBlocks } from './docMd.js';
 
 // Notas do servidor, no estilo do Notion: páginas em árvore (arrasta uma para dentro da outra) e, dentro de cada
-// página, um editor de blocos. Título, conteúdo e anexos vão cifrados com a mesma chave do servidor (vale para
-// todos os canais); o backend só guarda a hierarquia, a ordem e o cadeado (só leitura).
+// página, um editor de blocos. As páginas (kind 'note') são arquivos .md no servidor (docs.js): o título é o nome do
+// arquivo, a hierarquia é a das pastas e o conteúdo vira markdown (docMd.js); anexos ficam em assets/.
+// Os cartões do Todo List (kind 'card') continuam cifrados com a chave do servidor:
 // head = {t: título} · body = {v: 1, t: título, b: [bloco]}
-// bloco = {id, type, text, checked?, indent?, ref? (página), rows? (tabela), fid/mime/size/name/w/h? (anexo)}
+// bloco = {id, type, text, checked?, indent?, ref? (página), rows? (tabela), fid/mime/size/name/w/h? (anexo cifrado) ou src/name (anexo do .md)}
 
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}${Math.random()}`).replace(/-/g, '').slice(0, 12);
 const emptyBlock = (type = 'text', extra = {}) => ({ id: newId(), type, text: '', ...extra });
@@ -107,8 +109,8 @@ export function useNotes(sid, secret, ev) {
   const salt = `server:${sid}`;
   const reload = useCallback(async () => {
     if (!sid) return setNotes(null);
-    const list = await api.notes(sid);
-    const out = await Promise.all(list.map(async (n) => {
+    const [list, docs] = await Promise.all([api.notes(sid), api.docs(sid).catch(() => [])]);
+    const out = await Promise.all(list.filter((n) => n.kind && n.kind !== 'note').map(async (n) => { // quadros e cartões (cifrados)
       const raw = await decryptText(n.head, secret, salt, salt);
       let h = {};
       try { h = raw === null ? {} : JSON.parse(raw) ?? {}; } catch {}
@@ -116,8 +118,10 @@ export function useNotes(sid, secret, ev) {
       const ck = Array.isArray(h.ck) && h.ck.length === 2 ? h.ck.map((x) => Number(x) || 0) : null;
       return { ...n, kind: n.kind || 'note', locked: !!n.locked, title: raw === null ? null : String(h.t ?? ''), cols, ck, noKey: raw === null };
     }));
+    const files = docs.map((d, i) => ({ id: d.id, parent: d.parent, pos: i, kind: 'note', folder: d.folder, locked: !!d.locked, ts: d.ts, title: d.title, cols: [], ck: null, noKey: false }));
     out.forEach((n) => { if (!n.noKey) appTitles.set(`${sid}|${n.id}`, n.title || UNTITLED); });
-    setNotes(out);
+    files.forEach((n) => { if (!n.folder) appTitles.set(`${sid}|${n.id}`, n.title); });
+    setNotes([...files, ...out]);
   }, [sid, secret]);
   useEffect(() => { setNotes(null); reload().catch(() => setNotes([])); }, [reload]);
   useEffect(() => { if (ev && ev.server === sid) reload().catch(() => {}); }, [ev]);
@@ -134,6 +138,7 @@ const isInside = (notes, id, ancestor) => { // id está dentro de ancestor (ou �
 
 // kind: 'note' | 'board' (headExtra.cols = colunas) | 'card' (col = coluna, pos = posição na coluna)
 export async function createNote(sid, secret, parent, title = '', { kind = 'note', col, pos, headExtra = {} } = {}) {
+  if (kind === 'note') return api.createDoc(sid, parent, title); // página = arquivo .md
   const salt = `server:${sid}`;
   const head = await encryptText(JSON.stringify({ t: title, ...headExtra }), secret, salt, salt);
   const body = await encryptText(JSON.stringify({ v: 1, t: title, b: [emptyBlock()] }), secret, salt, salt);
@@ -165,23 +170,19 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError, vie
     if (changed) save(s);
   }, [activeId, notes]);
 
-  const move = async (id, parent, pos) => {
-    try { await api.moveNote(sid, id, parent, pos); } catch (err) { onError?.(err.message); }
+  const move = async (id, parent) => {
+    try {
+      const r = await api.moveDoc(sid, id, { parent });
+      if (activeId && (activeId === id || activeId.startsWith(`${id}/`))) onOpen(r.id + activeId.slice(id.length)); // a nota aberta mudou de caminho
+    } catch (err) { onError?.(err.message); }
   };
   const drop = (e, target, where) => {
     e.preventDefault(); e.stopPropagation();
     const id = drag.current; drag.current = null; setHint(null); setDragging(false);
     if (!id || (target && isInside(notes, target.id, id))) return; // não entra nela mesma nem numa filha
-    if (!target) { const sib = childrenOf(pages, null).filter((n) => n.id !== id); return move(id, null, (sib.at(-1)?.pos ?? 0) + 1); }
-    if (where === 'inside') {
-      const sib = childrenOf(pages, target.id).filter((n) => n.id !== id);
-      toggle(target.id, true);
-      return move(id, target.id, (sib.at(-1)?.pos ?? 0) + 1);
-    }
-    const parent = target.parent ?? null, sib = childrenOf(pages, parent).filter((n) => n.id !== id), i = sib.findIndex((n) => n.id === target.id);
-    const a = where === 'before' ? sib[i - 1] : sib[i], b = where === 'before' ? sib[i] : sib[i + 1];
-    const pos = a && b ? (a.pos + b.pos) / 2 : a ? a.pos + 1 : b.pos - 1;
-    return move(id, parent, pos);
+    if (!target) return move(id, null);
+    if (where === 'inside') { toggle(target.id, true); return move(id, target.id); }
+    return move(id, target.parent ?? null); // a ordem é alfabética (nome do arquivo): antes/depois só muda a pasta
   };
   const over = (e, n) => {
     if (!drag.current) return;
@@ -204,13 +205,13 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError, vie
           onDragEnd={() => { drag.current = null; setHint(null); setDragging(false); }}
           onDragOver={(e) => over(e, n)}
           onDrop={(e) => drop(e, n, h || 'inside')}
-          onClick={() => onOpen(n.id)}
+          onClick={() => (n.folder ? toggle(n.id) : onOpen(n.id))}
           title={titleOf(n)}
         >
           <button type="button" className="note-caret" aria-label={isOpen ? 'Recolher' : 'Expandir'} onClick={(e) => { e.stopPropagation(); toggle(n.id); }}>
             {kids.length ? (isOpen ? '▾' : '▸') : '·'}
           </button>
-          <span className="note-title">📄 {titleOf(n)}</span>
+          <span className="note-title">{n.folder ? '📁' : '📄'} {titleOf(n)}</span>
           {viewers[n.id]?.length > 0 && <span className="note-viewers-dot" title={`Vendo agora: ${viewers[n.id].join(', ')}`}>👁 {viewers[n.id].length}</span>}
           {n.locked && <span className="note-lock" title="Travada (só leitura)">🔒</span>}
           <button type="button" className="note-add" title="Nova nota dentro desta" onClick={(e) => { e.stopPropagation(); toggle(n.id, true); onCreate(n.id); }}>+</button>
@@ -281,6 +282,15 @@ function NoteMedia({ sid, secret, b, onZoom }) {
   );
 }
 
+// anexo de uma nota .md: arquivo em assets/ servido pelo backend
+function DocMedia({ sid, b, onZoom }) {
+  if (b.pending) return <div className="nb-media nb-file-card">⏳ Enviando {b.name}… {b.progress ?? 0}%</div>;
+  const url = api.docAssetUrl(sid, b.src);
+  if (b.type === 'image') return <img className="nb-media" src={url} alt={b.name} loading="lazy" onClick={() => onZoom(url)} />;
+  if (b.type === 'video') return <div className="nb-video"><video className="nb-media" src={url} controls playsInline preload="metadata" /><a className="link" href={url} download={b.name}>⬇ Baixar vídeo</a></div>;
+  return <div className="nb-media nb-file-card"><span>📎 {b.name || 'arquivo'}{b.size ? ` · ${fmtSize(b.size)}` : ''}</span><a className="secondary" href={url} download={b.name}>⬇ Baixar</a></div>;
+}
+
 // ---------- tabela ----------
 function NoteTable({ b, ro, onChange, onRemove }) {
   const rows = b.rows;
@@ -331,8 +341,12 @@ function NoteTable({ b, ro, onChange, onRemove }) {
 }
 
 // ---------- página da nota (editor de blocos) ----------
-export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Avatar, onOpen, onCreate, onDeleted, onBack, kind = 'note', route }) {
+const UNTITLED_RE = /^Sem título( \d+)?$/;
+const cleanTitle = (t) => t.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').replace(/\.md$/i, '').trim().slice(0, 100).trim();
+
+export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Avatar, onOpen, onCreate, onDeleted, onRenamed, onBack, kind = 'note', route }) {
   const isCard = kind === 'card';
+  const isDoc = kind === 'note'; // página = arquivo .md no servidor
   const salt = `server:${sid}`;
   const [state, setState] = useState('loading'); // loading | ready | missing | nokey | error
   const [title, setTitle] = useState('');
@@ -348,12 +362,27 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
   const [fileDrop, setFileDrop] = useState(false);
   const dirty = useRef(false), timer = useRef(0), latest = useRef({ title, blocks }), dragBlock = useRef(null), titleRef = useRef(null);
   const wantTitle = useRef(false);
+  const titleDirty = useRef(false), fileTitle = useRef(''), inflight = useRef(null), notesRef = useRef(null);
+  notesRef.current = notes;
+  const titleFor = (ref) => notesRef.current?.find((n) => n.id === ref)?.title ?? '';
   const picker = useRef(null), pickFor = useRef(null); // seletor de arquivo do /imagem, /vídeo, /arquivo
   latest.current = { title, blocks };
   const ro = locked;
 
   const load = useCallback(async (first = false) => {
     try {
+      if (isDoc) {
+        const d = await api.doc(sid, noteId);
+        const b = mdToBlocks(d.md, noteId), untitled = UNTITLED_RE.test(d.title);
+        fileTitle.current = d.title;
+        setTitle(untitled ? '' : d.title);
+        setBlocks((cur) => [...(b.length ? b : [emptyBlock()]), ...cur.filter((x) => x.pending)]);
+        setMeta({ by: null, ts: d.ts });
+        setLocked(!!d.locked);
+        setState('ready');
+        if (first && untitled && !d.locked) wantTitle.current = true; // nota nova: já começa no título
+        return;
+      }
       const n = await api.note(sid, noteId);
       const raw = await decryptText(n.body, secret, salt, salt);
       if (raw === null) return setState('nokey');
@@ -369,7 +398,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
     } catch (err) {
       setState(/não encontrada/i.test(err.message) ? 'missing' : 'error');
     }
-  }, [sid, noteId, secret]);
+  }, [sid, noteId, secret, isDoc]);
   useEffect(() => { load(true); }, [load]);
   // avisa que você está vendo esta nota (e repete de tempos em tempos, para valer de novo depois de reconectar)
   useEffect(() => {
@@ -379,15 +408,27 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
     return () => { clearInterval(iv); mascotBus.send?.({ type: 'noteview', server: sid, note: null }); };
   }, [sid, noteId]);
 
-  const flush = useCallback(async () => {
+  const flush = useCallback(() => {
     clearTimeout(timer.current); timer.current = 0;
-    if (!dirty.current) return;
+    const prev = inflight.current;
+    if (!dirty.current) return prev;
     dirty.current = false;
+    const p = (async () => { try { await prev; } catch {} await save(); })(); // grava em ordem, uma de cada vez
+    inflight.current = p;
+    return p;
+  }, [sid, noteId, secret, me, isDoc]);
+  const save = async () => {
     const { title: t, blocks: bs } = latest.current;
     const b = bs.filter((x) => !x.pending).map(({ progress, ...x }) => x);
     const todos = b.filter((x) => x.type === 'todo'); // progresso do checklist (aparece no cartão do quadro)
     setSaving('Salvando…');
     try {
+      if (isDoc) {
+        const r = await api.saveDoc(sid, noteId, blocksToMd(b, noteId, titleFor));
+        setMeta({ by: me, ts: r.ts });
+        setSaving(dirty.current ? 'Salvando…' : 'Salvo');
+        return;
+      }
       const head = await encryptText(JSON.stringify({ t, ...(todos.length && { ck: [todos.filter((x) => x.checked).length, todos.length] }) }), secret, salt, salt);
       const body = await encryptText(JSON.stringify({ v: 1, t, b }), secret, salt, salt);
       const r = await api.saveNote(sid, noteId, head, body);
@@ -397,9 +438,27 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
       if (!/travada/i.test(err.message)) dirty.current = true;
       setSaving(`Não salvou: ${err.message}`);
     }
-  }, [sid, noteId, secret, me]);
+  };
+
+  // página .md: o título é o nome do arquivo; ao terminar de digitar, renomeia (e a pasta dos filhos vai junto)
+  const commitTitle = useCallback(async (silent = false) => {
+    if (!isDoc || !titleDirty.current) return;
+    titleDirty.current = false;
+    await flush();
+    const clean = cleanTitle(latest.current.title);
+    if (!clean && UNTITLED_RE.test(fileTitle.current)) return;
+    const want = clean || 'Sem título';
+    if (want === fileTitle.current) return;
+    try {
+      const r = await api.moveDoc(sid, noteId, { title: want });
+      fileTitle.current = want;
+      const bs = latest.current.blocks.filter((x) => !x.pending).map((x) => (x.type === 'page' && x.ref?.startsWith(`${noteId}/`) ? { ...x, ref: r.id + x.ref.slice(noteId.length) } : x)); // filhas mudaram de caminho
+      await api.saveDoc(sid, r.id, blocksToMd(bs, r.id, titleFor)).catch(() => {});
+      if (!silent) { setTitle(want === 'Sem título' ? '' : want); onRenamed?.(noteId, r.id); }
+    } catch (err) { setSaving(`Não renomeou: ${err.message}`); }
+  }, [sid, noteId, flush, isDoc]);
   const touch = () => { dirty.current = true; setSaving('Editando…'); clearTimeout(timer.current); timer.current = setTimeout(flush, 800); };
-  useEffect(() => () => { flush(); }, [flush]); // saiu da nota: grava o que faltou
+  useEffect(() => () => { flush(); commitTitle(true); }, [flush, commitTitle]); // saiu da nota: grava o que faltou
   useEffect(() => {
     const before = () => { if (dirty.current) flush(); };
     window.addEventListener('pagehide', before);
@@ -408,8 +467,14 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
 
   // outra pessoa mexeu nesta nota: recarrega (se você não estiver no meio de uma edição) ou some, se apagou
   useEffect(() => {
-    if (!ev || ev.server !== sid || ev.id !== noteId || ev.from === me) return;
-    if (ev.deleted) { setState('missing'); return; }
+    if (!ev || ev.server !== sid || ev.from === me) return;
+    if (isDoc) {
+      if (ev.from_id === noteId || (ev.deleted && (ev.id === noteId || noteId.startsWith(`${ev.id}/`)))) { setState('missing'); return; } // apagada, movida ou renomeada por outra pessoa
+      if (ev.id !== noteId) return;
+    } else {
+      if (ev.id !== noteId) return;
+      if (ev.deleted) { setState('missing'); return; }
+    }
     if (!dirty.current && !timer.current) load();
   }, [ev]);
 
@@ -438,8 +503,28 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
   });
 
   // anexos: sobe cifrado e vira um bloco de imagem/vídeo/arquivo
+  const attachDoc = async (files, at) => {
+    const made = [];
+    for (const file of files) {
+      const type = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : 'file';
+      const name = file.name && file.name !== 'image.png' ? file.name : `${type === 'image' ? 'print' : 'arquivo'}-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}${type === 'image' ? `.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}` : ''}`;
+      made.push([emptyBlock(type, { mime: file.type || 'application/octet-stream', size: file.size, name, pending: true, progress: 0 }), file]);
+    }
+    if (at) placeAt(at, made.map(([nb]) => nb)); else update((bs) => [...bs, ...made.map(([nb]) => nb)]);
+    for (const [nb, file] of made) {
+      try {
+        const r = await api.uploadDocAsset(sid, noteId, file, (pct) => setBlocks((bs) => bs.map((x) => (x.id === nb.id ? { ...x, progress: pct } : x))), nb.name);
+        setBlocks((bs) => bs.map((x) => (x.id === nb.id ? (({ pending, progress, ...rest }) => ({ ...rest, src: r.url }))(x) : x)));
+        touch();
+      } catch (err) {
+        setBlocks((bs) => bs.filter((x) => x.id !== nb.id));
+        setSaving(`Falha ao enviar ${nb.name}: ${err.message}`);
+      }
+    }
+  };
   const attach = async (files, at) => {
     if (ro || !files.length) return;
+    if (isDoc) return attachDoc(files, at);
     const salt2 = `server:${sid}`, key = await deriveKey(secret, salt2, salt2), conv = convApi({ server: sid });
     const made = [];
     for (const file of files) {
@@ -642,7 +727,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
     return out.filter(Boolean);
   }, [byId, noteId, isCard]);
   const linked = new Set(blocks.filter((b) => b.type === 'page').map((b) => b.ref));
-  const subpages = isCard ? [] : childrenOf(notes, noteId).filter((n) => n.kind === 'note' && !linked.has(n.id));
+  const subpages = isCard ? [] : childrenOf(notes, noteId).filter((n) => n.kind === 'note' && !n.folder && !linked.has(n.id));
   const [copied, setCopied] = useState(false);
   const share = async () => { if (await copyText(shareUrl(sid, route ?? noteRoute(noteId)))) { setCopied(true); setTimeout(() => setCopied(false), 1800); } };
 
@@ -651,14 +736,14 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
     if (!window.confirm(`Apagar "${title || UNTITLED}"${count ? ` e ${count} nota(s) dentro dela` : ''}? Não dá para desfazer.`)) return;
     try {
       clearTimeout(timer.current); dirty.current = false;
-      await api.deleteNote(sid, noteId);
+      if (isDoc) await api.deleteDoc(sid, noteId); else await api.deleteNote(sid, noteId);
       onDeleted(byId.get(noteId)?.parent ?? null);
     } catch (err) { setSaving(err.message); }
   };
   const toggleLock = async () => {
     try {
       if (!locked) await flush(); // grava o que faltou antes de travar
-      const r = await api.lockNote(sid, noteId, !locked);
+      const r = isDoc ? await api.lockDoc(sid, noteId, !locked) : await api.lockNote(sid, noteId, !locked);
       setLocked(r.locked); setEditing(null); setSlash(null);
       setSaving(r.locked ? 'Travada: só leitura' : 'Destravada');
     } catch (err) { setSaving(err.message); }
@@ -670,10 +755,10 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
       {isCard ? <button type="button" className="link note-close" title="Fechar" onClick={onBack}>✕</button> : <button type="button" className="link back" onClick={onBack}>←</button>}
       <strong className="note-crumbs">
         <span>
-          {crumbs.map((c) => <span key={c.id}><button type="button" className="link" onClick={() => onOpen(c.id)}>{titleOf(c)}</button> / </span>)}
+          {crumbs.map((c) => <span key={c.id}>{c.folder ? titleOf(c) : <button type="button" className="link" onClick={() => onOpen(c.id)}>{titleOf(c)}</button>} / </span>)}
           {locked && '🔒 '}{title || UNTITLED}
         </span>
-        <small>{saving || (meta?.by ? `Editado por ${meta.by} · ${new Date(meta.ts).toLocaleString()}` : '')}</small>
+        <small>{saving || (meta?.by ? `Editado por ${meta.by} · ${new Date(meta.ts).toLocaleString()}` : meta?.ts ? `Editado · ${new Date(meta.ts).toLocaleString()}` : '')}</small>
       </strong>
       {viewers.length > 0 && (
         <div className="note-viewers" title={`Vendo agora: ${viewers.map((l) => (l === me ? `${l} (você)` : l)).join(', ')}`}>
@@ -723,7 +808,8 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
             placeholder={UNTITLED}
             value={title}
             readOnly={ro}
-            onChange={(e) => { if (ro) return; setTitle(e.target.value.replace(/\n/g, ' ')); touch(); }}
+            onChange={(e) => { if (ro) return; setTitle(e.target.value.replace(/\n/g, ' ')); titleDirty.current = true; if (!isDoc) touch(); }}
+            onBlur={() => commitTitle()}
             onKeyDown={(e) => {
               if (ro) return;
               if (e.key === 'Enter' || (e.key === 'ArrowDown' && e.currentTarget.selectionStart === title.length)) {
@@ -773,7 +859,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
                     <div data-table={b.id} className="nb-grow"><NoteTable b={b} ro={ro} onChange={(rows) => patch(b.id, { rows })} onRemove={() => remove(b.id)} /></div>
                   ) : MEDIA.has(b.type) ? (
                     <div data-block={b.id} tabIndex={0} className="nb-grow nb-media-wrap" onKeyDown={delKey}>
-                      <NoteMedia sid={sid} secret={secret} b={b} onZoom={setZoom} />
+                      {isDoc ? <DocMedia sid={sid} b={b} onZoom={setZoom} /> : <NoteMedia sid={sid} secret={secret} b={b} onZoom={setZoom} />}
                       {!ro && !b.pending && <button type="button" className="nb-media-del" title="Remover" onClick={() => remove(b.id)}>✕</button>}
                     </div>
                   ) : showRaw ? (

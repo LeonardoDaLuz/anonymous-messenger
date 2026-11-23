@@ -3129,7 +3129,7 @@ function Messenger({ me, guest, onLogout }) {
         }
         if (ev.type === 'read') setReadEv(ev);
         if (ev.type === 'typing' && ev.from !== me) setTypingEv(ev);
-        if (ev.type === 'notes') setNotesEv({ ...ev, n: Date.now() });
+        if (ev.type === 'notes' || ev.type === 'docs') setNotesEv({ ...ev, n: Date.now() });
         if (ev.type === 'noteviewers' && Array.isArray(ev.viewers)) setNoteViewers((v) => ({ ...v, [ev.server]: ev.viewers }));
         if (ev.type === 'channels' && (key === activeRef.current || key === viewKeyRef.current)) loadChannels(key).catch(() => {});
         if (ev.type === 'chess') chessStore.merge(ev.game);
@@ -3208,6 +3208,8 @@ function Messenger({ me, guest, onLogout }) {
   const notesSecret = notesSid ? secrets[serverKey(notesSid)] || DEFAULT_SECRET : '';
   const [notes, reloadNotes, setNotes] = useNotes(notesSid, notesSecret, notesEv);
   const activeNote = activeServer ? noteIdOf(activeChannel) : null;
+  const activeNoteRef = useRef(null);
+  activeNoteRef.current = activeNote;
   useEffect(() => { if (notesSid) api.noteViewers(notesSid).then((v) => setNoteViewers((x) => ({ ...x, [notesSid]: v })), () => {}); }, [notesSid]);
   const viewersByNote = useMemo(() => {
     const out = {};
@@ -3650,7 +3652,14 @@ function Messenger({ me, guest, onLogout }) {
             Avatar={Avatar}
             onOpen={openNote}
             onCreate={newNote}
-            onDeleted={(parent) => { reloadNotes().catch(() => {}); openChannel(parent ? noteRoute(parent) : 'main'); }}
+            onRenamed={(from, to) => { reloadNotes().catch(() => {}); if (activeNoteRef.current === from) openNote(to); }}
+            onDeleted={(parent) => {
+              reloadNotes().catch(() => {});
+              const by = new Map((notes ?? []).map((n) => [n.id, n]));
+              let p = parent;
+              for (let k = 0; p && by.get(p)?.folder && k < 50; k++) p = by.get(p).parent; // pasta virtual não abre: sobe até uma nota
+              openChannel(p && by.get(p) ? noteRoute(p) : 'main');
+            }}
             onBack={() => setActive(null)}
           />
         </ErrorBoundary>
