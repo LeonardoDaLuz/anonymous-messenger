@@ -34,7 +34,7 @@ import { net, useNet } from './net.js';
 import { hasHevc, assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob, gifAvatarOk } from './avatar.js';
 import { typeIn } from './typewriter.js';
-import { NotesSearch, NotesTree, NotePage, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
+import { NotesSearch, NotesTree, NotePage, copyText, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
 import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, TARS_ROUTE, claudeStore, tarsStore, useClaude } from './Claude.jsx';
 import { fightBus } from './Fight.jsx';
 import { ChessLayer, GameInviteButton, GameIcon, GAMES, chessStore, chessWith, useChess } from './Chess.jsx';
@@ -3523,6 +3523,12 @@ function Messenger({ me, guest, onLogout }) {
               <strong>{view.name}</strong>
               {canManageServer && view.iconV && <button type="button" className="link" title="Remover a foto do ícone" aria-label="Remover a foto do ícone" onClick={removeServerIcon}><Icon name="close" /></button>}
             </div>
+            {canManageServer && (
+              <p className="server-id" title="Identificador do servidor (usado em NOTES_SERVER_ID, no .env, para o canal Tars)">
+                ID: <code>{view.id}</code>{' '}
+                <button type="button" className="link" onClick={async () => { if (await copyText(view.id)) say('ID copiado'); }}>copiar</button>
+              </p>
+            )}
             {info.text && <p className={info.error ? 'error' : 'ok'}>{info.text}</p>}
             <h3 className="side-title">
               Canais
