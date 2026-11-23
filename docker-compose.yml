@@ -16,8 +16,10 @@ services:
       - TRANSCRIBER_URL=http://transcriber:9000
       - KLIPY_API_KEY=${KLIPY_API_KEY:-} # busca de GIFs (Klipy); vazio = sem GIFs. Fica no .env
       - YTDL_COOKIES=/run/ytdl-cookies.txt # cookies do YouTube/Google para o yt-dlp (baixar vídeos); o arquivo fica fora do git
+      - NOTES_DIR=/notes # as notas (.md) ficam num volume próprio; na 1ª subida as que estavam em /data/notes são copiadas para cá
     volumes:
       - db-data:/data
+      - notes-data:/notes
       - ./cookies.youtube.txt:/run/ytdl-cookies.txt:ro # só leitura; o backend usa uma cópia por download
     restart: unless-stopped
 
@@ -73,6 +75,66 @@ services:
       - no-new-privileges:true
     restart: unless-stopped
 
+  # ---- Pesquisa de IA nas notas de UM servidor (opcional: docker compose --profile notes up -d --build) ----
+  # notes-mcp: servidor MCP somente-leitura (grep/read/list) sobre as notas .md do servidor NOTES_SERVER_ID; só a rede interna o alcança.
+  # notes-claude: uma segunda instância do claude-interceptor SEM a pasta do projeto, sem ferramentas internas (só as do MCP). Usa o mesmo
+  # login do Claude (volume claude-home) e o mesmo JWT; o nginx do frontend a expõe em /claude-notes/.
+  # No .env: NOTES_SERVER_ID=<id do servidor, o UUID que aparece na URL #/@s/...> e NOTES_MCP_TOKEN=<texto aleatório de 24+ caracteres>.
+  notes-mcp:
+    profiles: ["notes"]
+    build: ./notes-mcp
+    environment:
+      - NOTES_SERVER_ID=${NOTES_SERVER_ID:-}
+      - MCP_TOKEN=${NOTES_MCP_TOKEN:-}
+      - NOTES_ROOT=/notes
+    volumes:
+      - notes-data:/notes:ro
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+
+  notes-claude:
+    profiles: ["notes"]
+    build:
+      context: ./claude-interceptor
+      args:
+        UID: ${CLAUDE_UID:-1000}
+        GID: ${CLAUDE_GID:-1000}
+    depends_on:
+      - notes-mcp
+    environment:
+      - CLAUDE_JWT_SECRET=${CLAUDE_JWT_SECRET:-}
+      - ALLOWED_EMAILS=${CLAUDE_ALLOWED_EMAILS:-leohotluz@gmail.com,sysware@sysware.com.br}
+      - WORKDIR=/work
+      - NOTES_MCP_TOKEN=${NOTES_MCP_TOKEN:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - CLAUDE_PERMISSION_MODE=bypassPermissions # seguro aqui: só existem as ferramentas de leitura do MCP
+      - CLAUDE_BUILTIN_TOOLS=none # sem Read/Bash/Edit...: o Claude só enxerga o MCP
+      - CLAUDE_MCP_CONFIG=/app/mcp.json
+      - CLAUDE_ALLOWED_TOOLS=mcp__notas
+      - CLAUDE_MODEL=${CLAUDE_MODEL:-sonnet}
+      - CLAUDE_SYSTEM_PROMPT=Você é um assistente de pesquisa dentro de um app de mensagens. Responda em português do Brasil, de forma curta e direta. Você só tem as ferramentas grep, read e list sobre as notas (arquivos .md) de um servidor: use-as para achar e ler o que a pessoa pediu, cite o nome da nota onde achou e não invente nada que não esteja nas notas. Você não altera nada.
+      - CLAUDE_RULES=[Regras: você só pesquisa e lê as notas com as ferramentas grep, read e list. Não tem outras ferramentas, não altera arquivos e não acessa nada fora das notas. Responda em português, curto e direto.]
+    volumes:
+      - ./notes-mcp/claude-mcp.json:/app/mcp.json:ro
+      - claude-home:/home/claude
+      - notes-claude-data:/data
+    working_dir: /work
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /work
+    cap_drop:
+      - ALL
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
   frontend:
     build: ./frontend
     ports:
@@ -84,5 +146,7 @@ services:
 
 volumes:
   db-data:
+  notes-data:
+  notes-claude-data:
   claude-home:
   claude-data:

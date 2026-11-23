@@ -24,8 +24,14 @@ export function cleanName(v) {
 }
 
 export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, dataDir, db, UUIDOK = UUID_RE }) {
-  const ROOT = path.join(dataDir, 'notes');
+  // NOTES_DIR (volume próprio, que o container de pesquisa monta só para leitura); sem ele, fica dentro do volume de dados
+  const ROOT = process.env.NOTES_DIR || path.join(dataDir, 'notes');
   fs.mkdirSync(ROOT, { recursive: true });
+  // migração única: notas que estavam em <dados>/notes passam para a pasta nova (a antiga fica como notes.migrated)
+  const OLD = path.join(dataDir, 'notes');
+  if (path.resolve(OLD) !== path.resolve(ROOT) && fs.existsSync(OLD) && fs.readdirSync(OLD).length && !fs.readdirSync(ROOT).length) {
+    try { fs.cpSync(OLD, ROOT, { recursive: true }); fs.renameSync(OLD, `${OLD}.migrated`); console.log(`notas: migradas de ${OLD} para ${ROOT}`); } catch (err) { console.error('notas: falha na migração', err.message); }
+  }
   db.exec('CREATE TABLE IF NOT EXISTS doc_locks (server_id TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (server_id, id))');
   const lockedQ = db.prepare('SELECT 1 FROM doc_locks WHERE server_id = ? AND id = ?');
   const lockedUnder = db.prepare("SELECT id FROM doc_locks WHERE server_id = ? AND (id = ? OR id LIKE ? ESCAPE '\\')");

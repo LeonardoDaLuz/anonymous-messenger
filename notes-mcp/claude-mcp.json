@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "notas": {
+      "type": "http",
+      "url": "http://notes-mcp:7000/mcp",
+      "headers": { "Authorization": "Bearer ${NOTES_MCP_TOKEN}" }
+    }
+  }
+}

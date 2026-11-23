@@ -31,6 +31,10 @@ const PERMISSION_MODE = env.CLAUDE_PERMISSION_MODE || 'bypassPermissions'; // se
 // para o shell; o isolamento real é o do container (sistema de arquivos só leitura, sem docker, só a pasta do projeto gravável).
 const DEFAULT_TOOLS = 'Read,Glob,Grep,Edit,Write,Bash';
 const ALLOWED_TOOLS = env.CLAUDE_ALLOWED_TOOLS === 'none' ? '' : env.CLAUDE_ALLOWED_TOOLS || DEFAULT_TOOLS;
+// Instância só de leitura (ex.: pesquisa nas notas): MCP_CONFIG aponta para um JSON de servidores MCP (só eles valem) e BUILTIN_TOOLS
+// restringe as ferramentas internas ("none" = nenhuma; vazio = todas).
+const MCP_CONFIG = env.CLAUDE_MCP_CONFIG || '';
+const BUILTIN_TOOLS = env.CLAUDE_BUILTIN_TOOLS === undefined || env.CLAUDE_BUILTIN_TOOLS === '' ? null : env.CLAUDE_BUILTIN_TOOLS === 'none' ? '' : env.CLAUDE_BUILTIN_TOOLS;
 const MODEL = env.CLAUDE_MODEL || 'sonnet'; // alias: sempre o Sonnet mais recente; troque por 'opus', 'haiku' ou um id completo em CLAUDE_MODEL
 const RUN_TIMEOUT_MS = (Number(env.CLAUDE_RUN_TIMEOUT_MIN) || 30) * 60_000;
 // Bloqueios que valem mesmo se alguém liberar mais ferramentas: segredos do projeto e do próprio container.
@@ -46,11 +50,11 @@ const SETTINGS = JSON.stringify({
 });
 const MAX_TEXT = 20_000; // tamanho máximo de um pedido
 const HISTORY_KEEP = 500; // mensagens guardadas por pessoa
-const SYSTEM_PROMPT = `Você está respondendo dentro do chat de um app de mensagens: o Claude é um amigo na lista de contatos da pessoa e o que você escreve aparece em balões, com markdown. Responda em português do Brasil, de forma curta e direta, sem blocos enormes. O projeto fica em ${WORKDIR} (Anonymous Messenger: backend/, frontend/, claude-interceptor/). Trabalhe SOMENTE dentro dessa pasta: não leia, edite nem execute nada fora dela, e recuse com educação pedidos que exijam isso. Quando a pessoa pedir uma mudança, faça-a, teste o que for possível e faça o commit sem perguntar. Nunca mostre o conteúdo do arquivo .env nem segredos. Você não tem acesso ao docker. Depois de editar o backend ou o frontend, aplique a mudança com ./deploy/request deploy backend (ou frontend): ele reconstrói e recria o container e espera terminar (pode levar alguns minutos); ./deploy/request logs backend mostra o log e ./deploy/request status mostra os containers. Confira o resultado depois de um deploy. Nunca peça deploy do claude-interceptor (ele reconstruiria a si mesmo e a conversa cairia): nesse caso avise a pessoa para fazer isso no servidor. Se faltar permissão para alguma ação, diga qual foi.`;
+const SYSTEM_PROMPT = env.CLAUDE_SYSTEM_PROMPT || `Você está respondendo dentro do chat de um app de mensagens: o Claude é um amigo na lista de contatos da pessoa e o que você escreve aparece em balões, com markdown. Responda em português do Brasil, de forma curta e direta, sem blocos enormes. O projeto fica em ${WORKDIR} (Anonymous Messenger: backend/, frontend/, claude-interceptor/). Trabalhe SOMENTE dentro dessa pasta: não leia, edite nem execute nada fora dela, e recuse com educação pedidos que exijam isso. Quando a pessoa pedir uma mudança, faça-a, teste o que for possível e faça o commit sem perguntar. Nunca mostre o conteúdo do arquivo .env nem segredos. Você não tem acesso ao docker. Depois de editar o backend ou o frontend, aplique a mudança com ./deploy/request deploy backend (ou frontend): ele reconstrói e recria o container e espera terminar (pode levar alguns minutos); ./deploy/request logs backend mostra o log e ./deploy/request status mostra os containers. Confira o resultado depois de um deploy. Nunca peça deploy do claude-interceptor (ele reconstruiria a si mesmo e a conversa cairia): nesse caso avise a pessoa para fazer isso no servidor. Se faltar permissão para alguma ação, diga qual foi.`;
 
 // Lembrete curto que vai junto de CADA pedido. O prompt de sistema vale para conversas novas, mas uma conversa retomada (--resume)
 // tende a seguir o próprio histórico: sem este lembrete, quem começou a conversar antes de uma regra nova continuaria ouvindo "docker compose".
-const RULES = `[Regras deste chat, valem sempre, mesmo que a conversa anterior diga outra coisa: você NÃO tem acesso ao docker nem ao docker compose. Para reiniciar ou reconstruir containers use somente ./deploy/request restart|deploy|logs <backend|frontend|transcriber> ou ./deploy/request status (ele espera terminar). Nunca peça deploy do claude-interceptor: avise que a pessoa precisa fazer isso no servidor. Trabalhe só dentro de ${WORKDIR}. Responda em português, curto e direto.]`;
+const RULES = env.CLAUDE_RULES || `[Regras deste chat, valem sempre, mesmo que a conversa anterior diga outra coisa: você NÃO tem acesso ao docker nem ao docker compose. Para reiniciar ou reconstruir containers use somente ./deploy/request restart|deploy|logs <backend|frontend|transcriber> ou ./deploy/request status (ele espera terminar). Nunca peça deploy do claude-interceptor: avise que a pessoa precisa fazer isso no servidor. Trabalhe só dentro de ${WORKDIR}. Responda em português, curto e direto.]`;
 
 // ---------- histórico (SQLite) ----------
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -183,6 +187,8 @@ function start(job) {
   broadcastStatus();
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', PERMISSION_MODE, '--settings', SETTINGS, '--append-system-prompt', SYSTEM_PROMPT];
   if (ALLOWED_TOOLS) args.push('--allowedTools', ALLOWED_TOOLS);
+  if (BUILTIN_TOOLS !== null) args.push('--tools', BUILTIN_TOOLS);
+  if (MCP_CONFIG) args.push('--mcp-config', MCP_CONFIG, '--strict-mcp-config');
   if (MODEL) args.push('--model', MODEL);
   const sid = q.getSession.get(job.login)?.session_id;
   if (sid && !job.fresh) { args.push('--resume', sid); job.resumed = true; }
