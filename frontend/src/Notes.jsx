@@ -769,6 +769,11 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
   const [copied, setCopied] = useState(false);
   const share = async () => { if (await copyText(shareUrl(sid, route ?? noteRoute(noteId)))) { setCopied(true); setTimeout(() => setCopied(false), 1800); } };
 
+  const [mdCopied, setMdCopied] = useState(false);
+  const copyMd = async () => { // copia o markdown (fonte) da nota como está agora no editor
+    const md = blocksToMd(latest.current.blocks.filter((x) => !x.pending), noteId, titleFor);
+    if (await copyText(md)) { setMdCopied(true); setTimeout(() => setMdCopied(false), 1800); } else setSaving('Não foi possível copiar');
+  };
   const del = async () => {
     const count = (notes ?? []).filter((n) => n.id !== noteId && isInside(notes, n.id, noteId)).length;
     if (!window.confirm(`Apagar "${title || UNTITLED}"${count ? ` e ${count} nota(s) dentro dela` : ''}? Não dá para desfazer.`)) return;
@@ -807,6 +812,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
       {state === 'ready' && (
         <>
           <button type="button" className="secondary" title="Copiar o link desta página (colado no chat, abre direto aqui)" onClick={share}>{copied ? '✓ Copiado' : '🔗 Link'}</button>
+          {isDoc && <button type="button" className="secondary" title="Copiar o código-fonte (.md) desta nota" onClick={copyMd}>{mdCopied ? '✓ Copiado' : '📋 .md'}</button>}
           <button type="button" className={`secondary note-lock-btn${locked ? ' on' : ''}`} title={locked ? 'Destravar para editar' : 'Travar: ninguém edita até destravar'} onClick={toggleLock}>
             {locked ? '🔒 Travada' : '🔓 Travar'}
           </button>
