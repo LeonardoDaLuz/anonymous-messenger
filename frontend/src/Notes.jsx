@@ -234,6 +234,43 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError, vie
   );
 }
 
+
+// ---------- pesquisa nas notas (título e conteúdo dos .md) ----------
+export function NotesSearch({ sid, onOpen }) {
+  const [q, setQ] = useState('');
+  const [res, setRes] = useState(null); // null = não pesquisou
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const t = q.trim();
+    if (t.length < 2) { setRes(null); setBusy(false); return undefined; }
+    let alive = true;
+    setBusy(true);
+    const h = setTimeout(() => {
+      api.searchDocs(sid, t).then((r) => alive && setRes(r), () => alive && setRes([])).finally(() => alive && setBusy(false));
+    }, 300);
+    return () => { alive = false; clearTimeout(h); };
+  }, [q, sid]);
+  return (
+    <div className="notes-search">
+      <input type="search" value={q} placeholder="Pesquisar nas notas…" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setQ(''); }} />
+      {res && (
+        <ul className="notes-search-res">
+          {res.length === 0 && !busy && <li className="hint">Nada encontrado.</li>}
+          {res.map((r) => (
+            <li key={r.id}>
+              <button type="button" onClick={() => { onOpen(r.id); }} title={r.id}>
+                <b>📄 {r.title}</b>
+                {r.parent && <small className="path">{r.parent}</small>}
+                {r.snippets.map((sn, i) => <small key={i}>{sn}</small>)}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // ---------- anexos (print, vídeo, arquivo): cifrados com a chave do servidor ----------
 const blobUrls = new Map(); // fid -> Promise<url> (cada anexo é baixado e decifrado uma vez só)
 function mediaUrl(sid, secret, b) {

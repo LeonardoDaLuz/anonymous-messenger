@@ -34,7 +34,7 @@ import { net, useNet } from './net.js';
 import { hasHevc, assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob, gifAvatarOk } from './avatar.js';
 import { typeIn } from './typewriter.js';
-import { NotesTree, NotePage, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
+import { NotesSearch, NotesTree, NotePage, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
 import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, claudeStore, useClaude } from './Claude.jsx';
 import { fightBus } from './Fight.jsx';
 import { ChessLayer, GameInviteButton, GameIcon, GAMES, chessStore, chessWith, useChess } from './Chess.jsx';
@@ -3541,6 +3541,7 @@ function Messenger({ me, guest, onLogout }) {
               </span>
               <input ref={zipPicker} type="file" accept=".zip,application/zip" hidden onChange={importZip} />
             </h3>
+            <NotesSearch key={`s${view.id}`} sid={view.id} onOpen={openNote} />
             <NotesTree key={view.id} sid={view.id} notes={notes} activeId={active === viewKey ? noteIdOf(activeChannel) : null} onOpen={openNote} onCreate={(parent) => newNote(parent)} onError={(m) => say(m, true)} viewers={viewersByNote} />
             <h3 className="side-title">
               Todo List

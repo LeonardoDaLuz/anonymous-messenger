@@ -240,6 +240,33 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
   });
 
 
+
+  // ---------- pesquisa no conteúdo e nos títulos (sem acento, sem diferenciar maiúsculas) ----------
+  const fold = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  app.get('/api/servers/:sid/docs/search', auth, serverCtx, limit, (req, res) => {
+    const sid = req.ctx.server.id, raw = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+    if (raw.length < 2) return res.json([]);
+    const terms = fold(raw).split(/\s+/).filter(Boolean), out = [];
+    for (const n of walk(sid)) {
+      if (n.folder) continue;
+      let md = '';
+      try { md = fs.readFileSync(fileOf(sid, n.id.split('/')), 'utf8'); } catch { continue; }
+      const title = fold(n.title), body = fold(md);
+      if (!terms.every((t) => title.includes(t) || body.includes(t))) continue; // todas as palavras, em qualquer lugar da nota
+      const snippets = [];
+      const lines = md.split('\n'), flines = body.split('\n');
+      for (let i = 0; i < lines.length && snippets.length < 3; i++) {
+        const at = terms.map((t) => flines[i].indexOf(t)).filter((x) => x >= 0);
+        if (!at.length) continue;
+        const a = Math.max(0, Math.min(...at) - 40), line = lines[i].replace(/\s+/g, ' ');
+        snippets.push((a > 0 ? '…' : '') + line.slice(a, a + 140).trim() + (line.length > a + 140 ? '…' : ''));
+      }
+      out.push({ id: n.id, title: n.title, parent: n.parent, inTitle: terms.some((t) => title.includes(t)), snippets });
+    }
+    out.sort((a, b) => Number(b.inTitle) - Number(a.inTitle));
+    res.json(out.slice(0, 60));
+  });
+
   // ---------- zip: baixar tudo / subir (substitui tudo) ----------
   const MAX_ZIP_BYTES = 300 * 1024 * 1024;
   app.get('/api/servers/:sid/docs/zip', auth, serverCtx, limitUp, (req, res) => {

@@ -1009,3 +1009,10 @@ small.status.busy { color: #e5484d; }
 .embed-dl-note { display: block; margin-top: 4px; max-width: 420px; }
 .side-title .side-actions { display: flex; gap: 8px; align-items: center; }
 .side-title a.link { font-size: 16px; line-height: 1; text-decoration: none; color: inherit; }
+.notes-search { padding: 4px 6px; }
+.notes-search input { width: 100%; box-sizing: border-box; font-size: 13px; padding: 5px 8px; }
+.notes-search-res { list-style: none; margin: 4px 0 0; padding: 0; max-height: 45vh; overflow: auto; }
+.notes-search-res button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; background: transparent; border: 0; padding: 5px 6px; cursor: pointer; color: inherit; border-radius: 6px; }
+.notes-search-res button:hover { background: rgba(127,127,127,.15); }
+.notes-search-res small { opacity: .7; font-size: 11px; overflow-wrap: anywhere; }
+.notes-search-res small.path { opacity: .5; }
