@@ -1016,4 +1016,5 @@ small.status.busy { color: #e5484d; }
 .notes-search-res button:hover { background: rgba(127,127,127,.15); }
 .notes-search-res small { opacity: .7; font-size: 11px; overflow-wrap: anywhere; }
 .notes-search-res small.path { opacity: .5; }
+.note-page textarea.note-source { max-height: none; overflow: hidden; }
 .note-source { width: 100%; box-sizing: border-box; min-height: 60vh; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.5; padding: 10px; white-space: pre-wrap; resize: none; tab-size: 2; }

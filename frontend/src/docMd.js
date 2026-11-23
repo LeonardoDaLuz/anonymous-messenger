@@ -10,7 +10,7 @@ const mk = (type, extra = {}) => ({ id: rid(), type, text: '', ...extra });
 const LISTS = new Set(['bullet', 'number', 'todo']);
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const DIV = /^([-*_])(\s*\1){2,}\s*$/; // ---  ***  * * *  ___
-const LINK_ONLY = /^(!?)\[([^\]]*)\]\((<[^>]*>|[^)\s]+)(?:\s+"(video|file|page)")?\)\s*$/;
+const LINK_ONLY = /^(!?)\[([^\]]*)\]\((<[^>]*>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+"(video|file|page)")?\)\s*$/; // alvo pode ter parênteses balanceados: Nome%20(Depois)%20hash.md
 // linha que começaria outro tipo de bloco (usada para escapar texto comum e para saber onde um parágrafo termina)
 const startsBlock = (l) => /^(#{1,6}\s|[-*+](\s|$)|\d+[.)](\s|$)|>|```|!\[|\|)/.test(l) || DIV.test(l) || /^\[[^\]]*\]\(.*\)\s*$/.test(l);
 
