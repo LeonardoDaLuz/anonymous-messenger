@@ -74,7 +74,8 @@ export function mdToBlocks(md, noteId = '') {
       const bang = m[1], name = m[2], target = m[3].startsWith('<') ? unangle(m[3]) : safeDecode(m[3]), kind = m[4];
       if (bang && isLocal(target)) { push(mk('image', { src: target.replace(/^\.?\//, ''), name: name || 'imagem' })); continue; }
       if (!bang && (kind === 'video' || kind === 'file') && isLocal(target)) { push(mk(kind, { src: target.replace(/^\.?\//, ''), name: name || 'arquivo' })); continue; }
-      if (!bang && kind === 'page' && /\.md$/i.test(target)) { push(mk('page', { ref: resolvePath(base, target.replace(/\.md$/i, '')) })); continue; }
+      if (!bang && (!kind || kind === 'page') && /\.md$/i.test(target) && isLocal(target)) { push(mk('page', { ref: resolvePath(base, target.replace(/\.md$/i, '')) })); continue; } // link para outra nota (inclusive do Notion: com hash e %-codificado)
+      if (!bang && !kind && isLocal(target) && /[^/]\.[A-Za-z0-9]{1,8}$/.test(target)) { push(mk('file', { src: target.replace(/^\.?\//, ''), name: name || target.split('/').pop() })); continue; } // link solto para um arquivo local
     }
     // parágrafo (ou continuação do bloco anterior)
     const raw = t.startsWith('\\') && startsBlock(t.slice(1)) ? t.slice(1) : t;

@@ -488,9 +488,8 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
     if (want === fileTitle.current) return;
     try {
       const r = await api.moveDoc(sid, noteId, { title: want });
-      const oldName = fileTitle.current;
       fileTitle.current = want;
-      const bs = latest.current.blocks.filter((x) => !x.pending).map((x) => (x.type === 'page' && x.ref?.startsWith(`${noteId}/`) ? { ...x, ref: r.id + x.ref.slice(noteId.length) } : x.src?.startsWith(`${oldName}/`) ? { ...x, src: `${want}/${x.src.slice(oldName.length + 1)}` } : x)); // filhas e anexos mudaram de caminho
+      const bs = latest.current.blocks.filter((x) => !x.pending).map((x) => (x.type === 'page' && x.ref?.startsWith(`${noteId}/`) ? { ...x, ref: r.id + x.ref.slice(noteId.length) } : r.dirFrom && x.src?.startsWith(`${r.dirFrom}/`) ? { ...x, src: `${r.dirTo}/${x.src.slice(r.dirFrom.length + 1)}` } : x)); // filhas e anexos mudaram de caminho
       await api.saveDoc(sid, r.id, blocksToMd(bs, r.id, titleFor)).catch(() => {});
       if (!silent) { setTitle(want === 'Sem título' ? '' : want); onRenamed?.(noteId, r.id); }
     } catch (err) { setSaving(`Não renomeou: ${err.message}`); }

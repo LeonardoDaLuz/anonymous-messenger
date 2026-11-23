@@ -45,6 +45,11 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
   const limitUp = rateLimit({ windowMs: MIN, max: 60, key: (req) => req.user.id });
 
   const serverDir = (sid) => path.join(ROOT, sid);
+  // exportações do Notion: "Nome <32 hex>.md" e pasta "Nome <32 hex>". O hash fica no arquivo, mas não conta para o nome/hierarquia nem aparece na tela.
+  const HASH_RE = / [0-9a-f]{32}$/i;
+  const keyOf = (n) => n.replace(HASH_RE, '');
+  const hashOf = (n) => HASH_RE.exec(n)?.[0] ?? '';
+  const collator = (a, b) => a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' });
   // id (caminho relativo sem .md) -> partes válidas ou null
   function parts(id) {
     if (typeof id !== 'string' || !id || id.length > 900) return null;
@@ -59,6 +64,16 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
   // sem links simbólicos no caminho (o diretório do servidor só tem o que o backend cria)
   const plain = (p) => { try { return !fs.lstatSync(p).isSymbolicLink(); } catch { return true; } };
 
+  // nome real da pasta com os filhos de uma nota: a de mesmo nome ou, senão, uma de mesmo nome sem o hash (ou com outro hash)
+  function childDirName(sid, ps) {
+    const parent = dirOf(sid, ps.slice(0, -1)), name = ps.at(-1);
+    try { if (fs.statSync(path.join(parent, name)).isDirectory()) return name; } catch {}
+    let ents; try { ents = fs.readdirSync(parent, { withFileTypes: true }); } catch { return null; }
+    const k = keyOf(name);
+    return ents.filter((e) => e.isDirectory() && !e.isSymbolicLink() && !e.name.startsWith('.') && keyOf(e.name) === k && !fs.existsSync(path.join(parent, `${e.name}.md`))).map((e) => e.name).sort(collator)[0] ?? null;
+  }
+  const childDirSegs = (sid, ps) => [...ps.slice(0, -1), childDirName(sid, ps) ?? ps.at(-1)];
+
   // ---------- árvore ----------
   function walk(sid) {
     const base = serverDir(sid), out = [];
@@ -72,14 +87,24 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
         if (e.isFile() && e.name.toLowerCase().endsWith('.md')) files.set(e.name.slice(0, -3), e);
         else if (e.isDirectory() && !(depth === 0 && e.name.toLowerCase() === ASSETS)) dirs.set(e.name, e);
       }
-      for (const name of [...new Set([...files.keys(), ...dirs.keys()])].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' }))) {
-        if (!validName(name)) continue;
-        const id = rel ? `${rel}/${name}` : name;
-        if (files.has(name)) {
-          let st; try { st = fs.statSync(path.join(dir, `${name}.md`)); } catch { continue; }
-          out.push({ id, title: name, parent: parentId, folder: false, ts: Math.round(st.mtimeMs) });
-        } else out.push({ id, title: name, parent: parentId, folder: true, ts: 0 });
-        if (dirs.has(name)) rec(path.join(dir, name), id, depth + 1, id);
+      // nota + pasta(s) de filhos; pasta sem nota (nem com o mesmo nome sem o hash) é uma pasta virtual
+      const nodes = [], firstOfKey = new Map(), used = new Set();
+      for (const name of [...files.keys()].filter(validName)) { const n = { name, note: true, dirs: [] }; nodes.push(n); }
+      nodes.sort((x, y) => collator(keyOf(x.name), keyOf(y.name)) || collator(x.name, y.name));
+      for (const n of nodes) { const k = keyOf(n.name); if (!firstOfKey.has(k)) firstOfKey.set(k, n); if (dirs.has(n.name)) { n.dirs.push(n.name); used.add(n.name); } }
+      for (const d of [...dirs.keys()].filter(validName).sort(collator)) {
+        if (used.has(d)) continue;
+        const first = firstOfKey.get(keyOf(d));
+        if (first) first.dirs.push(d); else nodes.push({ name: d, note: false, dirs: [d] });
+      }
+      nodes.sort((x, y) => collator(keyOf(x.name), keyOf(y.name)) || collator(x.name, y.name));
+      for (const n of nodes) {
+        const id = rel ? `${rel}/${n.name}` : n.name;
+        if (n.note) {
+          let st; try { st = fs.statSync(path.join(dir, `${n.name}.md`)); } catch { continue; }
+          out.push({ id, title: keyOf(n.name), parent: parentId, folder: false, ts: Math.round(st.mtimeMs) });
+        } else out.push({ id, title: keyOf(n.name), parent: parentId, folder: true, ts: 0 });
+        for (const d of n.dirs) rec(path.join(dir, d), rel ? `${rel}/${d}` : d, depth + 1, id);
       }
     };
     rec(base, '', 0, null);
@@ -106,7 +131,7 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
     try {
       const st = fs.statSync(f);
       if (!st.isFile()) return noDoc(res);
-      res.json({ id: req.query.id, title: ps.at(-1), md: fs.readFileSync(f, 'utf8'), ts: Math.round(st.mtimeMs), locked: isLocked(sid, req.query.id) });
+      res.json({ id: req.query.id, title: keyOf(ps.at(-1)), md: fs.readFileSync(f, 'utf8'), ts: Math.round(st.mtimeMs), locked: isLocked(sid, req.query.id) });
     } catch { noDoc(res); }
   });
 
@@ -118,8 +143,8 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
     if (!pps || (parent !== null && pps.length >= MAX_DEPTH)) return res.status(400).json({ error: 'Pasta inválida' });
     if (pps.length === 0 && base.toLowerCase() === ASSETS) return res.status(400).json({ error: 'Esse nome é reservado' });
     if (walk(sid).length >= MAX_DOCS) return res.status(400).json({ error: `Limite de ${MAX_DOCS} notas por servidor` });
-    const dir = dirOf(sid, pps);
-    if (!inside(sid, dir) && pps.length) return res.status(400).json({ error: 'Pasta inválida' });
+    const pdir = parent === null ? [] : childDirSegs(sid, pps), dir = dirOf(sid, pdir);
+    if (!inside(sid, dir) && pdir.length) return res.status(400).json({ error: 'Pasta inválida' });
     let name = base;
     for (let n = 2; fs.existsSync(path.join(dir, `${name}.md`)) || fs.existsSync(path.join(dir, name)); n++) name = `${base} ${n}`.slice(0, MAX_NAME + 6);
     const md = typeof req.body?.md === 'string' ? req.body.md.slice(0, MAX_DOC_BYTES) : '';
@@ -127,7 +152,7 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, `${name}.md`), md, { flag: 'wx' });
     } catch { return res.status(500).json({ error: 'Não foi possível criar a nota' }); }
-    const id = [...pps, name].join('/');
+    const id = [...pdir, name].join('/');
     emitDocs(req, { id });
     res.json({ id, title: name });
   });
@@ -147,51 +172,60 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
     res.json({ ts });
   });
 
-  // renomear e/ou mover: { id, title?, parent? (null = raiz) }. A pasta irmã (os filhos) vai junto.
+  // renomear e/ou mover: { id, title?, parent? (null = raiz) }. A pasta dos filhos vai junto; o hash do Notion (se houver) é mantido.
   app.patch('/api/servers/:sid/docs', auth, serverCtx, limit, (req, res) => {
     const sid = req.ctx.server.id, id = req.body?.id, ps = parts(id);
     if (!ps) return noDoc(res);
-    const newParent = req.body?.parent === undefined ? ps.slice(0, -1) : req.body.parent === null ? [] : parts(req.body.parent);
-    const title = req.body?.title === undefined ? ps.at(-1) : cleanName(req.body.title);
-    if (!newParent || !title || newParent.length >= MAX_DEPTH) return res.status(400).json({ error: 'Nome ou destino inválido' });
-    const to = [...newParent, title], toId = to.join('/');
-    if (toId === id) return res.json({ id });
-    if (toId.startsWith(`${id}/`)) return res.status(400).json({ error: 'Não dá para colocar uma nota dentro dela mesma' });
-    if (to.length === 1 && title.toLowerCase() === ASSETS) return res.status(400).json({ error: 'Esse nome é reservado' });
-    const srcF = fileOf(sid, ps), srcD = dirOf(sid, ps), dstF = fileOf(sid, to), dstD = dirOf(sid, to);
-    const hasF = fs.existsSync(srcF), hasD = fs.existsSync(srcD);
+    const srcF = fileOf(sid, ps), hasF = fs.existsSync(srcF);
+    const srcSeg = hasF ? childDirSegs(sid, ps) : ps, srcD = dirOf(sid, srcSeg), hasD = fs.existsSync(srcD);
     if ((!hasF && !hasD) || !plain(srcF) || !plain(srcD)) return noDoc(res);
-    if (isLocked(sid, id) || anyLockedUnder(sid, id)) return readOnly(res);
+    let pdir;
+    if (req.body?.parent === undefined) pdir = ps.slice(0, -1);
+    else if (req.body.parent === null) pdir = [];
+    else { const pp = parts(req.body.parent); if (!pp || req.body.parent === id) return res.status(400).json({ error: 'Nome ou destino inválido' }); pdir = childDirSegs(sid, pp); }
+    const T = req.body?.title === undefined ? null : cleanName(req.body.title);
+    if ((req.body?.title !== undefined && !T) || pdir.length >= MAX_DEPTH) return res.status(400).json({ error: 'Nome ou destino inválido' });
+    const noteName = T ? `${T}${hashOf(ps.at(-1))}` : ps.at(-1), dirName = T ? `${T}${hashOf(srcSeg.at(-1))}` : srcSeg.at(-1);
+    if (!validName(noteName) || !validName(dirName)) return res.status(400).json({ error: 'Nome inválido' });
+    const toNote = [...pdir, noteName], toDir = [...pdir, dirName], toId = (hasF ? toNote : toDir).join('/');
+    const dstF = fileOf(sid, toNote), dstD = dirOf(sid, toDir);
+    if (toId === id && (!hasD || dstD === srcD)) return res.json({ id });
+    const rel = path.relative(srcD, path.dirname(dstD));
+    if (hasD && !rel.startsWith('..') && !path.isAbsolute(rel)) return res.status(400).json({ error: 'Não dá para colocar uma nota dentro dela mesma' });
+    if ((hasF ? toNote : toDir).length === 1 && (hasF ? noteName : dirName).toLowerCase() === ASSETS) return res.status(400).json({ error: 'Esse nome é reservado' });
+    if (isLocked(sid, id) || anyLockedUnder(sid, id) || (hasD && anyLockedUnder(sid, srcSeg.join('/')))) return readOnly(res);
     // a nota vai com a pasta dos filhos (se tiver); o destino não pode ter nada com esse nome
-    if ((hasF && fs.existsSync(dstF)) || (hasD && fs.existsSync(dstD))) return res.status(409).json({ error: 'Já existe uma nota com esse nome' });
+    if ((hasF && dstF !== srcF && fs.existsSync(dstF)) || ((hasD || hasF) && dstD !== srcD && fs.existsSync(dstD))) return res.status(409).json({ error: 'Já existe uma nota com esse nome' });
     try {
       fs.mkdirSync(path.dirname(dstF), { recursive: true });
       let moved = false;
-      if (hasF) { fs.renameSync(srcF, dstF); moved = true; }
-      if (hasD) {
+      if (hasF && dstF !== srcF) { fs.renameSync(srcF, dstF); moved = true; }
+      if (hasD && dstD !== srcD) {
         try { fs.renameSync(srcD, dstD); } catch (err) { if (moved) fs.renameSync(dstF, srcF); throw err; }
       }
     } catch { return res.status(500).json({ error: 'Não foi possível mover' }); }
     renameLocks(sid, id, toId);
+    if (hasD && hasF && srcSeg.join('/') !== id) renameLocks(sid, srcSeg.join('/'), toDir.join('/'));
     // limpa pastas vazias que ficaram para trás
     for (let p = path.dirname(srcF); inside(sid, p); p = path.dirname(p)) { try { fs.rmdirSync(p); } catch { break; } }
     emitDocs(req, { id: toId, from_id: id });
-    res.json({ id: toId });
+    res.json({ id: toId, dirFrom: hasD ? srcSeg.at(-1) : null, dirTo: hasD ? dirName : null });
   });
 
   app.delete('/api/servers/:sid/docs', auth, serverCtx, limit, (req, res) => {
     const sid = req.ctx.server.id, id = req.query.id, ps = parts(id);
     if (!ps) return noDoc(res);
-    const f = fileOf(sid, ps), d = dirOf(sid, ps);
+    const f = fileOf(sid, ps), dseg = fs.existsSync(f) ? childDirSegs(sid, ps) : ps, d = dirOf(sid, dseg);
     if (!fs.existsSync(f) && !fs.existsSync(d)) return noDoc(res);
     if (!plain(f) || !plain(d)) return noDoc(res);
-    if (isLocked(sid, id) || anyLockedUnder(sid, id)) return res.status(423).json({ error: 'Esta nota (ou uma dentro dela) está travada; destrave antes de apagar' });
+    if (isLocked(sid, id) || anyLockedUnder(sid, id) || anyLockedUnder(sid, dseg.join('/'))) return res.status(423).json({ error: 'Esta nota (ou uma dentro dela) está travada; destrave antes de apagar' });
     try {
       fs.rmSync(f, { force: true });
       fs.rmSync(d, { recursive: true, force: true });
       for (let p = path.dirname(f); inside(sid, p); p = path.dirname(p)) { try { fs.rmdirSync(p); } catch { break; } }
     } catch { return res.status(500).json({ error: 'Não foi possível apagar' }); }
     dropLocksUnder.run(sid, id, `${likeEsc(id)}/%`);
+    if (dseg.join('/') !== id) dropLocksUnder.run(sid, dseg.join('/'), `${likeEsc(dseg.join('/'))}/%`);
     emitDocs(req, { id, deleted: true });
     res.json({});
   });
@@ -217,7 +251,7 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
     const len = Number(req.headers['content-length']);
     if (!Number.isFinite(len) || len <= 0 || len > MAX_ASSET_BYTES) return res.status(413).json({ error: `Arquivo grande demais (máx. ${MAX_ASSET_BYTES / 1024 / 1024} MB)` });
     // o anexo fica na pasta que tem o mesmo nome da nota (ela vira a pasta dos filhos também)
-    const dir = dirOf(sid, ps), orig = String(req.query.name ?? '');
+    const dseg = childDirSegs(sid, ps), dir = dirOf(sid, dseg), orig = String(req.query.name ?? '');
     const ext = (/\.([A-Za-z0-9]{1,8})$/.exec(orig)?.[1] ?? '').toLowerCase();
     const stem = (cleanName(orig.replace(/\.[^.]*$/, '')) || 'arquivo').replace(/[^\p{L}\p{N}_ -]+/gu, '-').replace(/^[-\s]+|[-\s]+$/g, '').slice(0, 80) || 'arquivo';
     let file = `${stem}${ext ? `.${ext}` : ''}`;
@@ -231,7 +265,7 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
     req.on('aborted', () => fail(400, 'Envio interrompido'));
     req.on('error', () => fail(400, 'Envio interrompido'));
     ws.on('error', () => fail(500, 'Não foi possível salvar o arquivo'));
-    ws.on('finish', () => { if (!failed) { emitDocs(req, { id }); res.json({ file, url: `${ps.at(-1)}/${file}`, size }); } });
+    ws.on('finish', () => { if (!failed) { emitDocs(req, { id }); res.json({ file, url: `${dseg.at(-1)}/${file}`, size }); } });
     req.pipe(ws);
   });
 
