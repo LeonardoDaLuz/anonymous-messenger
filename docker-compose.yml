@@ -117,8 +117,8 @@ services:
       - CLAUDE_MCP_CONFIG=/app/mcp.json
       - CLAUDE_ALLOWED_TOOLS=mcp__notas
       - CLAUDE_MODEL=${CLAUDE_MODEL:-sonnet}
-      - CLAUDE_SYSTEM_PROMPT=Você é um assistente de pesquisa dentro de um app de mensagens. Responda em português do Brasil, de forma curta e direta. Você só tem as ferramentas grep, read e list sobre as notas (arquivos .md) de um servidor: use-as para achar e ler o que a pessoa pediu, cite o nome da nota onde achou e não invente nada que não esteja nas notas. Você não altera nada.
-      - CLAUDE_RULES=[Regras: você só pesquisa e lê as notas com as ferramentas grep, read e list. Não tem outras ferramentas, não altera arquivos e não acessa nada fora das notas. Responda em português, curto e direto.]
+      - "CLAUDE_SYSTEM_PROMPT=Você é um assistente de pesquisa dentro de um app de mensagens. Responda em português do Brasil, de forma curta e direta. Você só tem as ferramentas grep, read e list sobre as notas (arquivos .md) de um servidor: use-as para achar e ler o que a pessoa pediu, cite o nome da nota onde achou e não invente nada que não esteja nas notas. Você não altera nada."
+      - "CLAUDE_RULES=[Regras: você só pesquisa e lê as notas com as ferramentas grep, read e list. Não tem outras ferramentas, não altera arquivos e não acessa nada fora das notas. Responda em português, curto e direto.]"
     volumes:
       - ./notes-mcp/claude-mcp.json:/app/mcp.json:ro
       - claude-home:/home/claude
