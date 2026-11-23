@@ -399,6 +399,8 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
   const [fileDrop, setFileDrop] = useState(false);
   const dirty = useRef(false), timer = useRef(0), latest = useRef({ title, blocks }), dragBlock = useRef(null), titleRef = useRef(null);
   const wantTitle = useRef(false);
+  const [source, setSource] = useState(null); // texto do .md quando a nota está no modo "fonte" (null = editor de blocos)
+  const rawMd = useRef(null); // markdown cru digitado no modo fonte (é gravado exatamente como está)
   const titleDirty = useRef(false), fileTitle = useRef(''), inflight = useRef(null), notesRef = useRef(null);
   notesRef.current = notes;
   const titleFor = (ref) => notesRef.current?.find((n) => n.id === ref)?.title ?? '';
@@ -412,6 +414,8 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
         const d = await api.doc(sid, noteId);
         const b = mdToBlocks(d.md, noteId), untitled = UNTITLED_RE.test(d.title);
         fileTitle.current = d.title;
+        setSource((cur) => (cur === null ? null : d.md));
+        if (rawMd.current !== null) rawMd.current = d.md;
         setTitle(untitled ? '' : d.title);
         setBlocks((cur) => [...(b.length ? b : [emptyBlock()]), ...cur.filter((x) => x.pending)]);
         setMeta({ by: null, ts: d.ts });
@@ -461,7 +465,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
     setSaving('Salvando…');
     try {
       if (isDoc) {
-        const r = await api.saveDoc(sid, noteId, blocksToMd(b, noteId, titleFor));
+        const r = await api.saveDoc(sid, noteId, rawMd.current ?? blocksToMd(b, noteId, titleFor));
         setMeta({ by: me, ts: r.ts });
         setSaving(dirty.current ? 'Salvando…' : 'Salvo');
         return;
@@ -516,7 +520,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
   }, [ev]);
 
   // ----- edição -----
-  const update = (fn) => { if (ro) return; setBlocks((bs) => fn(bs)); touch(); };
+  const update = (fn) => { if (ro) return; rawMd.current = null; setBlocks((bs) => fn(bs)); touch(); };
   const patch = (id, p) => update((bs) => bs.map((b) => (b.id === id ? { ...b, ...p } : b)));
   const insertAfter = (id, nb, pos = 0) => {
     if (ro) return;
@@ -560,7 +564,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
     }
   };
   const attach = async (files, at) => {
-    if (ro || !files.length) return;
+    if (ro || source !== null || !files.length) return;
     if (isDoc) return attachDoc(files, at);
     const salt2 = `server:${sid}`, key = await deriveKey(secret, salt2, salt2), conv = convApi({ server: sid });
     const made = [];
@@ -768,9 +772,20 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
   const [copied, setCopied] = useState(false);
   const share = async () => { if (await copyText(shareUrl(sid, route ?? noteRoute(noteId)))) { setCopied(true); setTimeout(() => setCopied(false), 1800); } };
 
+  const toggleSource = () => {
+    if (source !== null) { setSource(null); setEditing(null); return; } // os blocos já acompanham o texto digitado
+    setSource(rawMd.current ?? blocksToMd(latest.current.blocks.filter((x) => !x.pending), noteId, titleFor));
+    setSlash(null); setEditing(null);
+  };
+  const editSource = (v) => {
+    if (ro) return;
+    setSource(v); rawMd.current = v;
+    setBlocks(mdToBlocks(v, noteId).concat(latest.current.blocks.filter((x) => x.pending)));
+    touch();
+  };
   const [mdCopied, setMdCopied] = useState(false);
   const copyMd = async () => { // copia o markdown (fonte) da nota como está agora no editor
-    const md = blocksToMd(latest.current.blocks.filter((x) => !x.pending), noteId, titleFor);
+    const md = rawMd.current ?? blocksToMd(latest.current.blocks.filter((x) => !x.pending), noteId, titleFor);
     if (await copyText(md)) { setMdCopied(true); setTimeout(() => setMdCopied(false), 1800); } else setSaving('Não foi possível copiar');
   };
   const del = async () => {
@@ -811,6 +826,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
       {state === 'ready' && (
         <>
           <button type="button" className="secondary" title="Copiar o link desta página (colado no chat, abre direto aqui)" onClick={share}>{copied ? '✓ Copiado' : '🔗 Link'}</button>
+          {isDoc && <button type="button" className={`secondary${source !== null ? ' on' : ''}`} title={source !== null ? 'Voltar para o editor de blocos' : 'Editar direto em markdown (.md)'} onClick={toggleSource}>{source !== null ? '🧱 Blocos' : '📝 Fonte'}</button>}
           {isDoc && <button type="button" className="secondary" title="Copiar o código-fonte (.md) desta nota" onClick={copyMd}>{mdCopied ? '✓ Copiado' : '📋 .md'}</button>}
           <button type="button" className={`secondary note-lock-btn${locked ? ' on' : ''}`} title={locked ? 'Destravar para editar' : 'Travar: ninguém edita até destravar'} onClick={toggleLock}>
             {locked ? '🔒 Travada' : '🔓 Travar'}
@@ -838,7 +854,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
       <input ref={picker} type="file" hidden multiple onChange={(e) => { const f = [...e.target.files]; e.target.value = ''; attach(f, pickFor.current); pickFor.current = null; }} />
       <div
         className={`note-scroll${fileDrop ? ' file-drop' : ''}`}
-        onClick={(e) => { if (ro || e.target !== e.currentTarget) return; const last = blocks.at(-1); if (last && last.type === 'text' && !last.text) setFocus({ id: last.id, pos: 0 }); else insertAfter(last.id, emptyBlock(), 0); }}
+        onClick={(e) => { if (ro || source !== null || e.target !== e.currentTarget) return; const last = blocks.at(-1); if (last && last.type === 'text' && !last.text) setFocus({ id: last.id, pos: 0 }); else insertAfter(last.id, emptyBlock(), 0); }}
         onDragOver={(e) => { if (!ro && dragBlock.current === null && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setFileDrop(true); } }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFileDrop(false); }}
         onDrop={(e) => { if (dragBlock.current !== null || !e.dataTransfer.files.length) return; e.preventDefault(); setFileDrop(false); attach([...e.dataTransfer.files], null); }}
@@ -864,7 +880,8 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
               }
             }}
           />
-          <div className="note-blocks" onDragOver={(e) => dragBlock.current !== null && e.preventDefault()} onDrop={blockDrop}>
+          {source !== null && <AutoText className="note-source" value={source} readOnly={ro} spellCheck={false} placeholder="Markdown da nota…" onChange={(e) => editSource(e.target.value)} />}
+          {source === null && <div className="note-blocks" onDragOver={(e) => dragBlock.current !== null && e.preventDefault()} onDrop={blockDrop}>
             {blocks.map((b, i) => {
               num = b.type === 'number' ? (blocks[i - 1]?.type === 'number' && (blocks[i - 1].indent ?? 0) === (b.indent ?? 0) ? num + 1 : 1) : 0;
               const showRaw = !ro && (editing === b.id || !b.text || !hasInline(b.text) || b.type === 'code');
@@ -937,14 +954,14 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
                 </div>
               );
             })}
-          </div>
-          {subpages.length > 0 && (
+          </div>}
+          {source === null && subpages.length > 0 && (
             <div className="note-sub">
               <h4>Notas dentro desta</h4>
               {subpages.map((n) => <button type="button" key={n.id} className="nb-pagelink" onClick={() => onOpen(n.id)}>📄 {titleOf(n)}</button>)}
             </div>
           )}
-          {!ro && !isCard && <button type="button" className="link note-new-sub" onClick={() => addPage(null)}>+ Nova nota dentro desta</button>}
+          {source === null && !ro && !isCard && <button type="button" className="link note-new-sub" onClick={() => addPage(null)}>+ Nova nota dentro desta</button>}
         </div>
       </div>
       {zoom && <div className="lightbox" onClick={() => setZoom(null)}><img src={zoom} alt="" /></div>}

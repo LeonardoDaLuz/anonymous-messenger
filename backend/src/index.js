@@ -2021,6 +2021,27 @@ app.post('/api/claude/token', auth, rateLimit({ windowMs: MIN, max: 60, key: (re
   res.json({ token: signJwt({ iss: 'anonymous-messenger', aud: 'claude-interceptor', sub: req.user.login, email, email_verified: true, iat, exp: iat + CLAUDE_JWT_TTL }), exp: iat + CLAUDE_JWT_TTL });
 });
 
+// Fila de pedidos do chat com o Claude (Anon Builder): fica guardada aqui para sobreviver a fechar a janela/trocar de aparelho.
+db.exec('CREATE TABLE IF NOT EXISTS claude_queue (user_id INTEGER PRIMARY KEY, items TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)');
+const limitClaudeQueue = rateLimit({ windowMs: MIN, max: 240, key: (req) => req.user.id });
+app.get('/api/claude/queue', auth, limitClaudeQueue, (req, res) => {
+  const row = db.prepare('SELECT items, paused FROM claude_queue WHERE user_id = ?').get(req.user.id);
+  let items = []; try { items = JSON.parse(row?.items ?? '[]'); } catch {}
+  res.json({ items, paused: !!row?.paused });
+});
+app.put('/api/claude/queue', auth, limitClaudeQueue, (req, res) => {
+  const items = req.body?.items;
+  if (!Array.isArray(items) || items.length > 100) return res.status(400).json({ error: 'Fila inválida' });
+  const clean = [];
+  for (const it of items) {
+    if (!it || typeof it.id !== 'string' || it.id.length > 64 || typeof it.text !== 'string' || it.text.length > 100_000) return res.status(400).json({ error: 'Fila inválida' });
+    clean.push({ id: it.id, text: it.text });
+  }
+  db.prepare('INSERT INTO claude_queue (user_id, items, paused, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET items = excluded.items, paused = excluded.paused, updated_at = excluded.updated_at')
+    .run(req.user.id, JSON.stringify(clean), req.body?.paused ? 1 : 0, Date.now());
+  res.json({});
+});
+
 // ---------- xadrez ----------
 // Convite entre amigos, partida em tempo real (cada jogada é validada aqui) e fim por mate, afogamento, desistência
 // ou empate. O estado vai aos dois jogadores pelo WebSocket ({type:'chess', game}); quem reconecta busca a lista.

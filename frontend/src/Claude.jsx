@@ -11,7 +11,28 @@ const BASE = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/claude`;
 
 let snap = { allowed: false, ready: false, connected: false, messages: [], live: '', status: { state: 'idle', ahead: 0 }, unread: 0, visible: false, queue: [], paused: false };
 const subs = new Set();
-const set = (patch) => { snap = { ...snap, ...(typeof patch === 'function' ? patch(snap) : patch) }; subs.forEach((f) => f()); };
+const set = (patch) => {
+  const before = snap;
+  snap = { ...snap, ...(typeof patch === 'function' ? patch(snap) : patch) };
+  if (queueSynced && (snap.queue !== before.queue || snap.paused !== before.paused)) saveQueueSoon();
+  subs.forEach((f) => f());
+};
+// a fila fica guardada no servidor (sobrevive a fechar a janela): carrega ao conectar e grava a cada mudança
+let queueSynced = false, saveTimer = 0;
+function saveQueueSoon() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { api.saveClaudeQueue(snap.queue.map(({ id, text }) => ({ id, text })), snap.paused).catch(() => {}); }, 400);
+}
+async function loadQueue() {
+  try {
+    const r = await api.claudeQueue();
+    const ids = new Set(r.items.map((q) => q.id));
+    snap = { ...snap, queue: [...r.items, ...snap.queue.filter((q) => !ids.has(q.id))], paused: r.paused || snap.paused };
+    subs.forEach((f) => f());
+    queueSynced = true;
+    if (snap.queue.length !== r.items.length) saveQueueSoon(); // havia itens só locais
+  } catch {}
+}
 let abort = null, token = null; // token: { value, exp }
 
 async function freshToken(force = false) {
@@ -91,6 +112,7 @@ export const claudeStore = {
       try {
         await call('GET', '/session'); // 403 = a conta não está na lista do interceptor
         set({ allowed: true, ready: true });
+        if (!queueSynced) await loadQueue();
         wait = 2000;
         await stream(ctl.signal, onEvent); // volta quando o token vence ou a conexão cai
       } catch (err) {
@@ -106,7 +128,7 @@ export const claudeStore = {
     }
   },
   disconnect() {
-    abort?.abort(); abort = null; token = null;
+    abort?.abort(); abort = null; token = null; queueSynced = false; clearTimeout(saveTimer);
     snap = { allowed: false, ready: false, connected: false, messages: [], live: '', status: { state: 'idle', ahead: 0 }, unread: 0, visible: false, queue: [], paused: false };
     subs.forEach((f) => f());
   },
