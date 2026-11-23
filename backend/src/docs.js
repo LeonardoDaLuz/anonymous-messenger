@@ -345,12 +345,13 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
         continue;
       }
       if (!/\.md$/i.test(name)) { // arquivo solto: só dentro de pasta (a pasta de uma nota), com nome seguro
+        for (let k = 0; k < segs.length - 1; k++) segs[k] = segs[k].trim(); // mesmas pastas que as notas (sem espaço sobrando)
         if (segs.length < 2 || segs.length > MAX_DEPTH + 1 || segs.slice(0, -1).some((x) => !validName(x)) || !FILE_RE.test(segs.at(-1))) continue;
         if (data.length > MAX_ASSET_BYTES) return res.status(400).json({ error: `Arquivo grande demais: ${name.slice(0, 80)}` });
         plan.push([segs, data, true]);
         continue;
       }
-      const ps = [...segs.slice(0, -1), segs.at(-1).replace(/\.md$/i, '')];
+      const ps = [...segs.slice(0, -1), segs.at(-1).replace(/\.md$/i, '')].map((x) => x.trim()); // "nome .md" vira "nome" (sem espaço sobrando)
       if (ps.length > MAX_DEPTH || ps.some((x) => !validName(x)) || ps[0].toLowerCase() === ASSETS) return res.status(400).json({ error: `Nome ou pasta inválida no zip: ${name.slice(0, 80)}` });
       if (data.length > MAX_DOC_BYTES) return res.status(400).json({ error: `Nota grande demais: ${name.slice(0, 80)}` });
       plan.push([ps, data]);
