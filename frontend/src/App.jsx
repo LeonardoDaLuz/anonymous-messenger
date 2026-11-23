@@ -35,7 +35,7 @@ import { hasHevc, assertMediaFile, audioMessage, fileMime, fileType, hasPreview,
 import { avatarBlob, gifAvatarOk } from './avatar.js';
 import { typeIn } from './typewriter.js';
 import { NotesSearch, NotesTree, NotePage, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
-import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, claudeStore, useClaude } from './Claude.jsx';
+import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, TARS_ROUTE, claudeStore, tarsStore, useClaude } from './Claude.jsx';
 import { fightBus } from './Fight.jsx';
 import { ChessLayer, GameInviteButton, GameIcon, GAMES, chessStore, chessWith, useChess } from './Chess.jsx';
 import { BoardsList, BoardPage, boardOf, boardRoute, DEFAULT_COLS } from './Board.jsx';
@@ -2478,6 +2478,10 @@ function CreateServer({ onClose, onCreate }) {
 function Messenger({ me, guest, onLogout }) {
   useEffect(() => { chessStore.reset(); return () => chessStore.reset(); }, []); // as partidas são de quem está logado
   const claude = useClaude();
+  const tars = useClaude(tarsStore);
+  const [tarsServer, setTarsServer] = useState(null); // servidor que tem o canal Tars
+  useEffect(() => { api.tars().then((r) => setTarsServer(r.server), () => {}); }, []);
+  useEffect(() => { if (!tarsServer) return undefined; tarsStore.connect(); return () => tarsStore.disconnect(); }, [tarsServer]);
   useEffect(() => { claudeStore.connect(); return () => claudeStore.disconnect(); }, []); // o Claude só aparece para as contas liberadas
   const [friends, setFriends] = useState([]);
   const [requests, setRequests] = useState([]);
@@ -2789,7 +2793,7 @@ function Messenger({ me, guest, onLogout }) {
     const list = await convApi(targetOf(key)).channels();
     setChannelsBy((c) => ({ ...c, [key]: list }));
     // o canal aberto pode ter sido apagado pelo outro lado
-    setChannelOf((c) => (c[key] && !noteIdOf(c[key]) && !boardOf(c[key]) && !list.some((ch) => ch.id === c[key]) ? { ...c, [key]: 'main' } : c));
+    setChannelOf((c) => (c[key] && !noteIdOf(c[key]) && !boardOf(c[key]) && c[key] !== TARS_ROUTE && !list.some((ch) => ch.id === c[key]) ? { ...c, [key]: 'main' } : c));
   }, []);
 
   // "Chamar atenção" (como o MSN): chegou um nudge ao vivo, então a tela balança e toca um zumbido
@@ -3531,6 +3535,12 @@ function Messenger({ me, guest, onLogout }) {
                   {unread[viewKey]?.[c.id] > 0 && <span className="badge">{unread[viewKey][c.id]}</span>}
                 </li>
               ))}
+              {view.id === tarsServer && tars.allowed && (
+                <li className={active === viewKey && activeChannel === TARS_ROUTE ? 'active' : ''} onClick={() => openRoute(TARS_ROUTE)}>
+                  <span>🤖 Tars</span>
+                  {tars.unread > 0 && <span className="badge">{tars.unread}</span>}
+                </li>
+              )}
             </ul>
             <h3 className="side-title">
               Notas
@@ -3637,6 +3647,10 @@ function Messenger({ me, guest, onLogout }) {
       </aside>
       {active === CLAUDE_KEY ? (
         claude.allowed ? <ClaudeChat onBack={() => setActive(null)} speak={!!behaviors[CLAUDE_KEY]?.speak} onSpeak={(v) => setBehavior(CLAUDE_KEY, { speak: v })} /> : <section className="chat empty">{claude.ready ? 'Você não tem acesso ao Claude' : 'Conectando ao Claude…'}</section>
+      ) : activeServer && activeChannel === TARS_ROUTE && activeServer.id === tarsServer && tars.allowed ? (
+        <ErrorBoundary global={false} key={`${active}/tars`}>
+          <ClaudeChat store={tarsStore} title="Tars" onBack={() => setActive(null)} />
+        </ErrorBoundary>
       ) : activeBoard ? (
         <ErrorBoundary global={false} key={`${active}/board:${activeBoard.board}`}>
           <BoardPage

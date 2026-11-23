@@ -2021,6 +2021,12 @@ app.post('/api/claude/token', auth, rateLimit({ windowMs: MIN, max: 60, key: (re
   res.json({ token: signJwt({ iss: 'anonymous-messenger', aud: 'claude-interceptor', sub: req.user.login, email, email_verified: true, iat, exp: iat + CLAUDE_JWT_TTL }), exp: iat + CLAUDE_JWT_TTL });
 });
 
+// Tars: canal fixo de um servidor, ligado à IA que pesquisa nas notas (container notes-claude). Quem diz qual é o servidor é NOTES_SERVER_ID.
+app.get('/api/tars', auth, (req, res) => {
+  const sid = process.env.NOTES_SERVER_ID || '';
+  res.json({ server: UUID_RE.test(sid) && q.isMember.get(sid, req.user.id) ? sid : null });
+});
+
 // Fila de pedidos do chat com o Claude (Anon Builder): fica guardada aqui para sobreviver a fechar a janela/trocar de aparelho.
 db.exec('CREATE TABLE IF NOT EXISTS claude_queue (user_id INTEGER PRIMARY KEY, items TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)');
 const limitClaudeQueue = rateLimit({ windowMs: MIN, max: 240, key: (req) => req.user.id });

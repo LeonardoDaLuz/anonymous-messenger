@@ -7,14 +7,17 @@ import { speechSupported, setQuiet } from './speech.js';
 // claude-interceptor (pelo nginx, em /claude/): pega um JWT de curta duração no backend, manda em Authorization e
 // recebe a resposta em eventos (SSE): texto chegando, arquivos editados, comandos executados.
 export const CLAUDE_KEY = '@claude'; // chave da conversa (um login de verdade nunca começa com @)
-const BASE = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/claude`;
+const ROOT = import.meta.env.BASE_URL.replace(/\/$/, '');
+export const TARS_ROUTE = 'tars'; // canal fixo do servidor com a IA que pesquisa nas notas
 
+// Cada conversa com um serviço Claude tem o seu estado (mensagens, fila, conexão). `persist`: guarda a fila no backend (só o Anon Builder).
+function makeStore(BASE, persist) {
 let snap = { allowed: false, ready: false, connected: false, messages: [], live: '', status: { state: 'idle', ahead: 0 }, unread: 0, visible: false, queue: [], paused: false };
 const subs = new Set();
 const set = (patch) => {
   const before = snap;
   snap = { ...snap, ...(typeof patch === 'function' ? patch(snap) : patch) };
-  if (queueSynced && (snap.queue !== before.queue || snap.paused !== before.paused)) saveQueueSoon();
+  if (persist && queueSynced && (snap.queue !== before.queue || snap.paused !== before.paused)) saveQueueSoon();
   subs.forEach((f) => f());
 };
 // a fila fica guardada no servidor (sobrevive a fechar a janela): carrega ao conectar e grava a cada mudança
@@ -94,7 +97,7 @@ function pump() {
   dispatching = true;
   set({ queue: rest });
   // avisa o Claude que ainda há pedidos na fila: ele só faz deploy/restart no último
-  const note = rest.length ? `\n\n[Fila do chat: ainda há ${rest.length} pedido(s) na fila depois deste. NÃO rode ./deploy/request (deploy ou restart) agora: faça só as edições, os testes e o commit. O deploy e o restart ficam para o último pedido da fila.]` : '';
+  const note = persist && rest.length ? `\n\n[Fila do chat: ainda há ${rest.length} pedido(s) na fila depois deste. NÃO rode ./deploy/request (deploy ou restart) agora: faça só as edições, os testes e o commit. O deploy e o restart ficam para o último pedido da fila.]` : '';
   call('POST', '/send', { text: next.text + note })
     .catch((err) => {
       if (err.status === 409) set((s) => ({ queue: [next, ...s.queue] })); // ainda ocupado: volta para a frente e espera o próximo aviso de status
@@ -103,7 +106,7 @@ function pump() {
     .finally(() => { setTimeout(() => { dispatching = false; pump(); }, 400); });
 }
 
-export const claudeStore = {
+const store = {
   subscribe: (f) => { subs.add(f); return () => subs.delete(f); },
   get: () => snap,
   async connect() {
@@ -114,7 +117,7 @@ export const claudeStore = {
       try {
         await call('GET', '/session'); // 403 = a conta não está na lista do interceptor
         set({ allowed: true, ready: true });
-        if (!queueSynced) await loadQueue();
+        if (persist && !queueSynced) await loadQueue();
         wait = 2000;
         await stream(ctl.signal, onEvent); // volta quando o token vence ou a conexão cai
       } catch (err) {
@@ -158,7 +161,11 @@ export const claudeStore = {
   stop: () => { if (snap.queue.length) set({ paused: true }); return call('POST', '/stop', {}); }, // parar o atual também pausa a fila (nada sai sem você ver)
   reset: () => { set({ queue: [], paused: false }); return call('POST', '/reset', {}); },
 };
-export const useClaude = () => useSyncExternalStore(claudeStore.subscribe, claudeStore.get);
+  return store;
+}
+export const claudeStore = makeStore(`${ROOT}/claude`, true);
+export const tarsStore = makeStore(`${ROOT}/claude-notes`, false); // Tars: pesquisa nas notas de um servidor (container notes-claude)
+export const useClaude = (store = claudeStore) => useSyncExternalStore(store.subscribe, store.get);
 
 // ---------- o Claude na lista de amigos ----------
 export function ClaudeFriend({ active, onOpen }) {
@@ -173,14 +180,14 @@ export function ClaudeFriend({ active, onOpen }) {
 }
 
 // ---------- a conversa ----------
-export function ClaudeChat({ onBack, speak = false, onSpeak }) {
-  const c = useClaude();
+export function ClaudeChat({ onBack, speak = false, onSpeak, store = claudeStore, title = 'Claude' }) {
+  const c = useClaude(store);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const list = useRef(null), stick = useRef(true), input = useRef(null);
   const busy = c.status.state !== 'idle';
 
-  useEffect(() => { claudeStore.setVisible(true); return () => claudeStore.setVisible(false); }, []);
+  useEffect(() => { store.setVisible(true); return () => store.setVisible(false); }, []);
   useEffect(() => { if (stick.current) list.current?.scrollTo({ top: 1e7 }); }, [c.messages.length, c.live, c.status.state]);
   useEffect(() => { if (!busy) input.current?.focus(); }, [busy]);
   useEffect(() => { if (typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); }, []);
@@ -194,7 +201,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
     try {
       for (const f of list) {
         if (f.size > 50 * 1024 * 1024) throw new Error(`${f.name}: maior que 50 MB`);
-        const out = await claudeStore.upload(f);
+        const out = await store.upload(f);
         setFiles((cur) => [...cur, { name: f.name, path: out.path }]);
       }
     } catch (e) { setError(e.message); } finally { setUploading(false); }
@@ -206,7 +213,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
     const msg = [...sent.map((f) => `[arquivo anexado: ${f.path}]`), t || 'Recebeu o arquivo? Veja o que é.'].join('\n');
     setText(''); setFiles([]); stick.current = true;
     if (input.current) input.current.style.height = '';
-    if (!(await run(() => claudeStore.submit(msg)))) { setText(t); setFiles(sent); } // ocupado: entra na fila e sai sozinho
+    if (!(await run(() => store.submit(msg)))) { setText(t); setFiles(sent); } // ocupado: entra na fila e sai sozinho
   };
 
   // Áudio para o Claude: grava no microfone, o backend transcreve (Whisper) e o texto vai como mensagem para ele.
@@ -244,7 +251,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
         const said = (out.text || '').trim();
         if (!said) throw new Error('Não consegui entender o áudio. Tente de novo.');
         stick.current = true;
-        await claudeStore.submit(`[áudio transcrito] ${said}`); // o prefixo avisa o Claude que pode haver erros de transcrição
+        await store.submit(`[áudio transcrito] ${said}`); // o prefixo avisa o Claude que pode haver erros de transcrição
       } catch (e) {
         setError(e.message);
       } finally {
@@ -268,7 +275,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
     <section className="chat claude-chat">
       <header>
         <button type="button" className="link back" onClick={onBack}>←</button>
-        <strong>🤖 Claude<small className={`status${c.connected ? (busy ? ' away' : ' on') : ''}`}>{status}</small></strong>
+        <strong>🤖 {title}<small className={`status${c.connected ? (busy ? ' away' : ' on') : ''}`}>{status}</small></strong>
         {speechSupported && onSpeak && (
           <button type="button" className={`link cl-voice${speak ? ' on' : ''}`} aria-pressed={speak} title={speak ? 'Voz ligada: as respostas são lidas em voz alta (clique para desligar)' : 'Voz desligada (clique para o Claude falar as respostas)'} onClick={() => onSpeak(!speak)}>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -277,8 +284,8 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
             </svg>
           </button>
         )}
-        {busy && <button type="button" className="secondary danger" onClick={() => run(() => claudeStore.stop())}>⏹ Parar</button>}
-        <button type="button" className="secondary" disabled={busy} title="Apaga esta conversa e começa outra" onClick={() => window.confirm('Apagar a conversa e começar do zero? O Claude esquece o que vocês falaram.') && run(() => claudeStore.reset())}>Nova conversa</button>
+        {busy && <button type="button" className="secondary danger" onClick={() => run(() => store.stop())}>⏹ Parar</button>}
+        <button type="button" className="secondary" disabled={busy} title="Apaga esta conversa e começa outra" onClick={() => window.confirm('Apagar a conversa e começar do zero? O Claude esquece o que vocês falaram.') && run(() => store.reset())}>Nova conversa</button>
       </header>
       <p className="cl-notice">Peça aqui o que você quer que o Claude modifique no Anonymous Messenger. <small>Acesso restrito a leohotluz@gmail.com e sysware@sysware.com.br.</small></p>
       <div
@@ -305,12 +312,12 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
           <div key={q.id} className="cl-msg user queued">
             <div className="cl-bubble">
               {q.text}
-              <small className="cl-queued"> ⏳ na fila ({i + 1}º){c.paused ? ' · pausada' : ''} <button type="button" className="link" onClick={() => claudeStore.removeQueued(q.id)}>remover</button></small>
+              <small className="cl-queued"> ⏳ na fila ({i + 1}º){c.paused ? ' · pausada' : ''} <button type="button" className="link" onClick={() => store.removeQueued(q.id)}>remover</button></small>
             </div>
           </div>
         ))}
         {c.paused && c.queue.length > 0 && (
-          <div className="cl-note">⏸ Fila pausada. <button type="button" className="link" onClick={() => claudeStore.resume()}>Retomar</button> · <button type="button" className="link" onClick={() => claudeStore.clearQueue()}>Limpar fila</button></div>
+          <div className="cl-note">⏸ Fila pausada. <button type="button" className="link" onClick={() => store.resume()}>Retomar</button> · <button type="button" className="link" onClick={() => store.clearQueue()}>Limpar fila</button></div>
         )}
         {busy && !c.live && (
           <div className="cl-msg assistant"><span className="cl-avatar">🤖</span><div className="cl-bubble typing" aria-label="pensando">{c.status.state === 'queued' ? <small>Esperando a vez ({c.status.ahead} na frente)…</small> : <><i /><i /><i /></>}</div></div>
@@ -325,7 +332,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak }) {
       )}
       <form className="cl-composer" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <input ref={picker} type="file" multiple hidden onChange={(e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) attach(l); }} />
-        {!rec && <button type="button" className="round secondary cl-attach" title="Enviar arquivo para o Claude (até 50 MB)" aria-label="Anexar arquivo" disabled={!c.connected || uploading} onClick={() => picker.current?.click()}>📎</button>}
+        {!rec && store === claudeStore && <button type="button" className="round secondary cl-attach" title="Enviar arquivo para o Claude (até 50 MB)" aria-label="Anexar arquivo" disabled={!c.connected || uploading} onClick={() => picker.current?.click()}>📎</button>}
         {rec ? (
           <div className="cl-rec" role="status">
             {recording ? (

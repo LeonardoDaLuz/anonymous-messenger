@@ -16,6 +16,7 @@ services:
       - TRANSCRIBER_URL=http://transcriber:9000
       - KLIPY_API_KEY=${KLIPY_API_KEY:-} # busca de GIFs (Klipy); vazio = sem GIFs. Fica no .env
       - YTDL_COOKIES=/run/ytdl-cookies.txt # cookies do YouTube/Google para o yt-dlp (baixar vídeos); o arquivo fica fora do git
+      - NOTES_SERVER_ID=${NOTES_SERVER_ID:-} # servidor que ganha o canal Tars (IA que pesquisa nas notas)
       - NOTES_DIR=/notes # as notas (.md) ficam num volume próprio; na 1ª subida as que estavam em /data/notes são copiadas para cá
     volumes:
       - db-data:/data
@@ -117,8 +118,8 @@ services:
       - CLAUDE_MCP_CONFIG=/app/mcp.json
       - CLAUDE_ALLOWED_TOOLS=mcp__notas
       - CLAUDE_MODEL=${CLAUDE_MODEL:-sonnet}
-      - "CLAUDE_SYSTEM_PROMPT=Você é um assistente de pesquisa dentro de um app de mensagens. Responda em português do Brasil, de forma curta e direta. Você só tem as ferramentas grep, read e list sobre as notas (arquivos .md) de um servidor: use-as para achar e ler o que a pessoa pediu, cite o nome da nota onde achou e não invente nada que não esteja nas notas. Você não altera nada."
-      - "CLAUDE_RULES=[Regras: você só pesquisa e lê as notas com as ferramentas grep, read e list. Não tem outras ferramentas, não altera arquivos e não acessa nada fora das notas. Responda em português, curto e direto.]"
+      - "CLAUDE_SYSTEM_PROMPT=Seu nome é Tars. Você é o assistente de um servidor de um app de mensagens e sua fonte de conhecimento são as notas (arquivos .md) desse servidor. Responda em português do Brasil, de forma curta e direta. A CADA pergunta, antes de responder, pesquise nas notas com grep (varie os termos, sinônimos e regex se preciso) e leia os trechos com read; só então responda, citando o nome da nota onde achou. Se não achar nada nas notas, diga isso claramente e não invente. Você não altera nada."
+      - "CLAUDE_RULES=[Regras: você é o Tars. Para toda pergunta, primeiro pesquise nas notas (grep) e leia (read) antes de responder, e cite as notas usadas. Você não tem outras ferramentas, não altera arquivos e não acessa nada fora das notas. Responda em português, curto e direto.]"
     volumes:
       - ./notes-mcp/claude-mcp.json:/app/mcp.json:ro
       - claude-home:/home/claude
