@@ -35,7 +35,7 @@ import { hasHevc, assertMediaFile, audioMessage, fileMime, fileType, hasPreview,
 import { avatarBlob, gifAvatarOk } from './avatar.js';
 import { typeIn } from './typewriter.js';
 import { NotesSearch, NotesTree, NotePage, copyText, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
-import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, TARS_ROUTE, claudeStore, tarsStore, useClaude } from './Claude.jsx';
+import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, TARS_ROUTE, TarsChat, claudeStore, tarsStoreFor, tarsAvailable, useClaude } from './Claude.jsx';
 import { fightBus } from './Fight.jsx';
 import { ChessLayer, GameInviteButton, GameIcon, GAMES, chessStore, chessWith, useChess } from './Chess.jsx';
 import { BoardsList, BoardPage, boardOf, boardRoute, DEFAULT_COLS } from './Board.jsx';
@@ -2478,10 +2478,15 @@ function CreateServer({ onClose, onCreate }) {
 function Messenger({ me, guest, onLogout }) {
   useEffect(() => { chessStore.reset(); return () => chessStore.reset(); }, []); // as partidas são de quem está logado
   const claude = useClaude();
-  const tars = useClaude(tarsStore);
-  const [tarsServer, setTarsServer] = useState(null); // servidor que tem o canal Tars
-  useEffect(() => { api.tars().then((r) => setTarsServer(r.server), () => {}); }, []);
-  useEffect(() => { if (!tarsServer) return undefined; tarsStore.connect(); return () => tarsStore.disconnect(); }, [tarsServer]);
+  const [tarsOk, setTarsOk] = useState(false); // o serviço de pesquisa nas notas (Tars) está no ar
+  useEffect(() => {
+    if (tarsOk) return undefined;
+    let alive = true;
+    const check = () => tarsAvailable().then((ok) => { if (alive && ok) setTarsOk(true); });
+    check();
+    const iv = setInterval(check, 120000);
+    return () => { alive = false; clearInterval(iv); };
+  }, [tarsOk]);
   useEffect(() => { claudeStore.connect(); return () => claudeStore.disconnect(); }, []); // o Claude só aparece para as contas liberadas
   const [friends, setFriends] = useState([]);
   const [requests, setRequests] = useState([]);
@@ -3541,10 +3546,9 @@ function Messenger({ me, guest, onLogout }) {
                   {unread[viewKey]?.[c.id] > 0 && <span className="badge">{unread[viewKey][c.id]}</span>}
                 </li>
               ))}
-              {view.id === tarsServer && tars.allowed && (
+              {tarsOk && (
                 <li className={active === viewKey && activeChannel === TARS_ROUTE ? 'active' : ''} onClick={() => openRoute(TARS_ROUTE)}>
                   <span>🤖 Tars</span>
-                  {tars.unread > 0 && <span className="badge">{tars.unread}</span>}
                 </li>
               )}
             </ul>
@@ -3653,9 +3657,9 @@ function Messenger({ me, guest, onLogout }) {
       </aside>
       {active === CLAUDE_KEY ? (
         claude.allowed ? <ClaudeChat onBack={() => setActive(null)} speak={!!behaviors[CLAUDE_KEY]?.speak} onSpeak={(v) => setBehavior(CLAUDE_KEY, { speak: v })} /> : <section className="chat empty">{claude.ready ? 'Você não tem acesso ao Claude' : 'Conectando ao Claude…'}</section>
-      ) : activeServer && activeChannel === TARS_ROUTE && activeServer.id === tarsServer && tars.allowed ? (
+      ) : activeServer && activeChannel === TARS_ROUTE && tarsOk ? (
         <ErrorBoundary global={false} key={`${active}/tars`}>
-          <ClaudeChat store={tarsStore} title="Tars" onBack={() => setActive(null)} />
+          <TarsChat sid={activeServer.id} onBack={() => setActive(null)} />
         </ErrorBoundary>
       ) : activeBoard ? (
         <ErrorBoundary global={false} key={`${active}/board:${activeBoard.board}`}>

@@ -11,7 +11,7 @@ const ROOT = import.meta.env.BASE_URL.replace(/\/$/, '');
 export const TARS_ROUTE = 'tars'; // canal fixo do servidor com a IA que pesquisa nas notas
 
 // Cada conversa com um serviço Claude tem o seu estado (mensagens, fila, conexão). `persist`: guarda a fila no backend (só o Anon Builder).
-function makeStore(BASE, persist) {
+function makeStore(BASE, persist, server) {
 let snap = { allowed: false, ready: false, connected: false, messages: [], live: '', status: { state: 'idle', ahead: 0 }, unread: 0, visible: false, queue: [], paused: false };
 const subs = new Set();
 const set = (patch) => {
@@ -40,7 +40,7 @@ let abort = null, token = null; // token: { value, exp }
 
 async function freshToken(force = false) {
   if (!force && token && token.exp * 1000 - Date.now() > 60_000) return token.value;
-  const r = await api.claudeToken(); // 401/403/503: sem sessão, sem e-mail confirmado ou recurso desligado
+  const r = await api.claudeToken(server); // 401/403/503: sem sessão, sem e-mail confirmado ou recurso desligado
   token = { value: r.token, exp: r.exp };
   return token.value;
 }
@@ -164,7 +164,17 @@ const store = {
   return store;
 }
 export const claudeStore = makeStore(`${ROOT}/claude`, true);
-export const tarsStore = makeStore(`${ROOT}/claude-notes`, false); // Tars: pesquisa nas notas de um servidor (container notes-claude)
+// Tars: pesquisa nas notas de UM servidor (container notes-claude). Cada servidor tem a sua conversa; o servidor vai dentro do token.
+const tarsStores = new Map();
+export const tarsStoreFor = (sid) => { if (!tarsStores.has(sid)) tarsStores.set(sid, makeStore(`${ROOT}/claude-notes`, false, sid)); return tarsStores.get(sid); };
+// o serviço de pesquisa está no ar (e a conta tem permissão)?
+export async function tarsAvailable() {
+  try {
+    const r = await api.claudeToken();
+    const res = await fetch(`${ROOT}/claude-notes/session`, { headers: { Authorization: `Bearer ${r.token}` } });
+    return res.ok;
+  } catch { return false; }
+}
 export const useClaude = (store = claudeStore) => useSyncExternalStore(store.subscribe, store.get);
 
 // ---------- o Claude na lista de amigos ----------
@@ -366,4 +376,11 @@ export function ClaudeChat({ onBack, speak = false, onSpeak, store = claudeStore
       </form>
     </section>
   );
+}
+
+// conversa do canal Tars de um servidor: conecta ao abrir e desconecta ao sair (o histórico fica no serviço)
+export function TarsChat({ sid, onBack }) {
+  const store = tarsStoreFor(sid);
+  useEffect(() => { store.connect(); return () => store.disconnect(); }, [store]);
+  return <ClaudeChat store={store} title="Tars" onBack={onBack} />;
 }

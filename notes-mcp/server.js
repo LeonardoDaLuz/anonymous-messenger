@@ -1,30 +1,32 @@
 // Servidor MCP (HTTP, sem estado) que dá a uma IA acesso SOMENTE-LEITURA às notas .md de UM servidor do Anonymous Messenger.
-// Não há caminho de arquivo livre: tudo é resolvido dentro de NOTES_ROOT/NOTES_SERVER_ID e nada fora disso é lido.
-// Ferramentas: grep (ripgrep), read (por linhas) e list. Só a rede interna do docker alcança este serviço, e ainda exige MCP_TOKEN.
+// Qual servidor vale vem do JWT (claim notes_server) que o backend emite só para quem é membro desse servidor e que o claude-interceptor
+// repassa neste cabeçalho: a IA não escolhe nem enxerga o servidor. Não há caminho de arquivo livre: tudo é resolvido dentro de
+// NOTES_ROOT/<servidor> e nada fora disso é lido. Ferramentas: grep (ripgrep), read (por linhas) e list. Só a rede interna do docker alcança este serviço.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 const env = process.env;
 const PORT = Number(env.PORT) || 7000;
-const TOKEN = env.MCP_TOKEN || '';
-const SID = env.NOTES_SERVER_ID || '';
+const JWT_SECRET = env.CLAUDE_JWT_SECRET || '';
 const BASE = path.resolve(env.NOTES_ROOT || '/notes');
-const ROOT = path.join(BASE, SID);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_OUT = 150_000; // bytes devolvidos por chamada
 const MAX_LINES_READ = 2000;
 const TIMEOUT_MS = 15_000;
+if (JWT_SECRET.length < 32) { console.error('Defina CLAUDE_JWT_SECRET (o mesmo do backend, mín. 32 caracteres).'); process.exit(1); }
 
-if (TOKEN.length < 24) { console.error('Defina MCP_TOKEN (mín. 24 caracteres).'); process.exit(1); }
-if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(SID)) { console.error('Defina NOTES_SERVER_ID com o id (UUID) do servidor.'); process.exit(1); }
-
-const realRoot = () => fs.realpathSync(ROOT);
+const als = new AsyncLocalStorage(); // { root }: pasta do servidor da requisição atual
+const ROOT_OF = () => als.getStore().root;
+const realRoot = () => fs.realpathSync(ROOT_OF());
 
 // caminho relativo pedido pela IA -> caminho real dentro de ROOT (ou null)
 function safe(relPath) {
   if (typeof relPath !== 'string' || relPath.length > 600 || relPath.includes('\0')) return null;
+  const ROOT = ROOT_OF();
   const p = path.resolve(ROOT, relPath.replace(/^\/+/, ''));
   if (p !== ROOT && !p.startsWith(`${ROOT}${path.sep}`)) return null;
   try {
@@ -160,17 +162,31 @@ async function handle(msg) {
   if (method === 'ping') return ok({});
   if (method === 'tools/list') return ok({ tools: TOOLS });
   if (method === 'tools/call') {
+    if (!fs.existsSync(ROOT_OF())) return ok({ content: [{ type: 'text', text: 'Este servidor ainda não tem notas.' }] });
     try { return ok({ content: [{ type: 'text', text: await callTool(params?.name, params?.arguments) }] }); } catch (err) { return ok({ isError: true, content: [{ type: 'text', text: `Erro: ${err.message}` }] }); }
   }
   if (id === undefined) return null; // notificação
   return fail(-32601, 'método não suportado');
 }
 
-const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+// confere o JWT (HS256) emitido pelo backend e devolve o servidor das notas, ou null
+function serverOf(token) {
+  const parts = String(token).split('.');
+  if (parts.length !== 3) return null;
+  let header, payload;
+  try { header = JSON.parse(Buffer.from(parts[0], 'base64url').toString()); payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString()); } catch { return null; }
+  if (header?.alg !== 'HS256') return null;
+  const want = crypto.createHmac('sha256', JWT_SECRET).update(`${parts[0]}.${parts[1]}`).digest(), got = Buffer.from(parts[2], 'base64url');
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
+  const now = Math.floor(Date.now() / 1000);
+  if (payload?.iss !== 'anonymous-messenger' || payload.aud !== 'claude-interceptor' || !Number.isFinite(payload.exp) || payload.exp <= now) return null;
+  return typeof payload.notes_server === 'string' && UUID_RE.test(payload.notes_server) ? payload.notes_server : null;
+}
 const server = http.createServer((req, res) => {
   if (req.url === '/health') { res.writeHead(200).end('ok'); return; }
   const auth = req.headers.authorization ?? '';
-  if (!auth.startsWith('Bearer ') || !same(auth.slice(7), TOKEN)) { res.writeHead(401, { 'Content-Type': 'application/json' }).end('{"error":"não autorizado"}'); return; }
+  const sid = auth.startsWith('Bearer ') ? serverOf(auth.slice(7)) : null;
+  if (!sid) { res.writeHead(401, { 'Content-Type': 'application/json' }).end('{"error":"não autorizado"}'); return; }
   if (req.url !== '/mcp') { res.writeHead(404).end(); return; }
   if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; } // sem stream SSE nem sessão
   let body = '', over = false;
@@ -180,11 +196,11 @@ const server = http.createServer((req, res) => {
     let msg; try { msg = JSON.parse(body); } catch { res.writeHead(400).end(); return; }
     try {
       const batch = Array.isArray(msg);
-      const outs = (await Promise.all((batch ? msg : [msg]).map(handle))).filter(Boolean);
+      const root = path.join(BASE, sid);
+      const outs = (await als.run({ root }, () => Promise.all((batch ? msg : [msg]).map(handle)))).filter(Boolean);
       if (!outs.length) { res.writeHead(202).end(); return; }
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(batch ? outs : outs[0]));
     } catch { res.writeHead(500).end(); }
   });
 });
-if (!fs.existsSync(ROOT)) console.warn(`aviso: ${ROOT} ainda não existe (nenhuma nota nesse servidor?)`);
-server.listen(PORT, () => console.log(`notes-mcp na porta ${PORT} · servidor ${SID}`));
+server.listen(PORT, () => console.log(`notes-mcp na porta ${PORT} · notas em ${BASE}`));

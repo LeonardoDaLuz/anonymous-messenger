@@ -2018,13 +2018,11 @@ app.post('/api/claude/token', auth, rateLimit({ windowMs: MIN, max: 60, key: (re
   const { email, email_verified_at: verified } = req.user;
   if (req.user.guest || !email || !verified) return res.status(403).json({ error: 'Sem e-mail confirmado' });
   const iat = Math.floor(Date.now() / 1000);
-  res.json({ token: signJwt({ iss: 'anonymous-messenger', aud: 'claude-interceptor', sub: req.user.login, email, email_verified: true, iat, exp: iat + CLAUDE_JWT_TTL }), exp: iat + CLAUDE_JWT_TTL });
-});
-
-// Tars: canal fixo de um servidor, ligado à IA que pesquisa nas notas (container notes-claude). Quem diz qual é o servidor é NOTES_SERVER_ID.
-app.get('/api/tars', auth, (req, res) => {
-  const sid = process.env.NOTES_SERVER_ID || '';
-  res.json({ server: UUID_RE.test(sid) && q.isMember.get(sid, req.user.id) ? sid : null });
+  // token da pesquisa nas notas (Tars): só para membros do servidor, que vai dentro do token (claim notes_server) e define quais notas o MCP enxerga
+  const sid = req.body?.server;
+  if (sid !== undefined && (typeof sid !== 'string' || !UUID_RE.test(sid) || !q.isMember.get(sid, req.user.id))) return res.status(403).json({ error: 'Servidor inválido' });
+  const ttl = sid ? 3500 : CLAUDE_JWT_TTL; // o pedido pode demorar e o MCP usa este mesmo token
+  res.json({ token: signJwt({ iss: 'anonymous-messenger', aud: 'claude-interceptor', sub: req.user.login, email, email_verified: true, iat, exp: iat + ttl, ...(sid && { notes_server: sid }) }), exp: iat + ttl });
 });
 
 // Fila de pedidos do chat com o Claude (Anon Builder): fica guardada aqui para sobreviver a fechar a janela/trocar de aparelho.

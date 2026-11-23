@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 
 const env = process.env;
@@ -34,6 +35,8 @@ const ALLOWED_TOOLS = env.CLAUDE_ALLOWED_TOOLS === 'none' ? '' : env.CLAUDE_ALLO
 // Instância só de leitura (ex.: pesquisa nas notas): MCP_CONFIG aponta para um JSON de servidores MCP (só eles valem) e BUILTIN_TOOLS
 // restringe as ferramentas internas ("none" = nenhuma; vazio = todas).
 const MCP_CONFIG = env.CLAUDE_MCP_CONFIG || '';
+// URL de um MCP que recebe o próprio JWT da pessoa (com o servidor das notas dentro): cada pedido gera um arquivo de configuração temporário
+const MCP_URL = env.CLAUDE_MCP_URL || '';
 const BUILTIN_TOOLS = env.CLAUDE_BUILTIN_TOOLS === undefined || env.CLAUDE_BUILTIN_TOOLS === '' ? null : env.CLAUDE_BUILTIN_TOOLS === 'none' ? '' : env.CLAUDE_BUILTIN_TOOLS;
 const MODEL = env.CLAUDE_MODEL || 'sonnet'; // alias: sempre o Sonnet mais recente; troque por 'opus', 'haiku' ou um id completo em CLAUDE_MODEL
 const RUN_TIMEOUT_MS = (Number(env.CLAUDE_RUN_TIMEOUT_MIN) || 30) * 60_000;
@@ -188,7 +191,11 @@ function start(job) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', PERMISSION_MODE, '--settings', SETTINGS, '--append-system-prompt', SYSTEM_PROMPT];
   if (ALLOWED_TOOLS) args.push('--allowedTools', ALLOWED_TOOLS);
   if (BUILTIN_TOOLS !== null) args.push('--tools', BUILTIN_TOOLS);
-  if (MCP_CONFIG) args.push('--mcp-config', MCP_CONFIG, '--strict-mcp-config');
+  if (MCP_URL && job.scope) {
+    job.mcpFile = path.join(os.tmpdir(), `mcp-${job.id}.json`);
+    fs.writeFileSync(job.mcpFile, JSON.stringify({ mcpServers: { notas: { type: 'http', url: MCP_URL, headers: { Authorization: `Bearer ${job.token}` } } } }), { mode: 0o600 });
+    args.push('--mcp-config', job.mcpFile, '--strict-mcp-config');
+  } else if (MCP_CONFIG) args.push('--mcp-config', MCP_CONFIG, '--strict-mcp-config');
   if (MODEL) args.push('--model', MODEL);
   const sid = q.getSession.get(job.login)?.session_id;
   if (sid && !job.fresh) { args.push('--resume', sid); job.resumed = true; }
@@ -224,6 +231,7 @@ function kill(job) {
 
 function finish(job, code) {
   clearTimeout(job.timeout);
+  if (job.mcpFile) { try { fs.unlinkSync(job.mcpFile); } catch {} job.mcpFile = null; }
   resetLive(job);
   const r = job.result, login = job.login;
   const errText = r?.is_error ? String(r.result ?? '') : '';
@@ -274,7 +282,9 @@ function verifyJwt(token) {
   if (!Number.isFinite(payload.exp) || payload.exp <= now || !Number.isFinite(payload.iat) || payload.iat > now + 30 || payload.exp - payload.iat > 3600) return null; // vale poucos minutos
   const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
   if (!email || payload.email_verified !== true || !ALLOWED.has(email) || typeof payload.sub !== 'string' || !payload.sub) return null;
-  return { login: payload.sub, email, exp: payload.exp };
+  // token da pesquisa nas notas: vale para UM servidor (claim notes_server); histórico e sessão ficam separados por servidor
+  const scope = typeof payload.notes_server === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(payload.notes_server) ? payload.notes_server : null;
+  return { login: scope ? `${payload.sub}@notes:${scope}` : payload.sub, email, exp: payload.exp, scope, token: String(token) };
 }
 function authenticate(req) {
   const m = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '');
@@ -366,10 +376,11 @@ const server = http.createServer(async (req, res) => {
         const body = await readJson(req);
         const text = typeof body.text === 'string' ? body.text.trim() : '';
         if (!text || text.length > MAX_TEXT) return json(res, 400, { error: `Mensagem vazia ou maior que ${MAX_TEXT} caracteres` });
+        if (MCP_URL && !user.scope) return json(res, 400, { error: 'Escolha um servidor (token sem servidor)' });
         if (statusOf(login).state !== 'idle') return json(res, 409, { error: 'Já há um pedido seu em andamento' });
         if (!rateOk(login)) return json(res, 429, { error: 'Pedidos demais; espere alguns minutos' });
         addMessage(login, 'user', text);
-        queue.push({ id: crypto.randomUUID(), login, text });
+        queue.push({ id: crypto.randomUUID(), login, text, scope: user.scope, token: user.token });
         broadcastStatus();
         pump();
         return json(res, 202, { ok: true });
