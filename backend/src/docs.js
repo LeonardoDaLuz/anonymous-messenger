@@ -23,7 +23,7 @@ export function cleanName(v) {
   return s && s !== '.' && s !== '..' ? s : null;
 }
 
-export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, dataDir, db, UUIDOK = UUID_RE }) {
+export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, express, dataDir, db, UUIDOK = UUID_RE }) {
   // NOTES_DIR (volume próprio, que o container de pesquisa monta só para leitura); sem ele, fica dentro do volume de dados
   const ROOT = process.env.NOTES_DIR || path.join(dataDir, 'notes');
   fs.mkdirSync(ROOT, { recursive: true });
@@ -50,6 +50,11 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
   const limit = rateLimit({ windowMs: MIN, max: 400, key: (req) => req.user.id });
   const limitUp = rateLimit({ windowMs: MIN, max: 60, key: (req) => req.user.id });
 
+  // as rotas de notas (texto) valem também em /api/tars/servers/... com o JWT do Tars (que vale para UM servidor) no lugar do cookie
+  const both = (method, suffix, ...handlers) => {
+    app[method](`/api/servers/:sid/docs${suffix}`, auth, serverCtx, ...handlers);
+    if (tarsAuth) app[method](`/api/tars/servers/:sid/docs${suffix}`, tarsAuth, serverCtx, ...handlers);
+  };
   const serverDir = (sid) => path.join(ROOT, sid);
   // exportações do Notion: "Nome <32 hex>.md" e pasta "Nome <32 hex>". O hash fica no arquivo, mas não conta para o nome/hierarquia nem aparece na tela.
   const HASH_RE = / [0-9a-f]{32}$/i;
@@ -117,19 +122,31 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
     return out;
   }
 
+  // histórico das alterações feitas pela IA (Tars): a versão anterior de uma nota (e da pasta dos filhos) fica em <servidor>/.history/
+  function snapshot(sid, ps) {
+    try {
+      const hist = path.join(serverDir(sid), '.history'), stamp = `${Date.now()}-${ps.join('~').slice(0, 80)}`;
+      fs.mkdirSync(hist, { recursive: true });
+      const f = fileOf(sid, ps), d = dirOf(sid, childDirSegs(sid, ps));
+      if (fs.existsSync(f)) fs.copyFileSync(f, path.join(hist, `${stamp}.md`));
+      if (fs.existsSync(d) && fs.statSync(d).isDirectory()) fs.cpSync(d, path.join(hist, stamp), { recursive: true });
+      const all = fs.readdirSync(hist).sort();
+      for (const old of all.slice(0, Math.max(0, all.length - 300))) fs.rmSync(path.join(hist, old), { recursive: true, force: true });
+    } catch {}
+  }
   const emitDocs = (req, extra = {}) => req.ctx.emit({ type: 'docs', from: req.user.login, ...extra });
   const noDoc = (res) => res.status(404).json({ error: 'Nota não encontrada' });
   const readOnly = (res) => res.status(423).json({ error: 'Nota travada (só leitura)' });
   const isLocked = (sid, id) => !!lockedQ.get(sid, id);
   const anyLockedUnder = (sid, id) => lockedUnder.all(sid, id, `${likeEsc(id)}/%`).length > 0;
 
-  app.get('/api/servers/:sid/docs', auth, serverCtx, (req, res) => {
+  both('get', '', (req, res) => {
     const sid = req.ctx.server.id;
     const locks = new Set(allLocks.all(sid).map((r) => r.id));
     res.json(walk(sid).map((n) => ({ ...n, locked: locks.has(n.id) })));
   });
 
-  app.get('/api/servers/:sid/docs/file', auth, serverCtx, (req, res) => {
+  both('get', '/file', (req, res) => {
     const sid = req.ctx.server.id, ps = parts(req.query.id);
     if (!ps) return noDoc(res);
     const f = fileOf(sid, ps);
@@ -142,7 +159,7 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
   });
 
   // cria (no pai: null = raiz; senão o id de uma nota ou pasta). Devolve o id final (acrescenta " 2", " 3"... se o nome já existe)
-  app.post('/api/servers/:sid/docs', auth, serverCtx, limit, (req, res) => {
+  both('post', '', limit, (req, res) => {
     const sid = req.ctx.server.id, parent = req.body?.parent ?? null;
     const pps = parent === null ? [] : parts(parent);
     const base = cleanName(req.body?.title) || 'Sem título';
@@ -163,12 +180,13 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
     res.json({ id, title: name });
   });
 
-  app.put('/api/servers/:sid/docs/file', auth, serverCtx, limit, (req, res) => {
+  both('put', '/file', limit, (req, res) => {
     const sid = req.ctx.server.id, id = req.body?.id, ps = parts(id), md = req.body?.md;
     if (!ps || typeof md !== 'string' || Buffer.byteLength(md) > MAX_DOC_BYTES) return res.status(400).json({ error: 'Nota inválida (ou grande demais)' });
     const f = fileOf(sid, ps);
     if (!inside(sid, f) || !plain(f) || !fs.existsSync(f)) return noDoc(res);
     if (isLocked(sid, id)) return readOnly(res);
+    if (req.viaTars) snapshot(sid, ps);
     try {
       const tmp = `${f}.${crypto.randomBytes(4).toString('hex')}.tmp`;
       fs.writeFileSync(tmp, md); fs.renameSync(tmp, f); // grava inteiro ou nada
@@ -179,7 +197,7 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
   });
 
   // renomear e/ou mover: { id, title?, parent? (null = raiz) }. A pasta dos filhos vai junto; o hash do Notion (se houver) é mantido.
-  app.patch('/api/servers/:sid/docs', auth, serverCtx, limit, (req, res) => {
+  both('patch', '', limit, (req, res) => {
     const sid = req.ctx.server.id, id = req.body?.id, ps = parts(id);
     if (!ps) return noDoc(res);
     const srcF = fileOf(sid, ps), hasF = fs.existsSync(srcF);
@@ -218,13 +236,14 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
     res.json({ id: toId, dirFrom: hasD ? srcSeg.at(-1) : null, dirTo: hasD ? dirName : null });
   });
 
-  app.delete('/api/servers/:sid/docs', auth, serverCtx, limit, (req, res) => {
+  both('delete', '', limit, (req, res) => {
     const sid = req.ctx.server.id, id = req.query.id, ps = parts(id);
     if (!ps) return noDoc(res);
     const f = fileOf(sid, ps), dseg = fs.existsSync(f) ? childDirSegs(sid, ps) : ps, d = dirOf(sid, dseg);
     if (!fs.existsSync(f) && !fs.existsSync(d)) return noDoc(res);
     if (!plain(f) || !plain(d)) return noDoc(res);
     if (isLocked(sid, id) || anyLockedUnder(sid, id) || anyLockedUnder(sid, dseg.join('/'))) return res.status(423).json({ error: 'Esta nota (ou uma dentro dela) está travada; destrave antes de apagar' });
+    if (req.viaTars) snapshot(sid, ps);
     try {
       fs.rmSync(f, { force: true });
       fs.rmSync(d, { recursive: true, force: true });
@@ -236,7 +255,7 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
     res.json({});
   });
 
-  app.post('/api/servers/:sid/docs/lock', auth, serverCtx, limit, (req, res) => {
+  both('post', '/lock', limit, (req, res) => {
     const sid = req.ctx.server.id, id = req.body?.id, ps = parts(id);
     if (!ps || !fs.existsSync(fileOf(sid, ps))) return noDoc(res);
     const locked = !!req.body?.locked;
@@ -307,7 +326,7 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
 
   // ---------- pesquisa no conteúdo e nos títulos (sem acento, sem diferenciar maiúsculas) ----------
   const fold = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  app.get('/api/servers/:sid/docs/search', auth, serverCtx, limit, (req, res) => {
+  both('get', '/search', limit, (req, res) => {
     const sid = req.ctx.server.id, raw = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
     if (raw.length < 2) return res.json([]);
     const terms = fold(raw).split(/\s+/).filter(Boolean), out = [];

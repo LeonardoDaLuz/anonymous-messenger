@@ -1,4 +1,6 @@
-// Servidor MCP (HTTP, sem estado) que dá a uma IA acesso SOMENTE-LEITURA às notas .md de UM servidor do Anonymous Messenger.
+// Servidor MCP (HTTP, sem estado) que dá a uma IA acesso às notas .md de UM servidor do Anonymous Messenger: leitura direto nos arquivos
+// (grep, read, list) e escrita (create/write/append/edit/move/delete) pelo BACKEND, com o mesmo JWT: cadeado, validação, aviso em tempo real
+// e histórico da versão anterior valem também para a IA.
 // Qual servidor vale vem do JWT (claim notes_server) que o backend emite só para quem é membro desse servidor e que o claude-interceptor
 // repassa neste cabeçalho: a IA não escolhe nem enxerga o servidor. Não há caminho de arquivo livre: tudo é resolvido dentro de
 // NOTES_ROOT/<servidor> e nada fora disso é lido. Ferramentas: grep (ripgrep), read (por linhas) e list. Só a rede interna do docker alcança este serviço.
@@ -19,7 +21,8 @@ const MAX_LINES_READ = 2000;
 const TIMEOUT_MS = 15_000;
 if (JWT_SECRET.length < 32) { console.error('Defina CLAUDE_JWT_SECRET (o mesmo do backend, mín. 32 caracteres).'); process.exit(1); }
 
-const als = new AsyncLocalStorage(); // { root }: pasta do servidor da requisição atual
+const BACKEND_URL = (env.BACKEND_URL || 'http://backend:3000').replace(/\/$/, '');
+const als = new AsyncLocalStorage(); // { root, sid, token }: servidor da requisição atual e o JWT dela
 const ROOT_OF = () => als.getStore().root;
 const realRoot = () => fs.realpathSync(ROOT_OF());
 
@@ -90,9 +93,108 @@ const TOOLS = [
     description: 'Lista arquivos e pastas (com tamanho) de uma pasta das notas. Sem argumento lista a raiz. recursive=true mostra tudo abaixo (até 500 itens).',
     inputSchema: { type: 'object', properties: { path: { type: 'string' }, recursive: { type: 'boolean' } } },
   },
+  {
+    name: 'tree',
+    description: 'Mostra a hierarquia das notas (títulos indentados, com o id de cada uma). Use antes de criar ou mover notas para escolher a pasta/nota-pai mais adequada. O id é o caminho sem .md e é o que as ferramentas de escrita pedem.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'create_note',
+    description: 'Cria uma nota (arquivo .md). parent = id da nota ou pasta onde ela fica dentro (omita para a raiz). content em markdown (# títulos, listas, - [ ] tarefas, tabelas...). Devolve o id criado. Escolha o parent após olhar a tree e pesquisar notas do mesmo assunto.',
+    inputSchema: { type: 'object', properties: { title: { type: 'string' }, content: { type: 'string' }, parent: { type: 'string' } }, required: ['title'] },
+  },
+  {
+    name: 'write_note',
+    description: 'Substitui TODO o conteúdo (markdown) de uma nota existente. Leia a nota antes; para mudanças pequenas prefira edit_note ou append_note.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, content: { type: 'string' } }, required: ['id', 'content'] },
+  },
+  {
+    name: 'append_note',
+    description: 'Acrescenta texto markdown no fim de uma nota existente.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' } }, required: ['id', 'text'] },
+  },
+  {
+    name: 'edit_note',
+    description: 'Troca um trecho exato (old) por outro (new) numa nota. Falha se old não existir ou aparecer mais de uma vez (a menos que replace_all=true).',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, old: { type: 'string' }, new: { type: 'string' }, replace_all: { type: 'boolean' } }, required: ['id', 'old', 'new'] },
+  },
+  {
+    name: 'move_note',
+    description: 'Move e/ou renomeia uma nota (a pasta dos filhos vai junto). parent = id da nova nota/pasta-pai, ou null para a raiz; omita para não mover. title = novo título (omita para não renomear). Devolve o novo id.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, parent: { type: ['string', 'null'] }, title: { type: 'string' } }, required: ['id'] },
+  },
+  {
+    name: 'delete_note',
+    description: 'Apaga uma nota e tudo que está dentro dela (as filhas). Use só quando a pessoa pedir explicitamente. A versão anterior fica guardada no histórico do servidor.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+  },
 ];
 
 const int = (v, d, lo, hi) => { const n = Number.isFinite(Number(v)) ? Math.trunc(Number(v)) : d; return Math.min(hi, Math.max(lo, n)); };
+
+// ---------- escrita: tudo passa pelo backend ----------
+const noteId = (v) => { const id = String(v ?? '').trim().replace(/^\/+/, '').replace(/\.md$/i, ''); if (!id) throw new Error('id da nota vazio'); return id; };
+async function backend(method, p, body) {
+  const { sid, token } = als.getStore();
+  const res = await fetch(`${BACKEND_URL}/api/tars/servers/${sid}/docs${p}`, { method, headers: { Authorization: `Bearer ${token}`, ...(body !== undefined && { 'Content-Type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || `erro ${res.status} do servidor`);
+  return json;
+}
+const getMd = async (id) => (await backend('GET', `/file?id=${encodeURIComponent(id)}`)).md;
+async function writeTool(name, a) {
+  if (name === 'tree') {
+    const nodes = await backend('GET', '');
+    const kids = new Map();
+    for (const n of nodes) { const k = n.parent ?? ''; if (!kids.has(k)) kids.set(k, []); kids.get(k).push(n); }
+    const out = [];
+    const rec = (parent, depth) => { for (const n of kids.get(parent) ?? []) { if (out.length >= 1500) return; out.push(`${'  '.repeat(depth)}- ${n.folder ? '📁 ' : ''}${n.title}  [id: ${n.id}]${n.locked ? ' 🔒' : ''}`); rec(n.id, depth + 1); } };
+    rec('', 0);
+    return cap(out.join('\n') || '(nenhuma nota ainda)');
+  }
+  if (name === 'create_note') {
+    if (typeof a.title !== 'string' || !a.title.trim()) throw new Error('title obrigatório');
+    const parent = a.parent ? noteId(a.parent) : null;
+    const r = await backend('POST', '', { parent, title: a.title, md: typeof a.content === 'string' ? a.content : '' });
+    return `Nota criada: ${r.id}`;
+  }
+  if (name === 'write_note') {
+    const id = noteId(a.id);
+    if (typeof a.content !== 'string') throw new Error('content obrigatório');
+    await backend('PUT', '/file', { id, md: a.content });
+    return `Nota ${id} atualizada.`;
+  }
+  if (name === 'append_note') {
+    const id = noteId(a.id);
+    if (typeof a.text !== 'string' || !a.text) throw new Error('text obrigatório');
+    const cur = await getMd(id);
+    await backend('PUT', '/file', { id, md: `${cur}${cur && !cur.endsWith('\n') ? '\n' : ''}${cur ? '\n' : ''}${a.text}${a.text.endsWith('\n') ? '' : '\n'}` });
+    return `Texto acrescentado em ${id}.`;
+  }
+  if (name === 'edit_note') {
+    const id = noteId(a.id);
+    if (typeof a.old !== 'string' || !a.old || typeof a.new !== 'string') throw new Error('old e new obrigatórios');
+    const cur = await getMd(id), n = cur.split(a.old).length - 1;
+    if (n === 0) throw new Error('o trecho old não foi encontrado (leia a nota de novo e copie o texto exato)');
+    if (n > 1 && !a.replace_all) throw new Error(`o trecho old aparece ${n} vezes; dê mais contexto ou use replace_all`);
+    await backend('PUT', '/file', { id, md: a.replace_all ? cur.split(a.old).join(a.new) : cur.replace(a.old, () => a.new) });
+    return `Nota ${id} editada (${a.replace_all ? n : 1} trecho(s)).`;
+  }
+  if (name === 'move_note') {
+    const id = noteId(a.id), body = { id };
+    if (a.parent !== undefined) body.parent = a.parent === null || a.parent === '' ? null : noteId(a.parent);
+    if (a.title !== undefined) body.title = a.title;
+    if (body.parent === undefined && body.title === undefined) throw new Error('informe parent e/ou title');
+    const r = await backend('PATCH', '', body);
+    return `Nota movida/renomeada: ${r.id}`;
+  }
+  if (name === 'delete_note') {
+    const id = noteId(a.id);
+    await backend('DELETE', `?id=${encodeURIComponent(id)}`);
+    return `Nota ${id} apagada (a versão anterior ficou no histórico).`;
+  }
+  throw new Error('ferramenta desconhecida');
+}
 
 async function callTool(name, a = {}) {
   if (name === 'grep') {
@@ -148,6 +250,7 @@ async function callTool(name, a = {}) {
     walk(dir, 0);
     return cap(out.join('\n') || '(vazio)') + (out.length >= 500 ? '\n… (lista cortada em 500 itens)' : '');
   }
+  if (['tree', 'create_note', 'write_note', 'append_note', 'edit_note', 'move_note', 'delete_note'].includes(name)) return writeTool(name, a);
   throw new Error(`ferramenta desconhecida: ${name}`);
 }
 
@@ -162,7 +265,7 @@ async function handle(msg) {
   if (method === 'ping') return ok({});
   if (method === 'tools/list') return ok({ tools: TOOLS });
   if (method === 'tools/call') {
-    if (!fs.existsSync(ROOT_OF())) return ok({ content: [{ type: 'text', text: 'Este servidor ainda não tem notas.' }] });
+    if (!['create_note', 'tree'].includes(params?.name) && !fs.existsSync(ROOT_OF())) return ok({ content: [{ type: 'text', text: 'Este servidor ainda não tem notas.' }] });
     try { return ok({ content: [{ type: 'text', text: await callTool(params?.name, params?.arguments) }] }); } catch (err) { return ok({ isError: true, content: [{ type: 'text', text: `Erro: ${err.message}` }] }); }
   }
   if (id === undefined) return null; // notificação
@@ -197,7 +300,7 @@ const server = http.createServer((req, res) => {
     try {
       const batch = Array.isArray(msg);
       const root = path.join(BASE, sid);
-      const outs = (await als.run({ root }, () => Promise.all((batch ? msg : [msg]).map(handle)))).filter(Boolean);
+      const outs = (await als.run({ root, sid, token: auth.slice(7) }, () => Promise.all((batch ? msg : [msg]).map(handle)))).filter(Boolean);
       if (!outs.length) { res.writeHead(202).end(); return; }
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(batch ? outs : outs[0]));
     } catch { res.writeHead(500).end(); }

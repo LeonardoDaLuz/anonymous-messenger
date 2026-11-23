@@ -1844,7 +1844,31 @@ app.delete('/api/servers/:sid', auth, serverCtx, strictOwner, (req, res) => {
 
 // ---------- notas do servidor ----------
 // Páginas de texto = arquivos .md (docs.js). A tabela `notes` ficou só para quadros e cartões (Todo List), cifrados.
-const docs = registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, dataDir: path.dirname(DB_PATH), db });
+// JWT do Tars (claim notes_server = UM servidor): deixa o MCP das notas criar/editar/mover/apagar em nome da pessoa, só nesse servidor
+function verifyClaudeJwt(token) {
+  if (CLAUDE_JWT_SECRET.length < 32) return null;
+  const parts = String(token).split('.');
+  if (parts.length !== 3) return null;
+  let header, payload;
+  try { header = JSON.parse(Buffer.from(parts[0], 'base64url').toString()); payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString()); } catch { return null; }
+  if (header?.alg !== 'HS256') return null;
+  const want = crypto.createHmac('sha256', CLAUDE_JWT_SECRET).update(`${parts[0]}.${parts[1]}`).digest(), got = Buffer.from(parts[2], 'base64url');
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
+  const now = Math.floor(Date.now() / 1000);
+  if (payload?.iss !== 'anonymous-messenger' || payload.aud !== 'claude-interceptor' || !Number.isFinite(payload.exp) || payload.exp <= now) return null;
+  return payload;
+}
+function tarsAuth(req, res, next) {
+  const m = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '');
+  const claims = m && verifyClaudeJwt(m[1]);
+  if (!claims || typeof claims.sub !== 'string' || claims.notes_server !== req.params.sid) return res.status(401).json({ error: 'Não autenticado' });
+  const user = q.userByLogin.get(claims.sub);
+  if (!user) return res.status(401).json({ error: 'Não autenticado' });
+  req.user = user;
+  req.viaTars = true;
+  next();
+}
+const docs = registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, express, dataDir: path.dirname(DB_PATH), db });
 // Qualquer membro cria, edita, move e apaga. Apagar leva junto as notas de dentro. Quem mexe avisa os outros
 // pelo WebSocket ({type:'notes', id}); a edição simultânea fica com a última gravação.
 const MAX_NOTES = 1000, MAX_NOTE_HEAD = 4096, MAX_NOTE_BODY = 4 * 1024 * 1024;
