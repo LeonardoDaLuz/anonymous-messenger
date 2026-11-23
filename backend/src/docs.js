@@ -13,6 +13,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const INLINE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'mp4', 'webm', 'mov', 'm4v', 'ogv']);
 
 // nome de uma nota/pasta: sem barras, sem caracteres de controle, sem ponto no começo, sem espaços nas pontas
+// nome já existente (arquivo/pasta) aceito como está: sem barras nem caracteres de controle, sem espaço nas pontas, sem ponto no começo
+export function validName(x) {
+  return typeof x === 'string' && x.length > 0 && x.length <= 150 && x === x.trim() && !/[\\/\u0000-\u001f\u007f]/.test(x) && !x.startsWith('.');
+}
 export function cleanName(v) {
   if (typeof v !== 'string') return null;
   const s = v.normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').replace(/\.md$/i, '').trim().slice(0, MAX_NAME).trim();
@@ -45,7 +49,7 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
   function parts(id) {
     if (typeof id !== 'string' || !id || id.length > 900) return null;
     const ps = id.split('/');
-    if (ps.length > MAX_DEPTH || ps.some((p) => cleanName(p) !== p)) return null;
+    if (ps.length > MAX_DEPTH || ps.some((p) => !validName(p))) return null;
     if (ps[0].toLowerCase() === ASSETS) return null;
     return ps;
   }
@@ -69,7 +73,7 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
         else if (e.isDirectory() && !(depth === 0 && e.name.toLowerCase() === ASSETS)) dirs.set(e.name, e);
       }
       for (const name of [...new Set([...files.keys(), ...dirs.keys()])].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' }))) {
-        if (cleanName(name) !== name) continue;
+        if (!validName(name)) continue;
         const id = rel ? `${rel}/${name}` : name;
         if (files.has(name)) {
           let st; try { st = fs.statSync(path.join(dir, `${name}.md`)); } catch { continue; }
@@ -250,7 +254,7 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
   app.get('/api/servers/:sid/docs/media', auth, serverCtx, (req, res) => {
     const sid = req.ctx.server.id, segs = typeof req.query.path === 'string' ? req.query.path.split('/') : [];
     const file = segs.at(-1) ?? '';
-    if (segs.length < 2 || segs.length > MAX_DEPTH + 1 || segs[0].toLowerCase() === ASSETS || segs.slice(0, -1).some((x) => cleanName(x) !== x) || !FILE_RE.test(file) || /\.md$/i.test(file)) return res.status(404).end();
+    if (segs.length < 2 || segs.length > MAX_DEPTH + 1 || segs[0].toLowerCase() === ASSETS || segs.slice(0, -1).some((x) => !validName(x)) || !FILE_RE.test(file) || /\.md$/i.test(file)) return res.status(404).end();
     const p = path.join(serverDir(sid), ...segs);
     if (!inside(sid, p) || !plain(p) || !fs.existsSync(p) || !fs.statSync(p).isFile()) return res.status(404).end();
     const ext = (/\.([A-Za-z0-9]+)$/.exec(file)?.[1] ?? '').toLowerCase();
@@ -341,13 +345,13 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
         continue;
       }
       if (!/\.md$/i.test(name)) { // arquivo solto: só dentro de pasta (a pasta de uma nota), com nome seguro
-        if (segs.length < 2 || segs.length > MAX_DEPTH + 1 || segs.slice(0, -1).some((x) => cleanName(x) !== x) || !FILE_RE.test(segs.at(-1))) continue;
+        if (segs.length < 2 || segs.length > MAX_DEPTH + 1 || segs.slice(0, -1).some((x) => !validName(x)) || !FILE_RE.test(segs.at(-1))) continue;
         if (data.length > MAX_ASSET_BYTES) return res.status(400).json({ error: `Arquivo grande demais: ${name.slice(0, 80)}` });
         plan.push([segs, data, true]);
         continue;
       }
       const ps = [...segs.slice(0, -1), segs.at(-1).replace(/\.md$/i, '')];
-      if (ps.length > MAX_DEPTH || ps.some((x) => cleanName(x) !== x) || ps[0].toLowerCase() === ASSETS) return res.status(400).json({ error: `Nome ou pasta inválida no zip: ${name.slice(0, 80)}` });
+      if (ps.length > MAX_DEPTH || ps.some((x) => !validName(x)) || ps[0].toLowerCase() === ASSETS) return res.status(400).json({ error: `Nome ou pasta inválida no zip: ${name.slice(0, 80)}` });
       if (data.length > MAX_DOC_BYTES) return res.status(400).json({ error: `Nota grande demais: ${name.slice(0, 80)}` });
       plan.push([ps, data]);
     }
