@@ -9,10 +9,10 @@ const mk = (type, extra = {}) => ({ id: rid(), type, text: '', ...extra });
 
 const LISTS = new Set(['bullet', 'number', 'todo']);
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
-const DIV = /^(-{3,}|\*{3,}|_{3,})\s*$/;
+const DIV = /^([-*_])(\s*\1){2,}\s*$/; // ---  ***  * * *  ___
 const LINK_ONLY = /^(!?)\[([^\]]*)\]\((<[^>]*>|[^)\s]+)(?:\s+"(video|file|page)")?\)\s*$/;
 // linha que começaria outro tipo de bloco (usada para escapar texto comum e para saber onde um parágrafo termina)
-const startsBlock = (l) => /^(#{1,6}\s|[-*+](\s|$)|\d+[.)](\s|$)|>|```|!\[|\|)/.test(l) || DIV.test(l) || (/^\[[^\]]*\]\(.*\)\s*$/.test(l) && /"(video|file|page)"\)\s*$/.test(l));
+const startsBlock = (l) => /^(#{1,6}\s|[-*+](\s|$)|\d+[.)](\s|$)|>|```|!\[|\|)/.test(l) || DIV.test(l) || /^\[[^\]]*\]\(.*\)\s*$/.test(l);
 
 const dirOf = (id) => (id && id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '');
 const isLocal = (t) => !/^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(t) && !t.startsWith('/') || /^\/?assets\//.test(t); // caminho relativo (ou o antigo assets/)
@@ -45,7 +45,7 @@ export function mdToBlocks(md, noteId = '') {
     if ((m = /^(`{3,})(.*)$/.exec(line))) { // cerca de código
       const fence = m[1], code = [];
       for (i++; i < lines.length && !new RegExp(`^\`{${fence.length},}\\s*$`).test(lines[i]); i++) code.push(lines[i]);
-      push(mk('code', { text: code.join('\n') }));
+      push(mk('code', { text: code.join('\n'), ...(m[2].trim() && { lang: m[2].trim() }) }));
       continue;
     }
     const t = line.trimStart(), sp = line.length - t.length, indent = Math.min(4, Math.floor(line.slice(0, sp).replace(/\t/g, '  ').length / 2));
@@ -88,6 +88,9 @@ export function mdToBlocks(md, noteId = '') {
   return out;
 }
 
+// a linha, sozinha, continuaria sendo um parágrafo igual? (então não precisa de barra)
+const plainText = (l) => { const r = mdToBlocks(l); return r.length === 1 && r[0].type === 'text' && r[0].text === l; };
+
 export function blocksToMd(blocks, noteId = '', titleOf = () => '') {
   const base = dirOf(noteId), counters = {};
   const parts = [];
@@ -112,7 +115,7 @@ export function blocksToMd(blocks, noteId = '', titleOf = () => '') {
       case 'callout': s = text.split('\n').map((l, k) => (k === 0 ? `> [!NOTE] ${l}` : `> ${l}`)).join('\n'); break;
       case 'code': {
         const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((x) => x[0].length)), fence = '`'.repeat(longest + 1);
-        s = `${fence}\n${text}\n${fence}`;
+        s = `${fence}${b.lang ?? ''}\n${text}\n${fence}`;
         break;
       }
       case 'divider': s = '---'; break;
@@ -127,7 +130,7 @@ export function blocksToMd(blocks, noteId = '', titleOf = () => '') {
       case 'page': if (!b.ref) continue; s = `[📄 ${esc(titleOf(b.ref) || b.ref.split('/').pop())}](<${relPath(base, `${b.ref}.md`)}> "page")`; break;
       default: { // texto: escapa o que viraria outro bloco
         if (!text && !isList) continue;
-        s = text.split('\n').map((l, k) => { const e = startsBlock(l.trimStart()) ? `\\${l.trimStart()}` : l; return k === 0 ? `${ind}${e}` : e; }).join('\n');
+        s = text.split('\n').map((l, k) => { const lt = l.trimStart(), e = startsBlock(lt) && !plainText(lt) ? `\\${lt}` : l; return k === 0 ? `${ind}${e}` : e; }).join('\n');
       }
     }
     parts.push(any ? (prevList && isList ? '\n' : '\n\n') : '', s);

@@ -415,7 +415,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
         const b = mdToBlocks(d.md, noteId), untitled = UNTITLED_RE.test(d.title);
         fileTitle.current = d.title;
         setSource((cur) => (cur === null ? null : d.md));
-        if (rawMd.current !== null) rawMd.current = d.md;
+        rawMd.current = d.md; // o que está no arquivo (o modo fonte mostra e grava isto enquanto os blocos não forem editados)
         setTitle(untitled ? '' : d.title);
         setBlocks((cur) => [...(b.length ? b : [emptyBlock()]), ...cur.filter((x) => x.pending)]);
         setMeta({ by: null, ts: d.ts });
