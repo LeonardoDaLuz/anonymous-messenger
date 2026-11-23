@@ -320,9 +320,9 @@ function NoteMedia({ sid, secret, b, onZoom }) {
 }
 
 // anexo de uma nota .md: arquivo em assets/ servido pelo backend
-function DocMedia({ sid, b, onZoom }) {
+function DocMedia({ sid, noteId, b, onZoom }) {
   if (b.pending) return <div className="nb-media nb-file-card">⏳ Enviando {b.name}… {b.progress ?? 0}%</div>;
-  const url = api.docAssetUrl(sid, b.src);
+  const url = api.docAssetUrl(sid, noteId, b.src);
   if (b.type === 'image') return <img className="nb-media" src={url} alt={b.name} loading="lazy" onClick={() => onZoom(url)} />;
   if (b.type === 'video') return <div className="nb-video"><video className="nb-media" src={url} controls playsInline preload="metadata" /><a className="link" href={url} download={b.name}>⬇ Baixar vídeo</a></div>;
   return <div className="nb-media nb-file-card"><span>📎 {b.name || 'arquivo'}{b.size ? ` · ${fmtSize(b.size)}` : ''}</span><a className="secondary" href={url} download={b.name}>⬇ Baixar</a></div>;
@@ -488,8 +488,9 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
     if (want === fileTitle.current) return;
     try {
       const r = await api.moveDoc(sid, noteId, { title: want });
+      const oldName = fileTitle.current;
       fileTitle.current = want;
-      const bs = latest.current.blocks.filter((x) => !x.pending).map((x) => (x.type === 'page' && x.ref?.startsWith(`${noteId}/`) ? { ...x, ref: r.id + x.ref.slice(noteId.length) } : x)); // filhas mudaram de caminho
+      const bs = latest.current.blocks.filter((x) => !x.pending).map((x) => (x.type === 'page' && x.ref?.startsWith(`${noteId}/`) ? { ...x, ref: r.id + x.ref.slice(noteId.length) } : x.src?.startsWith(`${oldName}/`) ? { ...x, src: `${want}/${x.src.slice(oldName.length + 1)}` } : x)); // filhas e anexos mudaram de caminho
       await api.saveDoc(sid, r.id, blocksToMd(bs, r.id, titleFor)).catch(() => {});
       if (!silent) { setTitle(want === 'Sem título' ? '' : want); onRenamed?.(noteId, r.id); }
     } catch (err) { setSaving(`Não renomeou: ${err.message}`); }
@@ -896,7 +897,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
                     <div data-table={b.id} className="nb-grow"><NoteTable b={b} ro={ro} onChange={(rows) => patch(b.id, { rows })} onRemove={() => remove(b.id)} /></div>
                   ) : MEDIA.has(b.type) ? (
                     <div data-block={b.id} tabIndex={0} className="nb-grow nb-media-wrap" onKeyDown={delKey}>
-                      {isDoc ? <DocMedia sid={sid} b={b} onZoom={setZoom} /> : <NoteMedia sid={sid} secret={secret} b={b} onZoom={setZoom} />}
+                      {isDoc ? <DocMedia sid={sid} noteId={noteId} b={b} onZoom={setZoom} /> : <NoteMedia sid={sid} secret={secret} b={b} onZoom={setZoom} />}
                       {!ro && !b.pending && <button type="button" className="nb-media-del" title="Remover" onClick={() => remove(b.id)}>✕</button>}
                     </div>
                   ) : showRaw ? (

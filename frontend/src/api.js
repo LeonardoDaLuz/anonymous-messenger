@@ -1,3 +1,4 @@
+import { resolvePath } from './docMd.js';
 import { syncClock } from './clock.js';
 // A sessão vai em cookie HttpOnly: o JS da página nunca enxerga o token.
 let onUnauthorized = () => {};
@@ -169,7 +170,12 @@ export const api = {
     if (!res.ok) throw new Error(j.error || 'Não foi possível importar o zip');
     return j;
   },
-  docAssetUrl: (sid, src) => `${basePath}/api/servers/${enc(sid)}/docs/asset/${enc(String(src).replace(/^\/?assets\//, ''))}`,
+  // src relativo à pasta da nota (ou o antigo assets/…)
+  docAssetUrl: (sid, noteId, src) => {
+    const s = String(src);
+    if (/^\/?assets\//.test(s)) return `${basePath}/api/servers/${enc(sid)}/docs/asset/${enc(s.replace(/^\/?assets\//, ''))}`;
+    return `${basePath}/api/servers/${enc(sid)}/docs/media?path=${enc(resolvePath(noteId.includes('/') ? noteId.slice(0, noteId.lastIndexOf('/')) : '', s))}`;
+  },
   uploadDocAsset: (sid, id, file, onProgress, name) => new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${basePath}/api/servers/${enc(sid)}/docs/asset?id=${enc(id)}&name=${enc(name ?? file.name ?? '')}`);

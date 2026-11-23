@@ -2,7 +2,7 @@
 // Formato no arquivo (markdown comum, legível em qualquer editor):
 //   texto → parágrafo · h1–h5 → # … · lista → "- " / "1. " · tarefa → "- [ ]" / "- [x]" (recuo de 2 espaços por nível)
 //   citação → "> " · destaque → "> [!NOTE] " · código → cerca ``` · divisor → --- · tabela → tabela GFM
-//   imagem → ![nome](<assets/arquivo>) · vídeo/arquivo → [nome](<assets/arquivo> "video"|"file")
+//   imagem → ![nome](<Nota/arquivo.png>) · vídeo/arquivo → [nome](<Nota/arquivo> "video"|"file")  (caminho relativo: o arquivo fica na pasta com o nome da nota)
 //   página (nota filha) → [📄 título](<caminho/relativo.md> "page")
 const rid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}${Math.random()}`).replace(/-/g, '').slice(0, 12);
 const mk = (type, extra = {}) => ({ id: rid(), type, text: '', ...extra });
@@ -15,6 +15,7 @@ const LINK_ONLY = /^(!?)\[([^\]]*)\]\((<[^>]*>|[^)\s]+)(?:\s+"(video|file|page)"
 const startsBlock = (l) => /^(#{1,6}\s|[-*+](\s|$)|\d+[.)](\s|$)|>|```|!\[|\|)/.test(l) || DIV.test(l) || (/^\[[^\]]*\]\(.*\)\s*$/.test(l) && /"(video|file|page)"\)\s*$/.test(l));
 
 const dirOf = (id) => (id && id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '');
+const isLocal = (t) => !/^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(t) && !t.startsWith('/') || /^\/?assets\//.test(t); // caminho relativo (ou o antigo assets/)
 const unangle = (s) => (s.startsWith('<') && s.endsWith('>') ? s.slice(1, -1) : s);
 // caminho relativo (com "/") de um diretório até um alvo; e o inverso
 function relPath(fromDir, to) {
@@ -23,7 +24,7 @@ function relPath(fromDir, to) {
   while (i < a.length && i < b.length - 1 && a[i] === b[i]) i++;
   return [...Array(a.length - i).fill('..'), ...b.slice(i)].join('/');
 }
-function resolvePath(fromDir, rel) {
+export function resolvePath(fromDir, rel) {
   const out = fromDir ? fromDir.split('/') : [];
   for (const p of rel.split('/')) { if (p === '..') out.pop(); else if (p && p !== '.') out.push(p); }
   return out.join('/');
@@ -71,8 +72,8 @@ export function mdToBlocks(md, noteId = '') {
     }
     if ((m = LINK_ONLY.exec(t))) {
       const bang = m[1], name = m[2], target = m[3].startsWith('<') ? unangle(m[3]) : safeDecode(m[3]), kind = m[4];
-      if (bang && /^\/?assets\//.test(target)) { push(mk('image', { src: target.replace(/^\//, ''), name: name || 'imagem' })); continue; }
-      if (!bang && (kind === 'video' || kind === 'file') && /^\/?assets\//.test(target)) { push(mk(kind, { src: target.replace(/^\//, ''), name: name || 'arquivo' })); continue; }
+      if (bang && isLocal(target)) { push(mk('image', { src: target.replace(/^\.?\//, ''), name: name || 'imagem' })); continue; }
+      if (!bang && (kind === 'video' || kind === 'file') && isLocal(target)) { push(mk(kind, { src: target.replace(/^\.?\//, ''), name: name || 'arquivo' })); continue; }
       if (!bang && kind === 'page' && /\.md$/i.test(target)) { push(mk('page', { ref: resolvePath(base, target.replace(/\.md$/i, '')) })); continue; }
     }
     // parágrafo (ou continuação do bloco anterior)

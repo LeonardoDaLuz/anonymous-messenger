@@ -202,6 +202,7 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
   });
 
   // ---------- anexos ----------
+  const FILE_RE = /^[^/\\\u0000-\u001f.][^/\\\u0000-\u001f]{0,150}$/;
   const assetDir = (sid) => path.join(serverDir(sid), ASSETS);
   const safeFile = (v) => (typeof v === 'string' && /^[0-9a-f]{12}-[^/\\\u0000-\u001f]{1,120}$/.test(v) ? v : null);
 
@@ -211,18 +212,22 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
     if (isLocked(sid, id)) return readOnly(res);
     const len = Number(req.headers['content-length']);
     if (!Number.isFinite(len) || len <= 0 || len > MAX_ASSET_BYTES) return res.status(413).json({ error: `Arquivo grande demais (máx. ${MAX_ASSET_BYTES / 1024 / 1024} MB)` });
-    const clean = ((cleanName(String(req.query.name ?? '').replace(/\.[^.]*$/, '')) || 'arquivo').replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'arquivo').slice(0, 60);
-    const extRaw = (/\.([A-Za-z0-9]{1,8})$/.exec(String(req.query.name ?? ''))?.[1] ?? '').toLowerCase();
-    const file = `${crypto.randomBytes(6).toString('hex')}-${clean}${extRaw ? `.${extRaw}` : ''}`;
-    fs.mkdirSync(assetDir(sid), { recursive: true });
-    const out = path.join(assetDir(sid), file), ws = fs.createWriteStream(out, { flags: 'wx' });
+    // o anexo fica na pasta que tem o mesmo nome da nota (ela vira a pasta dos filhos também)
+    const dir = dirOf(sid, ps), orig = String(req.query.name ?? '');
+    const ext = (/\.([A-Za-z0-9]{1,8})$/.exec(orig)?.[1] ?? '').toLowerCase();
+    const stem = (cleanName(orig.replace(/\.[^.]*$/, '')) || 'arquivo').replace(/[^\p{L}\p{N}_ -]+/gu, '-').replace(/^[-\s]+|[-\s]+$/g, '').slice(0, 80) || 'arquivo';
+    let file = `${stem}${ext ? `.${ext}` : ''}`;
+    if (ext === 'md') file = `${stem}.txt`; // .md é nota
+    for (let n = 2; fs.existsSync(path.join(dir, file)); n++) file = `${stem} (${n})${ext ? `.${ext}` : ''}`;
+    fs.mkdirSync(dir, { recursive: true });
+    const out = path.join(dir, file), ws = fs.createWriteStream(out, { flags: 'wx' });
     let size = 0, failed = false;
     const fail = (code, msg) => { if (failed) return; failed = true; ws.destroy(); fs.rm(out, { force: true }, () => {}); if (!res.headersSent) res.status(code).json({ error: msg }); };
     req.on('data', (c) => { size += c.length; if (size > MAX_ASSET_BYTES) { req.unpipe(ws); fail(413, 'Arquivo grande demais'); } });
     req.on('aborted', () => fail(400, 'Envio interrompido'));
     req.on('error', () => fail(400, 'Envio interrompido'));
     ws.on('error', () => fail(500, 'Não foi possível salvar o arquivo'));
-    ws.on('finish', () => { if (!failed) { emitDocs(req, { id }); res.json({ file, url: `${ASSETS}/${file}`, size }); } });
+    ws.on('finish', () => { if (!failed) { emitDocs(req, { id }); res.json({ file, url: `${ps.at(-1)}/${file}`, size }); } });
     req.pipe(ws);
   });
 
@@ -240,6 +245,21 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
   });
 
 
+
+  // arquivo solto dentro das pastas das notas (?path=pasta/nota/arquivo.png)
+  app.get('/api/servers/:sid/docs/media', auth, serverCtx, (req, res) => {
+    const sid = req.ctx.server.id, segs = typeof req.query.path === 'string' ? req.query.path.split('/') : [];
+    const file = segs.at(-1) ?? '';
+    if (segs.length < 2 || segs.length > MAX_DEPTH + 1 || segs[0].toLowerCase() === ASSETS || segs.slice(0, -1).some((x) => cleanName(x) !== x) || !FILE_RE.test(file) || /\.md$/i.test(file)) return res.status(404).end();
+    const p = path.join(serverDir(sid), ...segs);
+    if (!inside(sid, p) || !plain(p) || !fs.existsSync(p) || !fs.statSync(p).isFile()) return res.status(404).end();
+    const ext = (/\.([A-Za-z0-9]+)$/.exec(file)?.[1] ?? '').toLowerCase();
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Content-Security-Policy', "sandbox; default-src 'none'; media-src 'self'; img-src 'self'");
+    res.set('Cache-Control', 'private, no-cache');
+    if (!INLINE_EXT.has(ext)) res.set('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file)}`);
+    res.sendFile(p, { dotfiles: 'deny' });
+  });
 
   // ---------- pesquisa no conteúdo e nos títulos (sem acento, sem diferenciar maiúsculas) ----------
   const fold = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -279,11 +299,11 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
         if (e.isSymbolicLink() || e.name.startsWith('.') || e.name.endsWith('.tmp')) continue;
         const r = rel ? `${rel}/${e.name}` : e.name;
         if (e.isDirectory()) rec(path.join(dir, e.name), r, depth + 1);
-        else if (e.isFile() && (depth > 0 && rel.split('/')[0] === ASSETS ? true : e.name.toLowerCase().endsWith('.md'))) {
+        else if (e.isFile() && (depth > 0 || e.name.toLowerCase().endsWith('.md'))) {
           const st = fs.statSync(path.join(dir, e.name));
           total += st.size; count++;
           if (total > MAX_ZIP_BYTES || count > MAX_DOCS * 4) throw new Error('grande demais');
-          files[r] = [fs.readFileSync(path.join(dir, e.name)), { level: /\.md$/i.test(e.name) ? 6 : 0 }];
+          files[r] = [fs.readFileSync(path.join(dir, e.name)), { level: /\.(md|txt|svg|json|csv)$/i.test(e.name) ? 6 : 0 }];
         }
       }
     };
@@ -320,22 +340,27 @@ export function registerDocs({ app, auth, serverCtx, rateLimit, MIN, express, da
         plan.push([[ASSETS, segs[1]], data]);
         continue;
       }
-      if (!/\.md$/i.test(name)) continue; // só .md
+      if (!/\.md$/i.test(name)) { // arquivo solto: só dentro de pasta (a pasta de uma nota), com nome seguro
+        if (segs.length < 2 || segs.length > MAX_DEPTH + 1 || segs.slice(0, -1).some((x) => cleanName(x) !== x) || !FILE_RE.test(segs.at(-1))) continue;
+        if (data.length > MAX_ASSET_BYTES) return res.status(400).json({ error: `Arquivo grande demais: ${name.slice(0, 80)}` });
+        plan.push([segs, data, true]);
+        continue;
+      }
       const ps = [...segs.slice(0, -1), segs.at(-1).replace(/\.md$/i, '')];
       if (ps.length > MAX_DEPTH || ps.some((x) => cleanName(x) !== x) || ps[0].toLowerCase() === ASSETS) return res.status(400).json({ error: `Nome ou pasta inválida no zip: ${name.slice(0, 80)}` });
       if (data.length > MAX_DOC_BYTES) return res.status(400).json({ error: `Nota grande demais: ${name.slice(0, 80)}` });
       plan.push([ps, data]);
     }
-    if (!plan.some(([ps]) => ps[0] !== ASSETS)) return res.status(400).json({ error: 'O zip não tem nenhum arquivo .md' });
+    if (!plan.some(([ps, , raw]) => !raw && ps[0] !== ASSETS)) return res.status(400).json({ error: 'O zip não tem nenhum arquivo .md' });
     if (plan.length > MAX_DOCS * 4) return res.status(400).json({ error: 'Arquivos demais no zip' });
     const base = serverDir(sid), fresh = `${base}.new-${crypto.randomBytes(3).toString('hex')}`, old = `${base}.old-${crypto.randomBytes(3).toString('hex')}`;
     const seen = new Set();
     try {
-      for (const [ps, data] of plan) {
-        const rel = ps[0] === ASSETS ? ps.join('/') : `${ps.join('/')}.md`;
+      for (const [ps, data, raw] of plan) {
+        const fixed = raw || ps[0] === ASSETS, rel = fixed ? ps.join('/') : `${ps.join('/')}.md`;
         if (seen.has(rel.toLowerCase())) continue;
         seen.add(rel.toLowerCase());
-        const f = path.join(fresh, ...(ps[0] === ASSETS ? ps : [...ps.slice(0, -1), `${ps.at(-1)}.md`]));
+        const f = path.join(fresh, ...(fixed ? ps : [...ps.slice(0, -1), `${ps.at(-1)}.md`]));
         if (path.relative(fresh, f).startsWith('..')) throw new Error('caminho');
         fs.mkdirSync(path.dirname(f), { recursive: true });
         fs.writeFileSync(f, data);
