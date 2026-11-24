@@ -72,8 +72,8 @@ export function mdToBlocks(md, noteId = '') {
     }
     if ((m = LINK_ONLY.exec(t))) {
       const bang = m[1], name = m[2], target = m[3].startsWith('<') ? unangle(m[3]) : safeDecode(m[3]), kind = m[4];
-      if (bang && isLocal(target)) { push(mk('image', { src: target.replace(/^\.?\//, ''), name: name || 'imagem' })); continue; }
-      if (!bang && (kind === 'video' || kind === 'file') && isLocal(target)) { push(mk(kind, { src: target.replace(/^\.?\//, ''), name: name || 'arquivo' })); continue; }
+      if (bang && isLocal(target)) { push(mk('image', { src: target.replace(/^\.?\//, ''), name: name || 'image' })); continue; }
+      if (!bang && (kind === 'video' || kind === 'file') && isLocal(target)) { push(mk(kind, { src: target.replace(/^\.?\//, ''), name: name || 'file' })); continue; }
       if (!bang && (!kind || kind === 'page') && /\.md$/i.test(target) && isLocal(target)) { push(mk('page', { ref: resolvePath(base, target.replace(/\.md$/i, '')) })); continue; } // link para outra nota (inclusive do Notion: com hash e %-codificado)
       if (!bang && !kind && isLocal(target) && /[^/]\.[A-Za-z0-9]{1,8}$/.test(target)) { push(mk('file', { src: target.replace(/^\.?\//, ''), name: name || target.split('/').pop() })); continue; } // link solto para um arquivo local
     }
@@ -125,8 +125,8 @@ export function blocksToMd(blocks, noteId = '', titleOf = () => '') {
         s = [line(rows[0]), `| ${Array(cols).fill('---').join(' | ')} |`, ...rows.slice(1).map(line)].join('\n');
         break;
       }
-      case 'image': if (!b.src) continue; s = `![${esc(b.name || 'imagem')}](<${b.src}>)`; break;
-      case 'video': case 'file': if (!b.src) continue; s = `[${esc(b.name || 'arquivo')}](<${b.src}> "${b.type}")`; break;
+      case 'image': if (!b.src) continue; s = `![${esc(b.name || 'image')}](<${b.src}>)`; break;
+      case 'video': case 'file': if (!b.src) continue; s = `[${esc(b.name || 'file')}](<${b.src}> "${b.type}")`; break;
       case 'page': if (!b.ref) continue; s = `[📄 ${esc(titleOf(b.ref) || b.ref.split('/').pop())}](<${relPath(base, `${b.ref}.md`)}> "page")`; break;
       default: { // texto: escapa o que viraria outro bloco
         if (!text && !isList) continue;

@@ -43,14 +43,14 @@ export async function openEpub(blob) {
   const container = text('META-INF/container.xml') && parseXml(text('META-INF/container.xml'));
   const opfPath = container && byLocal(container, 'rootfile')[0]?.getAttribute('full-path');
   const opf = opfPath && text(opfPath) && parseXml(text(opfPath));
-  if (!opf) throw new Error('EPUB inválido (não encontrei o conteúdo do livro)');
+  if (!opf) throw new Error('Invalid EPUB (could not find the book content)');
 
   const manifest = new Map();
   for (const it of byLocal(opf, 'item')) {
     manifest.set(it.getAttribute('id'), { href: resolve(opfPath, it.getAttribute('href') || ''), type: it.getAttribute('media-type') || '', props: it.getAttribute('properties') || '' });
   }
   const spine = byLocal(opf, 'itemref').map((r) => manifest.get(r.getAttribute('idref'))).filter((m) => m && /x?html|xml/i.test(m.type));
-  if (!spine.length) throw new Error('Este EPUB não tem capítulos legíveis');
+  if (!spine.length) throw new Error('This EPUB has no readable chapters');
   const title = byLocal(opf, 'title')[0]?.textContent?.trim() || '';
 
   // índice: EPUB 3 (nav) ou EPUB 2 (ncx); cada entrada aponta para um capítulo da ordem de leitura

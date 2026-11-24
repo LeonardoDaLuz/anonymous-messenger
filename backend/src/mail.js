@@ -15,6 +15,6 @@ const transport = process.env.SMTP_HOST
   : null;
 
 export async function sendMail({ to, subject, text, html }) {
-  if (!transport) throw new Error('SMTP_HOST não configurado');
+  if (!transport) throw new Error('SMTP_HOST not configured');
   return transport.sendMail({ from: FROM, to, subject, text, html });
 }

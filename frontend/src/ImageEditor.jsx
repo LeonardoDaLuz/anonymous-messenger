@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 // Editor de imagem do chat: pincel redondo (tamanho ajustável), paleta curta e formas (seta, círculo, quadrado).
 // Tudo acontece neste navegador; "Enviar" manda o resultado como uma nova imagem na conversa (a original não muda).
 const COLORS = ['#e5484d', '#ffd23f', '#3fb950', '#2f6feb', '#ffffff', '#000000'];
-const TOOLS = [['brush', 'Pincel'], ['arrow', 'Seta'], ['ellipse', 'Círculo'], ['rect', 'Quadrado']];
+const TOOLS = [['brush', 'Brush'], ['arrow', 'Arrow'], ['ellipse', 'Circle'], ['rect', 'Square']];
 const MAX_SIDE = 2000;
 
 function drawOp(ctx, op) {
@@ -30,7 +30,7 @@ function drawOp(ctx, op) {
   ctx.restore();
 }
 
-export default function ImageEditor({ src, onCancel, onSend, saveLabel = 'Enviar ➤' }) {
+export default function ImageEditor({ src, onCancel, onSend, saveLabel = 'Send ➤' }) {
   const view = useRef(null), base = useRef(null), committed = useRef(null), cur = useRef(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
@@ -49,7 +49,7 @@ export default function ImageEditor({ src, onCancel, onSend, saveLabel = 'Enviar
       for (const c of [view.current, committed.current = document.createElement('canvas')]) { c.width = w; c.height = h; }
       setReady(true);
     };
-    im.onerror = () => setError('Não foi possível abrir a imagem');
+    im.onerror = () => setError('Could not open the image');
     im.src = src;
   }, [src]);
 
@@ -103,7 +103,7 @@ export default function ImageEditor({ src, onCancel, onSend, saveLabel = 'Enviar
   const send = async () => {
     setBusy(true); setError('');
     try {
-      const blob = await new Promise((resolve, reject) => committed.current.toBlob((b) => (b ? resolve(b) : reject(new Error('Não foi possível gerar a imagem'))), 'image/png'));
+      const blob = await new Promise((resolve, reject) => committed.current.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not generate the image'))), 'image/png'));
       await onSend(new File([blob], 'editada.png', { type: 'image/png' }));
     } catch (e) {
       setError(e.message); setBusy(false);
@@ -120,9 +120,9 @@ export default function ImageEditor({ src, onCancel, onSend, saveLabel = 'Enviar
   }, []);
 
   return (
-    <div className="imged" role="dialog" aria-label="Editar imagem">
+    <div className="imged" role="dialog" aria-label="Edit image">
       <div className="imged-bar">
-        <div className="imged-group" role="radiogroup" aria-label="Ferramenta">
+        <div className="imged-group" role="radiogroup" aria-label="Tool">
           {TOOLS.map(([id, label]) => (
             <button key={id} type="button" role="radio" aria-checked={tool === id} className={`imged-tool${tool === id ? ' on' : ''}`} title={label} aria-label={label} onClick={() => setTool(id)}>
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -134,17 +134,17 @@ export default function ImageEditor({ src, onCancel, onSend, saveLabel = 'Enviar
             </button>
           ))}
         </div>
-        <div className="imged-group" role="radiogroup" aria-label="Cor">
-          {COLORS.map((c) => <button key={c} type="button" role="radio" aria-checked={color === c} className={`imged-color${color === c ? ' on' : ''}`} style={{ background: c }} title={c} aria-label={`Cor ${c}`} onClick={() => setColor(c)} />)}
+        <div className="imged-group" role="radiogroup" aria-label="Color">
+          {COLORS.map((c) => <button key={c} type="button" role="radio" aria-checked={color === c} className={`imged-color${color === c ? ' on' : ''}`} style={{ background: c }} title={c} aria-label={`Color ${c}`} onClick={() => setColor(c)} />)}
         </div>
-        <label className="imged-size" title="Espessura">
+        <label className="imged-size" title="Thickness">
           <i style={{ width: Math.max(4, size), height: Math.max(4, size), background: color }} />
-          <input type="range" min="2" max="48" value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label="Espessura do traço" />
+          <input type="range" min="2" max="48" value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label="Stroke width" />
         </label>
-        <button type="button" className="secondary" disabled={!ops.length} onClick={undo} title="Desfazer (Ctrl+Z)">↶ Desfazer</button>
+        <button type="button" className="secondary" disabled={!ops.length} onClick={undo} title="Undo (Ctrl+Z)">↶ Undo</button>
         <span className="imged-spacer" />
-        <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Cancelar</button>
-        <button type="button" onClick={send} disabled={!ready || busy}>{busy ? 'Salvando…' : saveLabel}</button>
+        <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button type="button" onClick={send} disabled={!ready || busy}>{busy ? 'Saving…' : saveLabel}</button>
       </div>
       {error && <p className="error imged-error">{error}</p>}
       <div className="imged-stage">

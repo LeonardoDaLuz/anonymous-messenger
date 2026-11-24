@@ -14,7 +14,7 @@ async function request(method, path, body) {
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401) onUnauthorized();
-    const err = new Error(json.error || 'Erro na requisição');
+    const err = new Error(json.error || 'Request error');
     err.status = res.status;
     throw err;
   }
@@ -33,7 +33,7 @@ async function putPart(path, blob) {
       if (res.ok) return;
       if (res.status === 401) onUnauthorized();
       const json = await res.json().catch(() => ({}));
-      lastErr = new Error(json.error || 'Falha ao enviar o arquivo');
+      lastErr = new Error(json.error || 'Failed to upload the file');
       if (![400, 500, 502, 503, 504].includes(res.status)) throw lastErr;
     } catch (err) {
       if (err === lastErr) throw err;
@@ -54,7 +54,7 @@ async function transcribeOnce(blob, level = 'normal') {
   });
   if (res.status === 401) onUnauthorized();
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(json.error || 'Falha na transcrição'), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(json.error || 'Transcription failed'), { status: res.status });
   return json;
 }
 
@@ -86,7 +86,7 @@ export const api = {
   gifs: (q, page) => request('GET', `/gifs?q=${enc(q)}&page=${page}`),
   gifBlob: async (u) => {
     const res = await fetch(gifMediaUrl(u));
-    if (!res.ok) throw new Error('Não foi possível baixar o GIF');
+    if (!res.ok) throw new Error('Could not download the GIF');
     return res.blob();
   },
   transcribe,
@@ -98,7 +98,7 @@ export const api = {
     const res = await fetch(`${basePath}/api/servers/${enc(sid)}/icon`, { method: 'PUT', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob });
     if (res.status === 401) onUnauthorized();
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(json.error || 'Não foi possível enviar o ícone');
+    if (!res.ok) throw new Error(json.error || 'Could not upload the icon');
     return json;
   },
   removeServerIcon: (sid) => request('DELETE', `/servers/${enc(sid)}/icon`),
@@ -107,7 +107,7 @@ export const api = {
     const res = await fetch(`${basePath}/api/avatar`, { method: 'PUT', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob });
     if (res.status === 401) onUnauthorized();
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(json.error || 'Não foi possível enviar o avatar');
+    if (!res.ok) throw new Error(json.error || 'Could not upload the avatar');
     return json;
   },
   register: (login, email, password) => request('POST', '/register', { login, email, password }),
@@ -167,7 +167,7 @@ export const api = {
   uploadDocsZip: async (sid, file) => {
     const res = await fetch(`${basePath}/api/servers/${enc(sid)}/docs/zip`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
     const j = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(j.error || 'Não foi possível importar o zip');
+    if (!res.ok) throw new Error(j.error || 'Could not import the zip');
     return j;
   },
   // src relativo à pasta da nota (ou o antigo assets/…)
@@ -182,10 +182,10 @@ export const api = {
     xhr.open('POST', `${basePath}/api/servers/${enc(sid)}/docs/asset?id=${enc(id)}&name=${enc(name ?? file.name ?? '')}`);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100)); };
-    xhr.onerror = () => reject(new Error('Falha de rede ao enviar'));
+    xhr.onerror = () => reject(new Error('Network error while uploading'));
     xhr.onload = () => {
       let j = {}; try { j = JSON.parse(xhr.responseText); } catch {}
-      if (xhr.status >= 200 && xhr.status < 300) resolve(j); else reject(new Error(j.error || 'Não foi possível enviar'));
+      if (xhr.status >= 200 && xhr.status < 300) resolve(j); else reject(new Error(j.error || 'Could not upload'));
     };
     xhr.send(file);
   }),
@@ -193,7 +193,7 @@ export const api = {
   lockNote: (sid, id, locked) => request('POST', `/servers/${enc(sid)}/notes/${enc(id)}/lock`, { locked }),
   linkNoteFile: (sid, id, fid) => request('POST', `/servers/${enc(sid)}/notes/${enc(id)}/files`, { fid }),
   readingGet: (fid) => request('GET', `/reading/${enc(fid)}`), // ponto de leitura do EPUB: { chapter, frac, ts } ou {}
-  readingPut: (fid, pos, keepalive = false) => fetch(`${basePath}/api/reading/${enc(fid)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pos), keepalive }).then((r) => { if (!r.ok) throw new Error('Não foi possível salvar o ponto de leitura'); }),
+  readingPut: (fid, pos, keepalive = false) => fetch(`${basePath}/api/reading/${enc(fid)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pos), keepalive }).then((r) => { if (!r.ok) throw new Error('Could not save the reading position'); }),
   claudeQueue: () => request('GET', '/claude/queue'), // fila de pedidos do chat do Claude (guardada no servidor)
   saveClaudeQueue: (items, paused) => request('PUT', '/claude/queue', { items, paused }),
   claudeToken: (server) => request('POST', '/claude/token', server ? { server } : undefined), // JWT de 10 min para falar com o claude-interceptor

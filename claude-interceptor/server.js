@@ -120,14 +120,14 @@ function summarize(b) { // uma linha curta do que o Claude está fazendo
   const i = b.input ?? {};
   switch (b.name) {
     case 'Bash': return `$ ${clip(String(i.command ?? '').replace(/\s+/g, ' '), 240)}`;
-    case 'Edit': case 'MultiEdit': return `✏️ Editando ${rel(i.file_path)}`;
-    case 'Write': return `📝 Escrevendo ${rel(i.file_path)}`;
-    case 'Read': return `📖 Lendo ${rel(i.file_path)}`;
-    case 'Glob': return `🔎 Procurando arquivos ${i.pattern ?? ''}`;
-    case 'Grep': return `🔎 Buscando "${clip(String(i.pattern ?? ''), 80)}"`;
+    case 'Edit': case 'MultiEdit': return `✏️ Editing ${rel(i.file_path)}`;
+    case 'Write': return `📝 Writing ${rel(i.file_path)}`;
+    case 'Read': return `📖 Reading ${rel(i.file_path)}`;
+    case 'Glob': return `🔎 Finding files ${i.pattern ?? ''}`;
+    case 'Grep': return `🔎 Searching "${clip(String(i.pattern ?? ''), 80)}"`;
     case 'WebFetch': case 'WebSearch': return `🌐 ${clip(String(i.url ?? i.query ?? ''), 120)}`;
-    case 'Task': return `🤖 Subagente: ${clip(String(i.description ?? ''), 120)}`;
-    case 'TodoWrite': return '🗒 Atualizando a lista de tarefas';
+    case 'Task': return `🤖 Subagent: ${clip(String(i.description ?? ''), 120)}`;
+    case 'TodoWrite': return '🗒 Updating the task list';
     default: return `🔧 ${b.name}`;
   }
 }
@@ -241,16 +241,16 @@ function finish(job, code) {
     job.fresh = true; job.resumed = false;
     return start(job);
   }
-  if (job.stopped) addMessage(login, 'note', '⏹ Interrompido.');
-  else if (job.timedOut) addMessage(login, 'note', `⏱ Tempo esgotado (${Math.round(RUN_TIMEOUT_MS / 60000)} min). O que já foi feito nos arquivos continua lá.`);
-  else if (job.spawnError) addMessage(login, 'error', `Não consegui iniciar o Claude: ${job.spawnError.message}`);
-  else if (!r) addMessage(login, 'error', `O Claude terminou sem resposta (código ${code}).${job.stderr ? `\n\n${clip(job.stderr.trim(), 600)}` : ''}`);
-  else if (r.is_error) addMessage(login, 'error', `${errText || 'O Claude terminou com erro.'}${/not logged in|\/login|invalid api key|authentication/i.test(errText) ? '\n\nO Claude do container ainda não está autenticado. No servidor, rode `docker compose exec -it claude-interceptor claude` e faça o login (ou defina ANTHROPIC_API_KEY no .env e reinicie o container).' : ''}`);
+  if (job.stopped) addMessage(login, 'note', '⏹ Stopped.');
+  else if (job.timedOut) addMessage(login, 'note', `⏱ Time is up (${Math.round(RUN_TIMEOUT_MS / 60000)} min). What was already done in the files is still there.`);
+  else if (job.spawnError) addMessage(login, 'error', `Could not start Claude: ${job.spawnError.message}`);
+  else if (!r) addMessage(login, 'error', `Claude finished without a reply (code ${code}).${job.stderr ? `\n\n${clip(job.stderr.trim(), 600)}` : ''}`);
+  else if (r.is_error) addMessage(login, 'error', `${errText || 'Claude finished with an error.'}${/not logged in|\/login|invalid api key|authentication/i.test(errText) ? '\n\nClaude in the container is not authenticated yet. On the server, run `docker compose exec -it claude-interceptor claude` and sign in (or set ANTHROPIC_API_KEY in .env and restart the container).' : ''}`);
   else if (!job.spoke && r.result) addMessage(login, 'assistant', r.result);
   const denials = Array.isArray(r?.permission_denials) ? r.permission_denials : [];
   if (denials.length) {
     const list = [...new Set(denials.map((d) => `${d.tool_name}${d.tool_input?.command ? `(${clip(String(d.tool_input.command), 60)})` : ''}`))].slice(0, 8).join(', ');
-    addMessage(login, 'note', `⚠️ Sem permissão para: ${list}. Libere em CLAUDE_ALLOWED_TOOLS (docker-compose.yml) se quiser que ele faça isso.`);
+    addMessage(login, 'note', `⚠️ No permission for: ${list}. Allow it in CLAUDE_ALLOWED_TOOLS (docker-compose.yml) if you want it to do this.`);
   }
   emit(login, 'done', { id: job.id, ok: !!r && !r.is_error && !job.stopped && !job.timedOut, ms: Date.now() - job.startedAt, turns: r?.num_turns ?? 0 });
   current = null;
@@ -299,7 +299,7 @@ const json = (res, code, body) => {
 const readJson = (req) => new Promise((resolve, reject) => {
   let n = 0; const chunks = [];
   req.on('data', (c) => { n += c.length; if (n > 64 * 1024) { reject(new Error('grande demais')); req.destroy(); } else chunks.push(c); });
-  req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString() || '{}')); } catch { reject(new Error('JSON inválido')); } });
+  req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString() || '{}')); } catch { reject(new Error('Invalid JSON')); } });
   req.on('error', reject);
 });
 // Com o JWT no cabeçalho Authorization (que outro site não consegue enviar), o CSRF por cookie não se aplica; ainda exigimos JSON.
@@ -354,17 +354,17 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && route === '/upload') {
       if (!uploadRateOk(login)) return json(res, 429, { error: 'Arquivos demais; espere alguns minutos' });
       const len = Number(req.headers['content-length']);
-      if (!Number.isFinite(len) || len <= 0) return json(res, 411, { error: 'Arquivo vazio ou sem tamanho' });
-      if (len > MAX_UPLOAD) return json(res, 413, { error: `Arquivo maior que ${MAX_UPLOAD / 1024 / 1024} MB` });
+      if (!Number.isFinite(len) || len <= 0) return json(res, 411, { error: 'Empty file or no size' });
+      if (len > MAX_UPLOAD) return json(res, 413, { error: `File larger than ${MAX_UPLOAD / 1024 / 1024} MB` });
       const dir = path.join(WORKDIR, 'uploads');
       fs.mkdirSync(dir, { recursive: true });
       const rel = `uploads/${Date.now()}-${safeName(url.searchParams.get('name'))}`, file = path.join(WORKDIR, rel);
       let n = 0, failed = false;
       const out = fs.createWriteStream(file, { flags: 'wx' });
       const fail = (status, msg) => { if (failed) return; failed = true; out.destroy(); fs.rm(file, { force: true }, () => {}); if (!res.headersSent) json(res, status, { error: msg }); };
-      req.on('data', (c) => { n += c.length; if (n > MAX_UPLOAD) { fail(413, 'Arquivo grande demais'); req.destroy(); } });
+      req.on('data', (c) => { n += c.length; if (n > MAX_UPLOAD) { fail(413, 'File too large'); req.destroy(); } });
       req.on('aborted', () => fail(400, 'Envio interrompido'));
-      out.on('error', () => fail(500, 'Não foi possível salvar o arquivo'));
+      out.on('error', () => fail(500, 'Could not save the file'));
       out.on('finish', () => { if (!failed) json(res, 200, { ok: true, path: rel, size: n }); });
       req.pipe(out);
       return undefined;
@@ -375,10 +375,10 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && route === '/send') {
         const body = await readJson(req);
         const text = typeof body.text === 'string' ? body.text.trim() : '';
-        if (!text || text.length > MAX_TEXT) return json(res, 400, { error: `Mensagem vazia ou maior que ${MAX_TEXT} caracteres` });
-        if (MCP_URL && !user.scope) return json(res, 400, { error: 'Escolha um servidor (token sem servidor)' });
-        if (statusOf(login).state !== 'idle') return json(res, 409, { error: 'Já há um pedido seu em andamento' });
-        if (!rateOk(login)) return json(res, 429, { error: 'Pedidos demais; espere alguns minutos' });
+        if (!text || text.length > MAX_TEXT) return json(res, 400, { error: `Empty message or longer than ${MAX_TEXT} characters` });
+        if (MCP_URL && !user.scope) return json(res, 400, { error: 'Choose a server (token without a server)' });
+        if (statusOf(login).state !== 'idle') return json(res, 409, { error: 'You already have a request in progress' });
+        if (!rateOk(login)) return json(res, 429, { error: 'Too many requests; wait a few minutes' });
         addMessage(login, 'user', text);
         queue.push({ id: crypto.randomUUID(), login, text, scope: user.scope, token: user.token });
         broadcastStatus();
@@ -387,17 +387,17 @@ const server = http.createServer(async (req, res) => {
       }
       if ((req.method === 'POST' && route === '/stop') || (req.method === 'DELETE' && route === '/run')) {
         if (current?.login === login) { current.stopped = true; kill(current); }
-        else { const i = queue.findIndex((j) => j.login === login); if (i >= 0) { queue.splice(i, 1); addMessage(login, 'note', '⏹ Pedido cancelado.'); broadcastStatus(); } }
+        else { const i = queue.findIndex((j) => j.login === login); if (i >= 0) { queue.splice(i, 1); addMessage(login, 'note', '⏹ Request canceled.'); broadcastStatus(); } }
         return json(res, 200, { ok: true });
       }
       if (req.method === 'POST' && route === '/reset') {
-        if (statusOf(login).state !== 'idle') return json(res, 409, { error: 'Espere o pedido terminar (ou pare-o) antes de recomeçar' });
+        if (statusOf(login).state !== 'idle') return json(res, 409, { error: 'Wait for the request to finish (or stop it) before starting over' });
         q.clear.run(login); q.delSession.run(login);
         emit(login, 'state', { login, messages: [], live: '', status: statusOf(login) });
         return json(res, 200, { ok: true });
       }
     }
-    return json(res, 404, { error: 'Não encontrado' });
+    return json(res, 404, { error: 'Not found' });
   } catch (err) {
     console.error('erro:', err);
     if (!res.headersSent) json(res, 400, { error: err.message });

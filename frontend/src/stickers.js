@@ -28,7 +28,7 @@ export const removeSticker = (id) => run('readwrite', (s) => s.delete(id));
 const readUrl = (file) => new Promise((resolve, reject) => {
   const r = new FileReader();
   r.onload = () => resolve(r.result);
-  r.onerror = () => reject(new Error('Não foi possível ler o arquivo'));
+  r.onerror = () => reject(new Error('Could not read the file'));
   r.readAsDataURL(file);
 });
 
@@ -36,8 +36,8 @@ const readUrl = (file) => new Promise((resolve, reject) => {
 async function toStickerUrl(file) {
   if (file.type === 'image/gif') {
     const url = await readUrl(file);
-    if (!url.startsWith('data:image/gif;base64,')) throw new Error('GIF inválido');
-    if (url.length > MAX_DATA_CHARS) throw new Error('GIF grande demais para sticker (máximo ~300 KB)');
+    if (!url.startsWith('data:image/gif;base64,')) throw new Error('Invalid GIF');
+    if (url.length > MAX_DATA_CHARS) throw new Error('GIF too large for a sticker (max ~300 KB)');
     return url;
   }
   const bmp = await createImageBitmap(file);
@@ -49,14 +49,14 @@ async function toStickerUrl(file) {
     canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
     const url = canvas.toDataURL('image/png');
     if (url.length <= MAX_DATA_CHARS) return url;
-    if (canvas.width < 48 && canvas.height < 48) throw new Error('Imagem grande demais');
+    if (canvas.width < 48 && canvas.height < 48) throw new Error('Image too large');
     scale *= 0.8;
   }
 }
 
 export async function addSticker(me, file) {
-  if (!/^image\/(png|gif|webp)$/.test(file.type)) throw new Error('Use PNG ou GIF');
-  if (file.size > MAX_SRC_BYTES) throw new Error('Arquivo grande demais (máximo 8 MB)');
+  if (!/^image\/(png|gif|webp)$/.test(file.type)) throw new Error('Use PNG or GIF');
+  if (file.size > MAX_SRC_BYTES) throw new Error('File too large (max 8 MB)');
   const src = await toStickerUrl(file);
   const sticker = { id: crypto.randomUUID(), me, src, gif: src.startsWith('data:image/gif'), ts: Date.now() };
   await run('readwrite', (s) => s.put(sticker));

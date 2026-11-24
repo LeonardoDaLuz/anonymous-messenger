@@ -97,7 +97,7 @@ const STYLE = 'blockquote{margin:1em 0;padding:.1em 1em;border-left:4px solid #8
 
 export async function openMarkdown(blob, name = '') {
   const src = (await blob.text()).replace(/^﻿/, '').replace(/\r\n?/g, '\n');
-  if (!src.trim()) throw new Error('Arquivo vazio');
+  if (!src.trim()) throw new Error('Empty file');
   // acha os títulos fora de blocos de código
   const lines = src.split('\n'), heads = [];
   let fence = null;
@@ -120,9 +120,9 @@ export async function openMarkdown(blob, name = '') {
   const items = parts.map((p, k) => {
     const body = lines.slice(p.a, p.b).join('\n');
     const h = heads.find((x) => x.n >= p.a && x.n < p.b && (x.level === split || k === 0));
-    return { body, title: (k === 0 && p.a === 0 && !(cuts[0] === 0) && h?.level !== split ? (h1[0]?.title || 'Início') : h?.title) || `Parte ${k + 1}` };
+    return { body, title: (k === 0 && p.a === 0 && !(cuts[0] === 0) && h?.level !== split ? (h1[0]?.title || 'Start') : h?.title) || `Part ${k + 1}` };
   }).filter((it) => it.body.trim());
-  if (!items.length) throw new Error('Arquivo vazio');
+  if (!items.length) throw new Error('Empty file');
   const cache = new Map();
   return {
     title,

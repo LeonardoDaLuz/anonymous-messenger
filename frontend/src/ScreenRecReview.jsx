@@ -59,13 +59,13 @@ function Review({ r, label }) {
 
   const go = async () => {
     setError('');
-    try { await screenRec.confirm(full ? null : crop); } catch (e) { setError(e.message || 'Não foi possível cortar o vídeo'); }
+    try { await screenRec.confirm(full ? null : crop); } catch (e) { setError(e.message || 'Could not trim the video'); }
   };
 
   return (
-    <div className="screrev" role="dialog" aria-label="Cortar a gravação de tela">
+    <div className="screrev" role="dialog" aria-label="Trim the screen recording">
       <div className="screrev-top">
-        <strong>Gravação de tela</strong> <span className="screrev-to">será enviada para {label(r.key)}</span>
+        <strong>Screen recording</strong> <span className="screrev-to">será enviada para {label(r.key)}</span>
       </div>
       <div className="screrev-stage">
         <div className="crop-wrap" ref={wrap}>
@@ -83,15 +83,15 @@ function Review({ r, label }) {
         </div>
       </div>
       <div className="screrev-bar">
-        <div className="screrev-presets" role="group" aria-label="Formato do corte">
+        <div className="screrev-presets" role="group" aria-label="Trim format">
           {PRESETS.map(([name, a]) => <button key={name} type="button" className="secondary" onClick={() => preset(a)}>{name}</button>)}
         </div>
         <span className="screrev-size">{Math.round(crop.w * dim.w)}×{Math.round(crop.h * dim.h)} px</span>
         <span className="spacer" />
-        <button type="button" className="secondary" onClick={() => screenRec.cancel()}>Descartar</button>
-        <button type="button" onClick={go}>{full ? 'Enviar ➤' : 'Cortar e enviar ➤'}</button>
+        <button type="button" className="secondary" onClick={() => screenRec.cancel()}>Discard</button>
+        <button type="button" onClick={go}>{full ? 'Send ➤' : 'Trim and send ➤'}</button>
       </div>
-      {!full && <p className="screrev-hint">O corte é refeito em tempo real: leva o mesmo tempo do vídeo e a aba precisa ficar aberta e visível.</p>}
+      {!full && <p className="screrev-hint">The trim is redone in real time: it takes as long as the video and the tab must stay open and visible.</p>}
       {error && <p className="error screrev-error">{error}</p>}
     </div>
   );

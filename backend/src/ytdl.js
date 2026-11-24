@@ -45,14 +45,14 @@ const DIR = path.join(os.tmpdir(), 'ytdl');
 const MAX_ACTIVE = 3, PREP_TIMEOUT_MS = 90_000, KEEP_MS = 10 * 60_000, MAX_SECONDS = 4 * 3600;
 
 function ytError(stderr) {
-  if (/instagram/i.test(stderr) && /login|rate-limit|not available|cookies/i.test(stderr)) return 'O Instagram exige login para este conteúdo. O administrador precisa configurar cookies no servidor.';
-  if (/no video|no media|There is no video/i.test(stderr)) return 'Este post não tem vídeo para baixar.';
-  if (/twitter|x\.com/i.test(stderr) && /protected|sign in|log in|nsfw|age|authorization|guest/i.test(stderr)) return 'O X/Twitter exige login para este post. O administrador precisa configurar cookies no servidor.';
-  if (/not a bot|Sign in to confirm|LOGIN_REQUIRED/i.test(stderr)) return 'O YouTube bloqueou este servidor (verificação anti-robô). O administrador precisa atualizar os cookies ou configurar um proxy.';
-  if (/Private video|members-only|Join this channel/i.test(stderr)) return 'Este vídeo é privado ou exclusivo para membros.';
-  if (/age|confirm your age|inappropriate/i.test(stderr)) return 'Este vídeo exige login por restrição de idade.';
-  if (/unavailable|removed|does not exist|not available/i.test(stderr)) return 'Este vídeo não está disponível.';
-  return 'Não foi possível baixar este vídeo agora.';
+  if (/instagram/i.test(stderr) && /login|rate-limit|not available|cookies/i.test(stderr)) return 'Instagram requires login for this content. The administrator needs to configure cookies on the server.';
+  if (/no video|no media|There is no video/i.test(stderr)) return 'This post has no video to download.';
+  if (/twitter|x\.com/i.test(stderr) && /protected|sign in|log in|nsfw|age|authorization|guest/i.test(stderr)) return 'X/Twitter requires login for this post. The administrator needs to configure cookies on the server.';
+  if (/not a bot|Sign in to confirm|LOGIN_REQUIRED/i.test(stderr)) return 'YouTube blocked this server (anti-bot check). The administrator needs to update the cookies or configure a proxy.';
+  if (/Private video|members-only|Join this channel/i.test(stderr)) return 'This video is private or members-only.';
+  if (/age|confirm your age|inappropriate/i.test(stderr)) return 'This video requires login due to an age restriction.';
+  if (/unavailable|removed|does not exist|not available/i.test(stderr)) return 'This video is not available.';
+  return 'Could not download this video right now.';
 }
 
 // Argumentos comuns do yt-dlp. Os cookies vão numa CÓPIA da tarefa: o yt-dlp regrava o arquivo ao terminar, e o original fica intacto e somente leitura.
@@ -90,9 +90,9 @@ export function plan(info) {
       if (!cur || aScore(f) > aScore(cur)) byLang.set(k, f);
     }
     const rank = (k) => (k.startsWith('pt') ? 0 : k.startsWith('en') ? 1 : 2);
-    const names = new Intl.DisplayNames(['pt-BR'], { type: 'language', fallback: 'code' });
+    const names = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'code' });
     const audios = [...byLang.entries()].map(([k, f]) => {
-      let name = 'Áudio original';
+      let name = 'Original audio';
       if (k !== 'und') { try { name = names.of(k) || k; } catch { name = k; } }
       const original = /original/i.test(f.format_note ?? '');
       return { key: f.format_id, lang: k, original, label: `${name.charAt(0).toUpperCase()}${name.slice(1)}${original ? ' (original)' : ''}`, size: size(f) };
@@ -126,9 +126,9 @@ export function registerYtdl({ app, auth, notGuest, rateLimit, MIN }) {
   // 1) prepara: descobre o vídeo e escolhe os formatos
   app.post('/api/ytdl', auth, notGuest, limit, (req, res) => {
     const url = dlUrlOf(req.body?.url);
-    if (!url) return res.status(400).json({ error: 'Link inválido (só YouTube, X/Twitter e Instagram)' });
-    if ([...jobs.values()].some((j) => j.userId === req.user.id && j.streaming)) return res.status(409).json({ error: 'Você já tem um download em andamento' });
-    if ([...jobs.values()].filter((j) => j.streaming).length >= MAX_ACTIVE) return res.status(503).json({ error: 'Servidor ocupado com outros downloads. Tente em instantes.' });
+    if (!url) return res.status(400).json({ error: 'Invalid link (YouTube, X/Twitter and Instagram only)' });
+    if ([...jobs.values()].some((j) => j.userId === req.user.id && j.streaming)) return res.status(409).json({ error: 'You already have a download in progress' });
+    if ([...jobs.values()].filter((j) => j.streaming).length >= MAX_ACTIVE) return res.status(503).json({ error: 'Server busy with other downloads. Try again shortly.' });
     for (const j of [...jobs.values()]) if (j.userId === req.user.id && !j.streaming) cleanup(j); // preparações antigas da mesma pessoa
     const id = crypto.randomUUID();
     const dir = path.join(DIR, id);
@@ -139,10 +139,10 @@ export function registerYtdl({ app, auth, notGuest, rateLimit, MIN }) {
     const child = spawn('yt-dlp', [...baseArgs(dir), '-J', '--', url], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, HOME: dir } });
     job.children.push(child);
     const fail = (msg, code = 502) => { if (answered) return; answered = true; cleanup(job); res.status(code).json({ error: msg }); };
-    const timer = setTimeout(() => { child.kill('SIGKILL'); fail('O site demorou demais para responder. Tente de novo.', 504); }, PREP_TIMEOUT_MS);
-    child.stdout.on('data', (d) => { out += d; if (out.length > 20 * 1024 * 1024) { child.kill('SIGKILL'); fail('Resposta grande demais'); } });
+    const timer = setTimeout(() => { child.kill('SIGKILL'); fail('The site took too long to respond. Try again.', 504); }, PREP_TIMEOUT_MS);
+    child.stdout.on('data', (d) => { out += d; if (out.length > 20 * 1024 * 1024) { child.kill('SIGKILL'); fail('Response too large'); } });
     child.stderr.on('data', (d) => { err += d; if (err.length > 16384) err = err.slice(-16384); });
-    child.on('error', () => { clearTimeout(timer); fail('O recurso de download não está instalado neste servidor.', 503); });
+    child.on('error', () => { clearTimeout(timer); fail('The download feature is not installed on this server.', 503); });
     // atenção: no Node moderno o 'close' do REQUEST dispara assim que o corpo foi lido (não só quando a conexão cai); era isso que cancelava a tarefa
     // na hora e deixava o navegador esperando para sempre. O sinal certo de "o navegador foi embora" é o 'close' da RESPOSTA, antes de ela terminar.
     res.on('close', () => { if (!answered) { clearTimeout(timer); answered = true; cleanup(job); } });
@@ -152,9 +152,9 @@ export function registerYtdl({ app, auth, notGuest, rateLimit, MIN }) {
       try {
         if (code !== 0) throw new Error('falhou');
         const info = JSON.parse(out);
-        if ((info.duration ?? 0) > MAX_SECONDS) return fail('Vídeo longo demais (limite: 4 horas).', 413);
+        if ((info.duration ?? 0) > MAX_SECONDS) return fail('Video too long (limit: 4 hours).', 413);
         const p = plan(info);
-        if (!p) return fail('Este vídeo não oferece um formato que dê para baixar direto.', 422);
+        if (!p) return fail('This video does not offer a format that can be downloaded directly.', 422);
         await fsp.writeFile(path.join(dir, 'info.json'), out); // as URLs assinadas ficam aqui só até o fim do download
         const base = String(info.title || 'video').replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'video';
         job.plan = { ...p, name: `${base}.${p.ext}` };
@@ -179,7 +179,7 @@ export function registerYtdl({ app, auth, notGuest, rateLimit, MIN }) {
   // 2) transmite: os arquivos vêm do site, o ffmpeg junta e o resultado já sai para o navegador. Nada fica no disco.
   app.get('/api/ytdl/:id/stream', auth, (req, res) => {
     const job = jobs.get(req.params.id);
-    if (!job || job.userId !== req.user.id || !job.plan || job.streaming) return res.status(404).json({ error: 'Download não disponível (peça de novo)' });
+    if (!job || job.userId !== req.user.id || !job.plan || job.streaming) return res.status(404).json({ error: 'Download not available (ask again)' });
     job.streaming = true;
     const { plan: p } = job;
     const args = ['--load-info-json', path.join(job.dir, 'info.json'), '--no-warnings', '--no-progress', '--socket-timeout', '20', '--remote-components', 'ejs:github'];

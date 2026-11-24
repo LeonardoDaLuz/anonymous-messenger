@@ -50,7 +50,7 @@ function drawBoard(ctx, bx, board, cur, ghost, dead) {
 function drawNext(ctx, x, y, type) {
   ctx.fillStyle = '#000'; ctx.fillRect(x - 6, y - 6, 132, 108);
   ctx.fillStyle = '#0a0a24'; ctx.fillRect(x, y, 120, 96);
-  ctx.font = `10px ${FONT}`; ctx.fillStyle = '#c0c4cc'; ctx.textAlign = 'center'; ctx.fillText('PRÓXIMA', x + 60, y - 12);
+  ctx.font = `10px ${FONT}`; ctx.fillStyle = '#c0c4cc'; ctx.textAlign = 'center'; ctx.fillText('NEXT', x + 60, y - 12);
   if (!type) return;
   const v = T.TYPES.indexOf(type) + 1, n = T.sizeOf(type), c = 22, ox = x + 60 - (n * c) / 2, oy = y + 48 - (n * c) / 2;
   for (const [dx, dy] of T.ROT[type][0]) {
@@ -189,22 +189,22 @@ export function TetrisWindow({ game, me, onClose, icon }) {
         ctx.fillText(`${isMe ? '▼ ' : ''}${names[i]}`, bx + (T.COLS * CELL) / 2, 38);
         const px = i === 0 ? 40 : 1060;
         drawNext(ctx, px, 130, isMe ? S.g.queue[0] : o?.next);
-        stat(ctx, px, 280, 'PONTOS', isMe ? S.g.score : o?.score ?? 0);
-        stat(ctx, px, 350, 'LINHAS', isMe ? S.g.lines : o?.lines ?? 0);
+        stat(ctx, px, 280, 'SCORE', isMe ? S.g.score : o?.score ?? 0);
+        stat(ctx, px, 350, 'LINES', isMe ? S.g.lines : o?.lines ?? 0);
       }
       // centro: tempo resistido
-      ctx.textAlign = 'center'; ctx.font = `10px ${FONT}`; ctx.fillStyle = '#c0c4cc'; ctx.fillText('TEMPO', W / 2, 150);
+      ctx.textAlign = 'center'; ctx.font = `10px ${FONT}`; ctx.fillStyle = '#c0c4cc'; ctx.fillText('TIME', W / 2, 150);
       ctx.font = `26px ${FONT}`; ctx.fillStyle = '#ffd23f'; ctx.fillText(fmt(S.phase === 'over' || S.g.over ? (S.deadMs || S.playMs) : S.playMs), W / 2, 196);
-      ctx.font = `10px ${FONT}`; ctx.fillStyle = '#c0c4cc'; ctx.fillText(`NÍVEL ${Math.floor(S.playMs / 20000) + 1}`, W / 2, 232);
+      ctx.font = `10px ${FONT}`; ctx.fillStyle = '#c0c4cc'; ctx.fillText(`LEVEL ${Math.floor(S.playMs / 20000) + 1}`, W / 2, 232);
       ctx.font = `16px ${FONT}`; ctx.fillStyle = '#e4002b'; ctx.fillText('VS', W / 2, 400);
       // mensagens
       const big = (str, y, size, color) => { ctx.font = `${size}px ${FONT}`; ctx.textAlign = 'center'; ctx.lineWidth = Math.max(4, size / 6); ctx.strokeStyle = '#000'; ctx.lineJoin = 'round'; ctx.strokeText(str, W / 2, y); ctx.fillStyle = color; ctx.fillText(str, W / 2, y); };
-      if (S.phase === 'wait') big(`Aguardando ${peer}…`, 360, 24, '#ffd23f');
+      if (S.phase === 'wait') big(`Waiting for ${peer}…`, 360, 24, '#ffd23f');
       else if (S.phase === 'count') big(String(Math.max(1, Math.ceil((COUNT_MS - (now - S.phaseAt)) / 1000))), 380, 96, '#fff');
-      else if (S.phase === 'play' && now - S.phaseAt < 700) big('JOGUE!', 380, 48, '#ffd23f');
-      else if (S.g.over && S.phase !== 'over') big('LOTOU!', 380, 40, '#ff4a6a');
-      else if (S.phase === 'over' && !finishedRef.current) big(S.loser === me ? 'Você lotou…' : `${peer} lotou!`, 380, 26, '#ffd23f');
-      if (S.phase !== 'wait' && S.phase !== 'over' && S.lastRecv && now - S.lastRecv > 4000) big(`Sem sinal de ${peer}…`, 700, 16, '#ff4a6a');
+      else if (S.phase === 'play' && now - S.phaseAt < 700) big('PLAY!', 380, 48, '#ffd23f');
+      else if (S.g.over && S.phase !== 'over') big('TOP OUT!', 380, 40, '#ff4a6a');
+      else if (S.phase === 'over' && !finishedRef.current) big(S.loser === me ? 'You filled the board…' : `${peer} topped out!`, 380, 26, '#ffd23f');
+      if (S.phase !== 'wait' && S.phase !== 'over' && S.lastRecv && now - S.lastRecv > 4000) big(`No signal from ${peer}…`, 700, 16, '#ff4a6a');
     };
 
     const frame = (now) => {
@@ -228,13 +228,13 @@ export function TetrisWindow({ game, me, onClose, icon }) {
   useEffect(() => { if (finished) sessions.delete(game.id); }, [finished, game.id]);
 
   const resign = async () => {
-    if (!window.confirm(`Desistir da partida contra ${peer}?`)) return;
+    if (!window.confirm(`Forfeit the match against ${peer}?`)) return;
     try { await api.chessAnswer(game.id, 'resign'); } catch (err) { setError(err.message); }
   };
   const result = (() => {
     if (game.status !== 'finished') return null;
     const draw = game.result === '1/2-1/2', iWon = (game.result === '1-0') === iAmWhite;
-    return { head: draw ? 'Empate' : iWon ? 'Você venceu!' : `${peer} venceu`, why: game.reason === 'resign' ? (iWon ? `${peer} desistiu` : 'Você desistiu') : iWon ? `${peer} lotou o tabuleiro primeiro` : 'Você lotou o tabuleiro primeiro', cls: draw ? 'draw' : iWon ? 'won' : 'lost' };
+    return { head: draw ? 'Draw' : iWon ? 'You won!' : `${peer} won`, why: game.reason === 'resign' ? (iWon ? `${peer} forfeited` : 'You forfeited') : iWon ? `${peer} filled the board first` : 'You filled the board first', cls: draw ? 'draw' : iWon ? 'won' : 'lost' };
   })();
   const btn = (k, label, cls = '') => (
     <button
@@ -249,25 +249,25 @@ export function TetrisWindow({ game, me, onClose, icon }) {
       <div className="chess-box fight-box">
         <header>
           <strong><span className="glyph">{icon}</span> Tetris · {me} × {peer}</strong>
-          <span className={`fight-net ${net}`} title={net === 'p2p' ? 'Os tabuleiros vão direto de um navegador ao outro (WebRTC)' : 'Conexão direta indisponível: usando o servidor como ponte'}>{net === 'p2p' ? 'conexão direta' : 'via servidor'}</span>
-          {!finished && <button type="button" className="secondary danger" onClick={resign}>Desistir</button>}
-          <button type="button" className="link note-close" title="Fechar (a partida fica parada até você voltar)" onClick={onClose}>✕</button>
+          <span className={`fight-net ${net}`} title={net === 'p2p' ? 'The boards go straight from one browser to the other (WebRTC)' : 'Direct connection unavailable: using the server as a bridge'}>{net === 'p2p' ? 'direct connection' : 'via server'}</span>
+          {!finished && <button type="button" className="secondary danger" onClick={resign}>Forfeit</button>}
+          <button type="button" className="link note-close" title="Close (the match stays paused until you come back)" onClick={onClose}>✕</button>
         </header>
         <div className="fight-frame">
           <canvas ref={canvas} width={W} height={H} />
           {result && (
             <div className="fight-over">
               <div className={`chess-result ${result.cls}`}><b>{result.head}</b><span>{result.why}</span></div>
-              <button type="button" onClick={onClose}>Fechar</button>
+              <button type="button" onClick={onClose}>Close</button>
             </div>
           )}
         </div>
         {error && <p className="error">{error}</p>}
         <div className="fight-pad">
           <div>{btn('l', '◀')}{btn('r', '▶')}{btn('s', '▼')}</div>
-          <div>{btn('ccw', '↶')}{btn('cw', '↷')}{btn('hd', 'Cair', 'act')}</div>
+          <div>{btn('ccw', '↶')}{btn('cw', '↷')}{btn('hd', 'Drop', 'act')}</div>
         </div>
-        <small className="fight-help">← → mover · ↑ girar · Z girar ao contrário · ↓ descer · Espaço cair direto · a queda acelera a cada 20 s</small>
+        <small className="fight-help">← → move · ↑ rotate · Z rotate back · ↓ drop · Space hard drop · speed increases every 20 s</small>
       </div>
     </div>
   );

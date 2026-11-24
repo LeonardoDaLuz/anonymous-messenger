@@ -77,7 +77,7 @@ export function mediaOf(text) {
     try {
       const o = JSON.parse(text);
       if (o.k === 'file' && UUID_RE.test(o.id) && typeof o.m === 'string' && MIME_RE.test(o.m) && Number.isInteger(o.s) && o.s > 0 && o.s <= MAX_FILE) {
-        const name = typeof o.n === 'string' ? o.n.replace(/[\u0000-\u001f\u007f/\\]/g, '_').slice(0, 200) : 'arquivo';
+        const name = typeof o.n === 'string' ? o.n.replace(/[\u0000-\u001f\u007f/\\]/g, '_').slice(0, 200) : 'file';
         const thumb = typeof o.t === 'string' && o.t.length <= MAX_THUMB_CHARS && THUMB_RE.test(o.t) ? o.t : null;
         const dim = (v) => (Number.isInteger(v) && v > 0 && v <= 20000 ? v : 0);
         const duration = Number.isFinite(o.d) && o.d > 0 && o.d < 86400 ? Math.round(o.d) : 0;
@@ -105,16 +105,16 @@ const MAX_SIDE = 1280;
 // GIF pequeno não passa pelo canvas (perderia a animação): vai como veio, dentro da mensagem.
 export async function gifToDataUrl(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'GIF8') throw new Error('GIF inválido');
+  if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'GIF8') throw new Error('Invalid GIF');
   return `data:image/gif;base64,${toB64(bytes)}`;
 }
 
 // Gravação do microfone -> texto da mensagem (a ser cifrado). `transcript` pode ser vazio.
 export async function audioMessage(blob, transcript, duration, segments, sound) {
-  if (duration > 20 * 60 + 5) throw new Error('Áudio longo demais (máximo 20 minutos)');
+  if (duration > 20 * 60 + 5) throw new Error('Audio too long (max 20 minutes)');
   const src = `data:${blob.type.replace(/\s/g, '')};base64,${toB64(await blob.arrayBuffer())}`;
-  if (!AUDIO_RE.test(src)) throw new Error('Formato de áudio não suportado');
-  if (src.length > 9 * 1024 * 1024) throw new Error('Áudio grande demais');
+  if (!AUDIO_RE.test(src)) throw new Error('Unsupported audio format');
+  if (src.length > 9 * 1024 * 1024) throw new Error('Audio too large');
   return JSON.stringify({ k: 'audio', src, t: transcript, d: Math.round(duration), ...(segments?.length && { s: segments }), ...(sound && { n: 1 }) });
 }
 
@@ -132,7 +132,7 @@ export async function imageToDataUrl(file) {
     ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
     const url = canvas.toDataURL('image/jpeg', Math.max(quality, 0.4));
     if (url.length <= MAX_IMAGE_CHARS) return url;
-    if (canvas.width < 64 && canvas.height < 64) throw new Error('Imagem grande demais');
+    if (canvas.width < 64 && canvas.height < 64) throw new Error('Image too large');
   }
 }
 
@@ -201,7 +201,7 @@ export const withReply = (body, reply) => (reply ? JSON.stringify({ k: 'reply', 
 // Trecho curto do corpo, para mostrar na resposta.
 export function previewOf(body) {
   const media = mediaOf(body);
-  if (media) return media.kind === 'live' ? 'Transmissão de tela' : media.kind === 'location' ? 'Localização' : media.kind === 'nudge' ? 'Chamou a atenção' : media.kind === 'audio' ? 'Mensagem de áudio' : media.kind === 'video' ? 'Vídeo' : media.kind === 'file' ? `Arquivo: ${media.file.name}` : 'Imagem';
+  if (media) return media.kind === 'live' ? 'Screen broadcast' : media.kind === 'location' ? 'Location' : media.kind === 'nudge' ? 'Got your attention' : media.kind === 'audio' ? 'Audio message' : media.kind === 'video' ? 'Video' : media.kind === 'file' ? `File: ${media.file.name}` : 'Image';
   return body.replace(/\s+/g, ' ').trim().slice(0, 100);
 }
 
@@ -236,8 +236,8 @@ export async function hasHevc(file) {
 export async function assertMediaFile(file) {
   const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
   const magic = String.fromCharCode(...head);
-  if (file.size < 1) throw new Error('Arquivo vazio');
-  if (file.size > MAX_FILE) throw new Error('Arquivo grande demais (máx. 2 GB)');
+  if (file.size < 1) throw new Error('Empty file');
+  if (file.size > MAX_FILE) throw new Error('File too large (max 2 GB)');
   const type = fileType(file);
   if (!FILE_MIMES.has(type)) return; // arquivo comum: qualquer conteúdo
   const box = magic.slice(4, 8);
@@ -246,7 +246,7 @@ export async function assertMediaFile(file) {
     : type === 'video/quicktime' ? ['ftyp', 'moov', 'mdat', 'wide', 'free', 'skip', 'pnot'].includes(box)
     : type === 'video/webm' ? head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3 // cabeçalho EBML
     : magic.slice(0, 4) === 'GIF8';
-  if (!ok) throw new Error(type === 'video/mp4' ? 'MP4 inválido' : type === 'video/quicktime' ? 'MOV inválido' : type === 'video/webm' ? 'WebM inválido' : 'GIF inválido');
+  if (!ok) throw new Error(type === 'video/mp4' ? 'Invalid MP4' : type === 'video/quicktime' ? 'Invalid MOV' : type === 'video/webm' ? 'Invalid WebM' : 'Invalid GIF');
 }
 
 // Miniatura (primeiro quadro, JPEG de até 320 px) que vai dentro da mensagem cifrada, para mostrar o vídeo/GIF
@@ -269,7 +269,7 @@ export async function makeThumb(file) {
       v.src = url;
       await new Promise((resolve, reject) => {
         v.onloadeddata = resolve;
-        v.onerror = () => reject(new Error('vídeo ilegível'));
+        v.onerror = () => reject(new Error('unreadable video'));
         setTimeout(() => reject(new Error('tempo esgotado')), 10_000);
       });
       d = v.duration;
@@ -342,7 +342,7 @@ export async function decryptStream(body, { fid, key, size, onPlain, onProgress 
     if (done) break;
     let off = 0;
     while (off < value.length) {
-      if (i >= n) throw new Error('Arquivo maior que o esperado');
+      if (i >= n) throw new Error('File larger than expected');
       const take = Math.min(value.length - off, buf.length - filled);
       buf.set(value.subarray(off, off + take), filled);
       filled += take;
@@ -360,7 +360,7 @@ export async function decryptStream(body, { fid, key, size, onPlain, onProgress 
     }
     onProgress?.(got);
   }
-  if (i !== n) throw new Error('Arquivo incompleto');
+  if (i !== n) throw new Error('Incomplete file');
 }
 
 // Baixa o arquivo cifrado inteiro, decifra e devolve um Blob para tocar no app (até PLAY_LIMIT).
@@ -368,13 +368,13 @@ export async function fetchDecryptedBlob({ url, fid, key, size, mime, onProgress
   const res = await fetch(url);
   if (!res.ok) {
     const json = await res.json().catch(() => ({}));
-    throw new Error(json.error || 'Não foi possível baixar o arquivo');
+    throw new Error(json.error || 'Could not download the file');
   }
   const parts = [];
   try {
     await decryptStream(res.body, { fid, key, size, onPlain: (p) => { parts.push(p); }, onProgress });
   } catch (err) {
-    throw err.name === 'OperationError' ? new Error('Não foi possível decifrar (chave incorreta?)') : err;
+    throw err.name === 'OperationError' ? new Error('Could not decrypt (wrong key?)') : err;
   }
   return new Blob(parts, { type: mime });
 }
@@ -383,14 +383,14 @@ export async function fetchDecryptedBlob({ url, fid, key, size, mime, onProgress
 // sem nunca juntar o arquivo na memória.
 export async function saveFileStreaming({ url, fid, key, size, name }) {
   const reg = await navigator.serviceWorker?.ready;
-  if (!reg?.active) throw new Error('Este navegador não suporta o download de arquivos grandes');
+  if (!reg?.active) throw new Error('This browser does not support downloading large files');
   // após Ctrl+Shift+R a página fica fora do controle do service worker: o download passaria direto
   // pelo servidor e baixaria o index.html (~930 bytes) em vez do arquivo
-  if (!navigator.serviceWorker.controller) throw new Error('Recarregue a página normalmente (sem Ctrl+Shift+R) para baixar arquivos grandes');
+  if (!navigator.serviceWorker.controller) throw new Error('Reload the page normally (without Ctrl+Shift+R) to download large files');
   const id = crypto.randomUUID();
   await new Promise((resolve, reject) => {
     const ch = new MessageChannel();
-    const timer = setTimeout(() => reject(new Error('Serviço de download não respondeu')), 5000);
+    const timer = setTimeout(() => reject(new Error('Download service did not respond')), 5000);
     ch.port1.onmessage = () => { clearTimeout(timer); resolve(); };
     reg.active.postMessage({ type: 'dl-start', id, url: new URL(url, location.href).href, fid, key, size, name }, [ch.port2]);
   });

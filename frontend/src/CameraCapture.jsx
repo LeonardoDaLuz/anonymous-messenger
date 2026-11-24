@@ -30,7 +30,7 @@ export default function CameraCapture({ onCapture, onClose }) {
         if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') {
           try { s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing } }); if (!dead) setHasAudio(false); } catch (e2) { e = e2; }
         }
-        if (!s) { if (!dead) setError(e?.name === 'NotAllowedError' ? 'Permissão da câmera negada' : 'Não foi possível abrir a câmera'); return; }
+        if (!s) { if (!dead) setError(e?.name === 'NotAllowedError' ? 'Camera permission denied' : 'Could not open the camera'); return; }
       }
       if (dead) { s.getTracks().forEach((t) => t.stop()); return; }
       setMirror(s.getVideoTracks()[0]?.getSettings?.().facingMode !== 'environment'); // só a traseira não é espelhada (webcam de notebook não informa e é espelhada)
@@ -50,8 +50,8 @@ export default function CameraCapture({ onCapture, onClose }) {
     c.width = v.videoWidth; c.height = v.videoHeight;
     c.getContext('2d').drawImage(v, 0, 0);
     c.toBlob((b) => {
-      if (!b) return setError('Não foi possível tirar a foto');
-      const file = new File([b], 'foto.jpg', { type: 'image/jpeg' });
+      if (!b) return setError('Could not take the photo');
+      const file = new File([b], 'photo.jpg', { type: 'image/jpeg' });
       setShot({ file, url: URL.createObjectURL(file), kind: 'photo' });
     }, 'image/jpeg', 0.9);
   };
@@ -59,7 +59,7 @@ export default function CameraCapture({ onCapture, onClose }) {
   const startVideo = () => {
     if (!stream.current || rec.current) return;
     const pick = VIDEO_TYPES.find(([t]) => MediaRecorder.isTypeSupported(t));
-    if (!pick) return setError('Este navegador não grava vídeo');
+    if (!pick) return setError('This browser cannot record video');
     const mr = new MediaRecorder(stream.current, { mimeType: pick[0], videoBitsPerSecond: 2_500_000, audioBitsPerSecond: 64_000 });
     const r = { mr, chunks: [], started: Date.now(), cancelled: false, timer: null };
     rec.current = r;
@@ -84,31 +84,31 @@ export default function CameraCapture({ onCapture, onClose }) {
   const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
   return (
-    <div className="camera" role="dialog" aria-label="Câmera">
+    <div className="camera" role="dialog" aria-label="Camera">
       <div className="camera-stage">
         {shot ? (
-          shot.kind === 'photo' ? <img src={shot.url} alt="Foto tirada" /> : <video src={shot.url} controls playsInline autoPlay loop />
+          shot.kind === 'photo' ? <img src={shot.url} alt="Photo taken" /> : <video src={shot.url} controls playsInline autoPlay loop />
         ) : (
           <video ref={video} className={mirror ? 'mirror' : ''} muted playsInline autoPlay />
         )}
         {error && <p className="camera-error">{error}</p>}
         {recording && <span className="camera-rec"><i /> {fmt(recording.seconds)}</span>}
-        {!shot && !hasAudio && mode === 'video' && <span className="camera-warn">Sem microfone: o vídeo vai sem som</span>}
+        {!shot && !hasAudio && mode === 'video' && <span className="camera-warn">No microphone: the video will have no sound</span>}
       </div>
       {shot ? (
         <div className="camera-bar">
-          <button type="button" className="secondary" onClick={() => setShot(null)}>↺ Refazer</button>
-          <button type="button" onClick={() => onCapture(shot.file)}>Enviar ➤</button>
+          <button type="button" className="secondary" onClick={() => setShot(null)}>↺ Retake</button>
+          <button type="button" onClick={() => onCapture(shot.file)}>Send ➤</button>
         </div>
       ) : (
         <div className="camera-bar">
           <button type="button" className="secondary" onClick={close}>✕</button>
           <div className="camera-modes" role="tablist">
-            <button type="button" role="tab" aria-selected={mode === 'photo'} className={mode === 'photo' ? 'on' : ''} disabled={!!recording} onClick={() => setMode('photo')}>Foto</button>
-            <button type="button" role="tab" aria-selected={mode === 'video'} className={mode === 'video' ? 'on' : ''} disabled={!!recording} onClick={() => setMode('video')}>Vídeo</button>
+            <button type="button" role="tab" aria-selected={mode === 'photo'} className={mode === 'photo' ? 'on' : ''} disabled={!!recording} onClick={() => setMode('photo')}>Photo</button>
+            <button type="button" role="tab" aria-selected={mode === 'video'} className={mode === 'video' ? 'on' : ''} disabled={!!recording} onClick={() => setMode('video')}>Video</button>
           </div>
-          <button type="button" className={`camera-shutter${mode === 'video' ? ' video' : ''}${recording ? ' on' : ''}`} aria-label={mode === 'photo' ? 'Tirar foto' : recording ? 'Parar gravação' : 'Gravar vídeo'} disabled={!ready} onClick={shutter} />
-          <button type="button" className="secondary" title="Trocar de câmera" aria-label="Trocar de câmera" disabled={!!recording} onClick={() => setFacing((f) => (f === 'user' ? 'environment' : 'user'))}>🔄</button>
+          <button type="button" className={`camera-shutter${mode === 'video' ? ' video' : ''}${recording ? ' on' : ''}`} aria-label={mode === 'photo' ? 'Take photo' : recording ? 'Stop recording' : 'Record video'} disabled={!ready} onClick={shutter} />
+          <button type="button" className="secondary" title="Switch camera" aria-label="Switch camera" disabled={!!recording} onClick={() => setFacing((f) => (f === 'user' ? 'environment' : 'user'))}>🔄</button>
         </div>
       )}
     </div>

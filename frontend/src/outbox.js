@@ -73,7 +73,7 @@ async function attempt(it) {
     const expired = Date.now() - it.createdAt > MAX_AGE_MS;
     if ((err.status && !RETRIABLE.has(err.status)) || expired) {
       it.state = 'failed';
-      it.error = expired ? 'Não foi possível enviar em 7 dias' : err.message;
+      it.error = expired ? 'Could not send within 7 days' : err.message;
       waiters.get(it.cid)?.reject(err); waiters.delete(it.cid);
     } else {
       it.state = 'waiting';
@@ -98,7 +98,7 @@ export const outbox = {
     try { saved = (await run('readonly', (s) => s.index('me').getAll(login))) || []; } catch {}
     if (me !== login) return;
     for (const it of saved) {
-      if (Date.now() - it.createdAt > MAX_AGE_MS && it.state !== 'failed') { it.state = 'failed'; it.error = 'Não foi possível enviar em 7 dias'; persist(it); }
+      if (Date.now() - it.createdAt > MAX_AGE_MS && it.state !== 'failed') { it.state = 'failed'; it.error = 'Could not send within 7 days'; persist(it); }
       if (it.state === 'sending' || it.state === 'queued') { it.state = 'waiting'; it.nextAt = Date.now(); }
       items.set(it.cid, it);
     }

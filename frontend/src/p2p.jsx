@@ -3,7 +3,7 @@ import { api } from './api.js';
 
 // Envio direto de arquivos (P2P) por WebRTC DataChannel: o arquivo vai de um navegador ao outro sem passar
 // pelo servidor, que só repassa a sinalização (POST /api/p2p/:friend). O DTLS do WebRTC cifra o canal.
-// Em "Minhas notas" (peer = você) a oferta chega aos seus outros aparelhos e vale o primeiro que aceitar.
+// Em "My notes" (peer = você) a oferta chega aos seus outros aparelhos e vale o primeiro que aceitar.
 // Cada aba tem um `dev` aleatório para separar os aparelhos e ignorar o próprio eco.
 const CHUNK = 16 * 1024;
 const HIGH_WATER = 1024 * 1024;
@@ -77,7 +77,7 @@ export function useP2P(me) {
     };
     pc.onconnectionstatechange = () => {
       if (['failed', 'disconnected', 'closed'].includes(pc.connectionState) && tr.current.has(t.id) && s.status !== 'finishing') {
-        fail(t.id, pc.connectionState === 'failed' ? `Não foi possível conectar direto (rede restritiva?) [locais: ${JSON.stringify(s.diag.local)}, recebidos: ${s.diag.remote}]` : 'Conexão perdida');
+        fail(t.id, pc.connectionState === 'failed' ? `Could not connect directly (restrictive network?) [local: ${JSON.stringify(s.diag.local)}, received: ${s.diag.remote}]` : 'Connection lost');
       }
     };
     return pc;
@@ -87,7 +87,7 @@ export function useP2P(me) {
   const sendFile = useCallback(async (peer, file) => {
     const t = { id: rid(), peer, dir: 'out', name: file.name, size: file.size, status: 'waiting', progress: 0 };
     setList((l) => [...l, t]);
-    const s = { t, file, status: 'waiting', timer: setTimeout(() => { send(t, 'cancel'); fail(t.id, 'Ninguém aceitou'); }, OFFER_TIMEOUT_MS) };
+    const s = { t, file, status: 'waiting', timer: setTimeout(() => { send(t, 'cancel'); fail(t.id, 'Nobody accepted'); }, OFFER_TIMEOUT_MS) };
     tr.current.set(t.id, s);
     await send(t, 'offer', { data: { name: file.name, size: file.size, mime: file.type } });
   }, [fail]);
@@ -111,7 +111,7 @@ export function useP2P(me) {
         }
         s.status = 'finishing';
         upd(t.id, { progress: 1 });
-      } catch { fail(t.id, 'Falha ao enviar'); }
+      } catch { fail(t.id, 'Failed to send'); }
     };
     dc.onmessage = (e) => { // o receptor confirma que gravou tudo
       if (typeof e.data === 'string' && e.data === 'ok') finish(t.id);
@@ -178,7 +178,7 @@ export function useP2P(me) {
           dc.send('ok');
           setTimeout(() => finish(t.id), 500);
         }
-      } catch { fail(t.id, 'Falha ao gravar o arquivo'); }
+      } catch { fail(t.id, 'Failed to write the file'); }
     };
   };
 
@@ -192,7 +192,7 @@ export function useP2P(me) {
     try {
       if (type === 'offer') {
         if (s) return;
-        const t = { id, peer, dir: 'in', name: String(data?.name ?? 'arquivo').slice(0, 200), size: Number(data?.size) || 0, status: 'offered', progress: 0 };
+        const t = { id, peer, dir: 'in', name: String(data?.name ?? 'file').slice(0, 200), size: Number(data?.size) || 0, status: 'offered', progress: 0 };
         const st = { t, timer: setTimeout(() => { close(id); drop(id); }, OFFER_TIMEOUT_MS) };
         tr.current.set(id, st);
         setList((l) => [...l, t]);
@@ -203,9 +203,9 @@ export function useP2P(me) {
       } else if (type === 'accept' && s && !s.file) { // outro aparelho meu aceitou antes: some daqui
         close(id); drop(id);
       } else if (type === 'reject' && s?.file) {
-        fail(id, `${peer === me ? 'O outro aparelho' : peer} recusou`);
+        fail(id, `${peer === me ? 'The other device' : peer} declined`);
       } else if (type === 'cancel' && s) {
-        close(id); upd(id, { status: 'error', error: 'Cancelado' }); setTimeout(() => drop(id), 4000);
+        close(id); upd(id, { status: 'error', error: 'Canceled' }); setTimeout(() => drop(id), 4000);
       } else if (type === 'sdp' && s && !s.file) {
         const t = { id, peer };
         const pc = makePc(t, s, from);
@@ -224,7 +224,7 @@ export function useP2P(me) {
         else if (s.file) (s.pending ??= []).push(data);
         else (s.early ??= []).push(data);
       }
-    } catch { fail(id, 'Falha na conexão'); }
+    } catch { fail(id, 'Connection failed'); }
   }, [me]);
 
   useEffect(() => () => { [...tr.current.keys()].forEach(close); }, [close]);
@@ -241,28 +241,28 @@ export function P2PPanel({ me, transfers, onAccept, onReject, onCancel }) {
   return (
     <div className="p2p-panel">
       {transfers.map((t) => {
-        const who = t.peer === me ? 'Minhas notas' : t.peer;
+        const who = t.peer === me ? 'My notes' : t.peer;
         return (
           <div key={t.id} className={`p2p-item ${t.status}`}>
             <div className="p2p-title">
-              {t.dir === 'in' ? `📥 ${who} quer enviar` : `📤 Enviando para ${who}`}
+              {t.dir === 'in' ? `📥 ${who} wants to send` : `📤 Sending to ${who}`}
               <b title={t.name}>{t.name}</b> <small>{fmtSize(t.size)}</small>
             </div>
             {t.status === 'offered' && (
               <div className="p2p-actions">
-                <button type="button" onClick={() => onAccept(t.id)}>Aceitar</button>
-                <button type="button" className="secondary" onClick={() => onReject(t.id)}>Recusar</button>
+                <button type="button" onClick={() => onAccept(t.id)}>Accept</button>
+                <button type="button" className="secondary" onClick={() => onReject(t.id)}>Decline</button>
               </div>
             )}
-            {t.status === 'waiting' && <div className="p2p-actions"><span>Aguardando aceitar…</span><button type="button" className="secondary" onClick={() => onCancel(t.id)}>Cancelar</button></div>}
+            {t.status === 'waiting' && <div className="p2p-actions"><span>Waiting for acceptance…</span><button type="button" className="secondary" onClick={() => onCancel(t.id)}>Cancel</button></div>}
             {(t.status === 'connecting' || t.status === 'active') && (
               <div className="p2p-actions">
                 <progress value={t.progress} max="1" />
-                <small className="p2p-rate">{t.status === 'active' && t.rate > 0 ? `${Math.round(t.progress * 100)}% · ${fmtRate(t.rate)} · ${fmtEta((t.size * (1 - t.progress)) / t.rate)}` : 'conectando…'}</small>
-                <button type="button" className="secondary" onClick={() => onCancel(t.id)}>Cancelar</button>
+                <small className="p2p-rate">{t.status === 'active' && t.rate > 0 ? `${Math.round(t.progress * 100)}% · ${fmtRate(t.rate)} · ${fmtEta((t.size * (1 - t.progress)) / t.rate)}` : 'connecting…'}</small>
+                <button type="button" className="secondary" onClick={() => onCancel(t.id)}>Cancel</button>
               </div>
             )}
-            {t.status === 'done' && <div className="p2p-actions"><span>✅ Concluído</span></div>}
+            {t.status === 'done' && <div className="p2p-actions"><span>✅ Done</span></div>}
             {t.status === 'error' && <div className="p2p-actions"><span>⚠️ {t.error}</span></div>}
           </div>
         );

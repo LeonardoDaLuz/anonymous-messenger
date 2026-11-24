@@ -80,7 +80,7 @@ function ForwardDialog({ friends, servers, me, labels, onCancel, onSend }) {
   const [picked, setPicked] = useState([]);
   const [busy, setBusy] = useState(null); // { key: % } enquanto envia
   const items = [
-    { key: me, name: '📝 Minhas notas' },
+    { key: me, name: '📝 My notes' },
     ...friends.map((f) => ({ key: f, name: labels[f] ? `${labels[f]} · ${f}` : f })),
     ...(servers ?? []).map((s) => ({ key: serverKey(s.id), name: `# ${s.name}` })),
   ].filter((i) => i.name.toLowerCase().includes(q.trim().toLowerCase()));
@@ -93,9 +93,9 @@ function ForwardDialog({ friends, servers, me, labels, onCancel, onSend }) {
   const go = () => { setBusy({}); onSend(picked, (k, p) => setBusy((b) => ({ ...b, [k]: p }))); };
   return (
     <div className="share-overlay" onClick={() => !busy && onCancel()}>
-      <div className="share-box forward-box" role="dialog" aria-label="Encaminhar mensagem" onClick={(e) => e.stopPropagation()}>
-        <h3>Encaminhar para…</h3>
-        <input type="search" autoFocus placeholder="Buscar conversa" value={q} onChange={(e) => setQ(e.target.value)} disabled={!!busy} />
+      <div className="share-box forward-box" role="dialog" aria-label="Forward message" onClick={(e) => e.stopPropagation()}>
+        <h3>Forward to…</h3>
+        <input type="search" autoFocus placeholder="Search conversation" value={q} onChange={(e) => setQ(e.target.value)} disabled={!!busy} />
         <ul className="forward-list">
           {items.map((i) => (
             <li key={i.key} onClick={() => !busy && toggle(i.key)}>
@@ -103,11 +103,11 @@ function ForwardDialog({ friends, servers, me, labels, onCancel, onSend }) {
               {busy && picked.includes(i.key) && <small>{busy[i.key] != null ? `${busy[i.key]}%` : '…'}</small>}
             </li>
           ))}
-          {!items.length && <li className="share-what">Nada encontrado</li>}
+          {!items.length && <li className="share-what">Nothing found</li>}
         </ul>
         <div className="paste-actions">
-          <button type="button" className="secondary" onClick={onCancel} disabled={!!busy}>Cancelar</button>
-          <button type="button" onClick={go} disabled={!picked.length || !!busy}>{busy ? 'Encaminhando…' : `Encaminhar${picked.length ? ` (${picked.length})` : ''} ➤`}</button>
+          <button type="button" className="secondary" onClick={onCancel} disabled={!!busy}>Cancel</button>
+          <button type="button" onClick={go} disabled={!picked.length || !!busy}>{busy ? 'Forwarding…' : `Forward${picked.length ? ` (${picked.length})` : ''} ➤`}</button>
         </div>
       </div>
     </div>
@@ -116,9 +116,9 @@ function ForwardDialog({ friends, servers, me, labels, onCancel, onSend }) {
 
 // Níveis de reconhecimento do Whisper (escolhidos por conversa): mais preciso = mais lento (a transcrição roda em CPU).
 const WHISPER_LEVELS = [
-  { id: 'normal', name: 'Rápido (padrão)', info: 'O mais rápido; bom para áudios claros.' },
-  { id: 'alto', name: 'Alto', info: 'Mais fiel, com um pouco mais de tempo de espera.' },
-  { id: 'maximo', name: 'Máximo', info: 'Modelo maior: o mais preciso, mas pode levar vários minutos em áudios longos.' },
+  { id: 'normal', name: 'Fast (default)', info: 'The fastest; good for clear audio.' },
+  { id: 'alto', name: 'High', info: 'More accurate, with a bit more waiting time.' },
+  { id: 'maximo', name: 'Maximum', info: 'Larger model: the most accurate, but it can take several minutes on long audio.' },
 ];
 
 // Escolha do nível para refazer a transcrição de um áudio.
@@ -130,17 +130,17 @@ function ReprocessDialog({ current, onPick, onCancel }) {
   }, []);
   return (
     <div className="share-overlay" onClick={onCancel}>
-      <div className="share-box" role="dialog" aria-label="Reprocessar transcrição" onClick={(e) => e.stopPropagation()}>
-        <h3>Reprocessar a transcrição</h3>
-        <p className="share-what">Escolha a qualidade. Níveis maiores demoram mais, e o texto atual é substituído quando terminar.</p>
+      <div className="share-box" role="dialog" aria-label="Reprocess transcript" onClick={(e) => e.stopPropagation()}>
+        <h3>Reprocess the transcript</h3>
+        <p className="share-what">Choose the quality. Higher levels take longer, and the current text is replaced when it finishes.</p>
         <ul className="forward-list">
           {WHISPER_LEVELS.map((l) => (
             <li key={l.id} onClick={() => onPick(l.id)}>
-              <span><b>{l.name}</b>{l.id === current && ' · nível desta conversa'}<br /><small>{l.info}</small></span>
+              <span><b>{l.name}</b>{l.id === current && ' · this conversation\'s level'}<br /><small>{l.info}</small></span>
             </li>
           ))}
         </ul>
-        <div className="paste-actions"><button type="button" className="secondary" onClick={onCancel}>Cancelar</button></div>
+        <div className="paste-actions"><button type="button" className="secondary" onClick={onCancel}>Cancel</button></div>
       </div>
     </div>
   );
@@ -154,17 +154,17 @@ function SendStatus({ item }) {
     return (
       <small className="send-status failed" role="status">
         ❌ Não foi possível enviar{item.error ? ` (${item.error})` : ''}
-        <button type="button" className="link" onClick={() => outbox.retryNow(item.cid)}>Tentar de novo</button>
-        <button type="button" className="link" onClick={() => outbox.cancel(item.cid)}>Descartar</button>
+        <button type="button" className="link" onClick={() => outbox.retryNow(item.cid)}>Try again</button>
+        <button type="button" className="link" onClick={() => outbox.cancel(item.cid)}>Discard</button>
       </small>
     );
   }
   if (item.state === 'waiting') {
     return (
       <small className="send-status waiting" role="status">
-        ⏳ Sem conexão com o servidor: nova tentativa em {fmt(secs)}{item.attempts > 1 ? ` · tentativa ${item.attempts + 1}` : ''}
-        <button type="button" className="link" onClick={() => outbox.retryNow(item.cid)}>Tentar agora</button>
-        <button type="button" className="link" onClick={() => outbox.cancel(item.cid)}>Cancelar</button>
+        ⏳ No connection to the server: retrying in {fmt(secs)}{item.attempts > 1 ? ` · attempt ${item.attempts + 1}` : ''}
+        <button type="button" className="link" onClick={() => outbox.retryNow(item.cid)}>Try now</button>
+        <button type="button" className="link" onClick={() => outbox.cancel(item.cid)}>Cancel</button>
       </small>
     );
   }
@@ -183,12 +183,12 @@ function PasteConfirm({ file, onSend, onCancel }) {
   const isImg = file.type.startsWith('image/'), isVid = file.type.startsWith('video/');
   return (
     <div className="share-overlay paste-overlay" onClick={onCancel}>
-      <div className="share-box paste-confirm" role="dialog" aria-label="Enviar o que foi colado?" onClick={(e) => e.stopPropagation()}>
-        <h3>Enviar o que você colou?</h3>
-        {isImg ? <img src={url} alt="Prévia da imagem colada" /> : isVid ? <video src={url} controls muted playsInline /> : <p className="share-what">📎 {file.name || 'arquivo'} · {fmtSize(file.size)}</p>}
+      <div className="share-box paste-confirm" role="dialog" aria-label="Send what was pasted?" onClick={(e) => e.stopPropagation()}>
+        <h3>Send what you pasted?</h3>
+        {isImg ? <img src={url} alt="Preview of the pasted image" /> : isVid ? <video src={url} controls muted playsInline /> : <p className="share-what">📎 {file.name || 'file'} · {fmtSize(file.size)}</p>}
         <div className="paste-actions">
-          <button type="button" className="secondary" onClick={onCancel}>Cancelar</button>
-          <button type="button" autoFocus onClick={onSend}>Enviar ➤</button>
+          <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
+          <button type="button" autoFocus onClick={onSend}>Send ➤</button>
         </div>
       </div>
     </div>
@@ -198,16 +198,16 @@ function PasteConfirm({ file, onSend, onCancel }) {
 // Este aparelho é um celular/tablet? (o servidor mostra o ícone de celular aos amigos quando você só está online assim)
 const isMobileDevice = () => navigator.userAgentData?.mobile ?? (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 const PhoneIcon = () => (
-  <svg className="phone-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Online no celular">
-    <title>Online no celular</title>
+  <svg className="phone-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Online on mobile">
+    <title>Online on mobile</title>
     <rect x="7" y="2.5" width="10" height="19" rx="2" />
     <path d="M11 18.5h2" />
   </svg>
 );
 // "Está olhando esta conversa agora": o amigo está com a janela em foco e a conversa com você aberta.
 const EyeIcon = () => (
-  <svg className="eye-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Olhando esta conversa agora">
-    <title>Olhando esta conversa agora</title>
+  <svg className="eye-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Looking at this conversation now">
+    <title>Looking at this conversation now</title>
     <path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z" />
     <circle cx="12" cy="12" r="3" />
   </svg>
@@ -218,7 +218,7 @@ const Icon = ({ name }) => <svg className="ico" viewBox="0 0 24 24" aria-hidden=
 function stamp(ts) {
   const d = new Date(ts);
   const clock = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return d.toDateString() === new Date().toDateString() ? `Hoje às ${clock}` : `${d.toLocaleDateString()} ${clock}`;
+  return d.toDateString() === new Date().toDateString() ? `Today at ${clock}` : `${d.toLocaleDateString()} ${clock}`;
 }
 const GROUP_MS = 5 * 60 * 1000; // mensagens seguidas do mesmo autor dentro disso ficam agrupadas
 
@@ -238,7 +238,7 @@ function AuthScreen({ onAuth }) {
     setUnverifiedEmail('');
     try {
       if (mode === 'register') {
-        if (password.length < 6) throw new Error('A senha deve ter no mínimo 6 caracteres');
+        if (password.length < 6) throw new Error('The password must be at least 6 characters');
         await api.register(login, email, password);
         setMode('pending');
       } else {
@@ -255,7 +255,7 @@ function AuthScreen({ onAuth }) {
     setInfo('');
     try {
       await api.resendConfirmation(to);
-      setInfo('Se o e-mail existir e não estiver confirmado, enviamos um novo link.');
+      setInfo('If the email exists and is not confirmed, we sent a new link.');
     } catch (err) {
       setError(err.message);
     }
@@ -267,7 +267,7 @@ function AuthScreen({ onAuth }) {
     setInfo('');
     try {
       await api.forgotPassword(email);
-      setInfo('Se esse e-mail estiver cadastrado, enviamos um link para criar uma nova senha (veja também o spam).');
+      setInfo('If this email is registered, we sent a link to create a new password (check your spam too).');
     } catch (err) {
       setError(err.message);
     }
@@ -276,12 +276,12 @@ function AuthScreen({ onAuth }) {
   if (mode === 'forgot') {
     return (
       <form className="auth" onSubmit={sendReset}>
-        <h1>Recuperar senha</h1>
-        <input placeholder="E-mail da conta" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+        <h1>Recover password</h1>
+        <input placeholder="Account email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
         {error && <p className="error">{error}</p>}
         {info && <p>{info}</p>}
-        <button type="submit">Enviar link</button>
-        <button type="button" className="link" onClick={() => { setMode('login'); setError(''); setInfo(''); }}>Voltar</button>
+        <button type="submit">Send link</button>
+        <button type="button" className="link" onClick={() => { setMode('login'); setError(''); setInfo(''); }}>Back</button>
       </form>
     );
   }
@@ -289,13 +289,13 @@ function AuthScreen({ onAuth }) {
   if (mode === 'pending') {
     return (
       <div className="auth">
-        <h1>Confirme seu e-mail</h1>
-        <p>Enviamos um link de confirmação para <b>{email}</b>. Abra-o para ativar a conta e entrar automaticamente.</p>
-        <p className="hint">Pode levar alguns minutos e cair na caixa de spam.</p>
+        <h1>Confirm your email</h1>
+        <p>We sent a confirmation link to  <b>{email}</b>. Open it to activate the account and sign in automatically.</p>
+        <p className="hint">It may take a few minutes and land in the spam folder.</p>
         {info && <p>{info}</p>}
         {error && <p className="error">{error}</p>}
-        <button type="button" onClick={() => resend(email)}>Reenviar e-mail</button>
-        <button type="button" className="link" onClick={() => { setMode('login'); setError(''); setInfo(''); }}>Voltar</button>
+        <button type="button" onClick={() => resend(email)}>Resend email</button>
+        <button type="button" className="link" onClick={() => { setMode('login'); setError(''); setInfo(''); }}>Back</button>
       </div>
     );
   }
@@ -304,22 +304,22 @@ function AuthScreen({ onAuth }) {
     <form className="auth" onSubmit={submit}>
       <h1>Anonymous Messenger</h1>
       <input
-        placeholder={mode === 'login' ? 'E-mail ou usuário' : 'Nome de usuário'}
+        placeholder={mode === 'login' ? 'Email or username' : 'Username'}
         value={login}
         onChange={(e) => setLogin(e.target.value)}
         autoFocus
       />
       {mode === 'register' && (
-        <input placeholder="E-mail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
       )}
-      <input placeholder="Senha" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+      <input placeholder="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
       {error && <p className="error">{error}</p>}
       {info && <p>{info}</p>}
-      {unverifiedEmail && <button type="button" className="link" onClick={() => resend(unverifiedEmail)}>Reenviar e-mail de confirmação</button>}
-      <button type="submit">{mode === 'login' ? 'Entrar' : 'Criar conta'}</button>
-      {mode === 'login' && <button type="button" className="link" onClick={() => { setMode('forgot'); setError(''); setInfo(''); }}>Esqueci a senha</button>}
+      {unverifiedEmail && <button type="button" className="link" onClick={() => resend(unverifiedEmail)}>Resend confirmation email</button>}
+      <button type="submit">{mode === 'login' ? 'Sign in' : 'Create account'}</button>
+      {mode === 'login' && <button type="button" className="link" onClick={() => { setMode('forgot'); setError(''); setInfo(''); }}>Forgot password</button>}
       <button type="button" className="link" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); }}>
-        {mode === 'login' ? 'Cadastrar' : 'Já tenho conta'}
+        {mode === 'login' ? 'Sign up' : 'I already have an account'}
       </button>
     </form>
   );
@@ -384,7 +384,7 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom, extra }) {
       if (out) {
         try {
           const res = await fetch(conv.fileUrl(f.id));
-          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Não foi possível baixar o arquivo');
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not download the file');
           await decryptStream(res.body, {
             fid: f.id, key, size: f.size,
             onPlain: (p) => out.write(p),
@@ -453,7 +453,7 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom, extra }) {
           <span className="play">{busy ? `${pct}%` : canPlay ? '▶' : '⬇'}</span>
           <span className="meta">{f.duration ? `${fmtDur(f.duration)} · ` : ''}{fmtSize(f.size)}</span>
         </button>
-        {unplayable && <small className="hint">Este navegador não consegue mostrar a imagem deste vídeo (quase sempre é HEVC/H.265, comum em vídeos de iPhone); baixe para assistir em outro player.</small>}
+        {unplayable && <small className="hint">This browser cannot display the picture of this video (almost always HEVC/H.265, common in iPhone videos); download it to watch in another player.</small>}
         {!f.playable && <small className="hint">Grande demais para tocar aqui (máx. {fmtSize(200 * 1024 * 1024)}); baixa já decifrado.</small>}
         {error && <small className="error">{error}</small>}
       </div>
@@ -462,17 +462,17 @@ function FileMedia({ media, conv, secret, saltA, saltB, onZoom, extra }) {
   return (
     <div className="file-card">
       <span>{icon} {f.name} · {fmtSize(f.size)}</span>
-      {unplayable && <small>Este navegador não consegue mostrar a imagem deste vídeo (quase sempre é HEVC/H.265, comum em vídeos de iPhone); baixe para assistir em outro player.</small>}
+      {unplayable && <small>This browser cannot display the picture of this video (almost always HEVC/H.265, common in iPhone videos); download it to watch in another player.</small>}
       {canPlay ? (
         <button type="button" disabled={busy} onClick={load}>
-          {busy ? `Baixando… ${Math.min(100, Math.floor((loaded / f.size) * 100))}%` : `▶ Carregar ${isVideoMime(f.mime) ? 'vídeo' : 'GIF'}`}
+          {busy ? `Downloading… ${Math.min(100, Math.floor((loaded / f.size) * 100))}%` : `▶ Load ${isVideoMime(f.mime) ? 'video' : 'GIF'}`}
         </button>
       ) : (
         <>
           {!f.generic && !f.playable && <small>Grande demais para tocar aqui (máx. {fmtSize(200 * 1024 * 1024)}). É baixado já decifrado.</small>}
           <div className="file-actions">
             {extra}
-            <button type="button" disabled={busy} onClick={save}>{busy ? `Baixando… ${pct}%` : '⬇ Baixar'}</button>
+            <button type="button" disabled={busy} onClick={save}>{busy ? `Downloading… ${pct}%` : '⬇ Download'}</button>
           </div>
         </>
       )}
@@ -502,7 +502,7 @@ function EpubCard({ media, conv, secret, saltA, saltB, onZoom }) {
   const [pct, setPct] = useState(0);
   const [error, setError] = useState('');
   const read = async () => {
-    if (!secret) return setError('Informe a chave da conversa para abrir');
+    if (!secret) return setError('Enter the conversation key to open');
     setError('');
     try {
       if (!blobRef.current) {
@@ -521,7 +521,7 @@ function EpubCard({ media, conv, secret, saltA, saltB, onZoom }) {
     <div>
       <FileMedia
         media={media} conv={conv} secret={secret} saltA={saltA} saltB={saltB} onZoom={onZoom}
-        extra={<button type="button" className="epub-read" disabled={busy} onClick={read}>{busy ? `Abrindo… ${pct}%` : '📖 Ler'}</button>}
+        extra={<button type="button" className="epub-read" disabled={busy} onClick={read}>{busy ? `Opening… ${pct}%` : '📖 Read'}</button>}
       />
       {error && <small className="error">{error}</small>}
     </div>
@@ -583,8 +583,8 @@ function HtmlPreview({ media, conv, secret, saltA, saltB }) {
       )}
       <div className="bar">
         <span>📄 {f.name}</span>
-        {html === null && !error && (go ? <small>Carregando…</small> : <button type="button" className="link" onClick={() => setGo(true)}>▶ Mostrar HTML ({fmtSize(f.size)})</button>)}
-        {html !== null && <button type="button" className="link" onClick={download}>⬇ Baixar</button>}
+        {html === null && !error && (go ? <small>Loading…</small> : <button type="button" className="link" onClick={() => setGo(true)}>▶ Mostrar HTML ({fmtSize(f.size)})</button>)}
+        {html !== null && <button type="button" className="link" onClick={download}>⬇ Download</button>}
       </div>
       {error && <small className="error">{error}</small>}
     </div>
@@ -599,7 +599,7 @@ function ResetPassword({ token, onAuth }) {
     e.preventDefault();
     setError('');
     try {
-      if (password.length < 6) throw new Error('A senha deve ter no mínimo 6 caracteres');
+      if (password.length < 6) throw new Error('The password must be at least 6 characters');
       const res = await api.resetPassword(token, password);
       history.replaceState(null, '', import.meta.env.BASE_URL);
       onAuth(res.login);
@@ -609,11 +609,11 @@ function ResetPassword({ token, onAuth }) {
   };
   return (
     <form className="auth" onSubmit={submit}>
-      <h1>Nova senha</h1>
-      <input placeholder="Nova senha" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
+      <h1>New password</h1>
+      <input placeholder="New password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
       {error && <p className="error">{error}</p>}
-      <button type="submit">Salvar e entrar</button>
-      <button type="button" className="link" onClick={() => { history.replaceState(null, '', import.meta.env.BASE_URL); location.reload(); }}>Cancelar</button>
+      <button type="submit">Save and sign in</button>
+      <button type="button" className="link" onClick={() => { history.replaceState(null, '', import.meta.env.BASE_URL); location.reload(); }}>Cancel</button>
     </form>
   );
 }
@@ -637,13 +637,13 @@ function ConfirmEmail({ token, onAuth }) {
   return (
     <div className="auth">
       <h1>Anonymous Messenger</h1>
-      {state === 'loading' && <p>Confirmando e-mail…</p>}
-      {state === 'ok' && <p>E-mail confirmado! Entrando…</p>}
+      {state === 'loading' && <p>Confirming email…</p>}
+      {state === 'ok' && <p>Email confirmed! Signing in…</p>}
       {state === 'error' && (
         <>
           <p className="error">{message}</p>
           <button type="button" onClick={() => { history.replaceState(null, '', import.meta.env.BASE_URL); location.reload(); }}>
-            Ir para o login
+            Go to sign in
           </button>
         </>
       )}
@@ -652,12 +652,12 @@ function ConfirmEmail({ token, onAuth }) {
 }
 
 // YouTube e posts do X são carregados direto ao exibir a mensagem (o provedor vê o IP de quem lê).
-// Botão "Baixar o vídeo" no painel de ações do balão (mensagens com link do YouTube, X/Twitter ou Instagram) e o aviso embaixo da mensagem
+// Botão "Download the video" no painel de ações do balão (mensagens com link do YouTube, X/Twitter ou Instagram) e o aviso embaixo da mensagem
 function DlButton({ url }) {
   const st = useDownloadState(url);
   const working = st.phase === 'working' || st.phase === 'choose';
   return (
-    <button type="button" title={working ? 'Preparando o download…' : 'Baixar o vídeo (MP4)'} aria-label="Baixar o vídeo" disabled={working} onClick={() => downloadFromLink(url)}>
+    <button type="button" title={working ? 'Preparing the download…' : 'Download the video (MP4)'} aria-label="Download the video" disabled={working} onClick={() => downloadFromLink(url)}>
       {working ? <i className="reproc-spinner" /> : <Icon name="download" />}
     </button>
   );
@@ -674,17 +674,17 @@ function YtAudioDialog() {
   if (!c) return null;
   return (
     <div className="share-overlay" onClick={() => chooseAudio(c.url, null)}>
-      <div className="share-box" role="dialog" aria-label="Idioma do áudio" onClick={(e) => e.stopPropagation()}>
-        <h3>Em qual idioma baixar o áudio?</h3>
+      <div className="share-box" role="dialog" aria-label="Audio language" onClick={(e) => e.stopPropagation()}>
+        <h3>Which language should the audio be downloaded in?</h3>
         <p className="share-what">{c.name}</p>
         <ul className="forward-list">
           {c.audios.map((a, i) => (
             <li key={a.key} onClick={() => chooseAudio(c.url, a.key)}>
-              <span><b>{a.label}</b>{i === 0 && ' · sugerido'}</span>
+              <span><b>{a.label}</b>{i === 0 && ' · suggested'}</span>
             </li>
           ))}
         </ul>
-        <div className="paste-actions"><button type="button" className="secondary" onClick={() => chooseAudio(c.url, null)}>Cancelar</button></div>
+        <div className="paste-actions"><button type="button" className="secondary" onClick={() => chooseAudio(c.url, null)}>Cancel</button></div>
       </div>
     </div>
   );
@@ -710,7 +710,7 @@ function EmbedCard({ embed }) {
     <iframe
       className={`embed ${tweet ? 'tweet' : insta ? 'insta' : trello ? `trello trello-${embed.type}` : 'yt'}`}
       src={src}
-      title={tweet ? 'Post do X/Twitter' : insta ? 'Post do Instagram' : trello ? 'Trello' : 'Vídeo do YouTube'}
+      title={tweet ? 'X/Twitter post' : insta ? 'Instagram post' : trello ? 'Trello' : 'YouTube video'}
       loading="lazy"
       allow={tweet || insta || trello ? '' : 'encrypted-media; picture-in-picture; fullscreen'}
       allowFullScreen={!tweet && !insta && !trello}
@@ -861,13 +861,13 @@ function VoiceMessage({ media, pending }) {
   return (
     <div className="voice" data-sound={media.sound ? 1 : undefined}>
       <div className="voice-play">
-        <button type="button" className="play" onClick={toggle} aria-label={on ? 'Pausar áudio' : 'Tocar áudio'}>
+        <button type="button" className="play" onClick={toggle} aria-label={on ? 'Pause audio' : 'Play audio'}>
           {on ? '⏸' : '▶'}
         </button>
         <span className="dur">{fmtDuration(duration)}</span>
-        {!media.sound && <button type="button" className="speed" onClick={cycleSpeed} aria-label="Velocidade do áudio" title="Velocidade">{speed}x</button>}
+        {!media.sound && <button type="button" className="speed" onClick={cycleSpeed} aria-label="Audio speed" title="Speed">{speed}x</button>}
       </div>
-      {pending && media.transcript && <small className="voice-reproc" role="status"><i className="reproc-spinner" /> Reprocessando a transcrição…</small>}
+      {pending && media.transcript && <small className="voice-reproc" role="status"><i className="reproc-spinner" /> Reprocessing the transcript…</small>}
       <p className={`voice-text ${media.transcript ? '' : 'none'}${pending && media.transcript ? ' reprocessing' : ''}`}>
         {media.segments ? words.map(({ w, start }, i) => (
           <span
@@ -876,7 +876,7 @@ function VoiceMessage({ media, pending }) {
             className="seg"
             onClick={() => seekTo(i)}
           >{w}</span>
-        )) : media.transcript ? <Linkified text={media.transcript} /> : pending ? 'Transcrevendo…' : 'Mensagem de áudio'}
+        )) : media.transcript ? <Linkified text={media.transcript} /> : pending ? 'Transcribing…' : 'Audio message'}
       </p>
       <audio
         ref={audio}
@@ -913,7 +913,7 @@ function saveSecrets(me, secrets) {
 }
 
 const MAX_RECORDING_SECONDS = 20 * 60; // limite de uma mensagem de áudio: 20 minutos (o Whisper na CPU leva ~1x a duração para transcrever)
-const DEFAULT_CHANNELS = [{ id: 'main', name: 'geral' }];
+const DEFAULT_CHANNELS = [{ id: 'main', name: 'general' }];
 
 // Emoji do seletor: clique escolhe; segurar (toque) ou botão direito favorita/desfavorita.
 // Painel de emojis: busca por nome/palavra-chave (pt) e a lista completa por categoria.
@@ -925,7 +925,7 @@ function EmojiPanel({ favs, recent = [], onPick, onFav }) {
   const results = data && q.trim() ? searchEmojis(data, q) : null;
   return (
     <div className="emoji-picker">
-      <input className="emoji-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar emoji (ex.: coração, rindo, pizza)" aria-label="Buscar emoji" />
+      <input className="emoji-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search emoji (e.g. heart, laughing, pizza)" aria-label="Search emoji" />
       {!results && favs.emojis.length > 0 && (
         <>
           {favs.emojis.map((e) => <EmojiBtn key={`f${e}`} emoji={e} fav onPick={onPick} onFav={onFav} />)}
@@ -934,19 +934,19 @@ function EmojiPanel({ favs, recent = [], onPick, onFav }) {
       )}
       {!results && recent.length > 0 && (
         <>
-          <p className="emoji-group">Usados recentemente</p>
+          <p className="emoji-group">Recently used</p>
           {recent.map((e) => btn(e, `r${e}`))}
         </>
       )}
       {results ? (
-        results.length ? results.map((x) => btn(x.e)) : <p className="emoji-hint">Nenhum emoji encontrado</p>
+        results.length ? results.map((x) => btn(x.e)) : <p className="emoji-hint">No emoji found</p>
       ) : data ? data.groups.map((g) => (
         <Fragment key={g.name}>
           <p className="emoji-group">{g.name}</p>
           {g.items.map((x) => btn(x.e))}
         </Fragment>
-      )) : data === false ? EMOJIS.map((e) => btn(e)) : <p className="emoji-hint">Carregando…</p>}
-      <p className="emoji-hint">Segure um emoji (ou clique com o botão direito) para favoritar ★</p>
+      )) : data === false ? EMOJIS.map((e) => btn(e)) : <p className="emoji-hint">Loading…</p>}
+      <p className="emoji-hint">Hold an emoji (or right-click) to favorite ★</p>
     </div>
   );
 }
@@ -999,14 +999,14 @@ function TouchPad({ onClose }) {
   );
   return (
     <div className="touchpad">
-      <button type="button" className="pad-close" title="Fechar controles" aria-label="Fechar controles" onClick={onClose}>✕</button>
+      <button type="button" className="pad-close" title="Close controls" aria-label="Close controls" onClick={onClose}>✕</button>
       <div className="pad-dir">
-        {btn('left', '◀', 'Esquerda', 'l')}
-        {btn('up', '▲', 'Olhar para cima', 'u')}
-        {btn('down', '▼', 'Agachar', 'd')}
-        {btn('right', '▶', 'Direita', 'r')}
+        {btn('left', '◀', 'Left', 'l')}
+        {btn('up', '▲', 'Look up', 'u')}
+        {btn('down', '▼', 'Crouch', 'd')}
+        {btn('right', '▶', 'Right', 'r')}
       </div>
-      <div className="pad-act">{btn('jump', '⤒', 'Pular', 'jump')}</div>
+      <div className="pad-act">{btn('jump', '⤒', 'Jump', 'jump')}</div>
     </div>
   );
 }
@@ -1156,7 +1156,7 @@ function Chat({
     const url = await imageToDataUrl(file);
     await conv.setBackground(await packBg(url, dim));
   })();
-  const self = !server && friend === me; // "Minhas notas": conversa consigo mesmo
+  const self = !server && friend === me; // "My notes": conversa consigo mesmo
   const [inputFocused, setInputFocused] = useState(false); // com o cursor na caixa de texto o microfone some
   // quem está digitando/gravando nesta conversa: { login: 'typing' | 'recording' } (expira sozinho)
   const [typers, setTypers] = useState({});
@@ -1193,9 +1193,9 @@ function Chat({
     const names = Object.keys(typers);
     if (!names.length) return '';
     const rec = names.every((n) => typers[n] === 'recording');
-    if (friend) return rec ? 'Gravando áudio...' : 'digitando...';
-    const who = names.length > 2 ? `${names.length} pessoas` : names.join(' e ');
-    return `${who} ${rec ? 'gravando áudio...' : 'digitando...'}`;
+    if (friend) return rec ? 'Recording audio...' : 'digitando...';
+    const who = names.length > 2 ? `${names.length} people` : names.join(' and ');
+    return `${who} ${rec ? 'recording audio...' : 'typing...'}`;
   })();
   const transcribing = useSyncExternalStore(transcribingStore.subscribe, transcribingStore.get); // ids dos áudios aguardando transcrição (sobrevive a sair do chat)
   const lateEdits = useRef({}); // edições que chegaram antes de a lista carregar
@@ -1414,7 +1414,7 @@ function Chat({
     clearTimeout(srTimer.current);
     const nq = fold(q.trim());
     if (!nq) { loadingOlder.current = false; setSr((c) => c && { ...c, hits: [], cur: null, busy: false, note: '' }); return; }
-    if (!secret) { setSr((c) => c && { ...c, hits: [], cur: null, busy: false, note: 'Informe a chave da conversa para pesquisar' }); return; }
+    if (!secret) { setSr((c) => c && { ...c, hits: [], cur: null, busy: false, note: 'Enter the conversation key to search' }); return; }
     srLast.current = q;
     await decryptMissing(rawRef.current);
     let all = rawRef.current;
@@ -1423,7 +1423,7 @@ function Chat({
     let target = dir === 'new' ? hits[hits.length - 1] : dir === 'older' ? (idx < 0 ? hits[hits.length - 1] : hits[idx - 1]) : (idx >= 0 ? hits[idx + 1] : undefined);
     if (!target && dir !== 'newer' && hasMoreRef.current) {
       loadingOlder.current = true; stick.current = false;
-      setSr((c) => c && { ...c, hits, busy: true, note: 'Procurando nas mensagens anteriores…' });
+      setSr((c) => c && { ...c, hits, busy: true, note: 'Searching earlier messages…' });
       try {
         let more = true, checked = 0;
         while (more && run === srRun.current) {
@@ -1437,7 +1437,7 @@ function Chat({
           setRaw(all); setHasMore(more);
           const found = scan(add, nq);
           if (found.length) { hits = [...found, ...hits]; target = found[found.length - 1]; break; }
-          setSr((c) => c && run === srRun.current ? { ...c, note: `Procurando… ${checked.toLocaleString('pt-BR')} mensagens anteriores verificadas` } : c);
+          setSr((c) => c && run === srRun.current ? { ...c, note: `Searching… ${checked.toLocaleString('en-US')} earlier messages checked` } : c);
           if (!add.length) break;
         }
       } catch (err) {
@@ -1449,7 +1449,7 @@ function Chat({
     if (run !== srRun.current) return;
     setSr((c) => c && {
       ...c, hits, busy: false, cur: target ?? (dir === 'new' ? null : c.cur),
-      note: target ? '' : dir === 'newer' ? 'Este é o resultado mais recente' : hits.length ? 'Não há resultados mais antigos' : 'Nada encontrado',
+      note: target ? '' : dir === 'newer' ? 'This is the most recent result' : hits.length ? 'There are no older results' : 'Nothing found',
     });
   };
   const openSearch = () => { setSr((c) => c ?? { q: '', hits: [], cur: null, busy: false, note: '' }); setTimeout(() => document.getElementById('chat-search')?.focus(), 0); };
@@ -1520,13 +1520,13 @@ function Chat({
   };
 
   const newChannel = guard(async () => {
-    const name = window.prompt('Nome do novo canal:');
+    const name = window.prompt('New channel name:');
     if (name?.trim()) await onCreateChannel(name);
   });
 
   const delChannel = guard(async () => {
     const name = channels.find((c) => c.id === channel)?.name;
-    if (window.confirm(`Apagar o canal #${name} e todas as mensagens dele, para ${server ? 'todos' : 'os dois lados'}? Não pode ser desfeito.`)) {
+    if (window.confirm(`Delete the channel #${name} and all its messages, for ${server ? 'everyone' : 'both sides'}? This cannot be undone.`)) {
       await onDeleteChannel(channel);
     }
   });
@@ -1565,7 +1565,7 @@ function Chat({
   });
   const remove = guard(async (m) => {
     setSelected(null);
-    if (!window.confirm('Apagar esta mensagem? Não pode ser desfeito.')) return;
+    if (!window.confirm('Delete this message? This cannot be undone.')) return;
     const node = document.getElementById(`msg-${m.id}`);
     shatter(node);
     try { await conv.deleteMessage(m.id); } catch (err) { unshatter(node); throw err; }
@@ -1589,7 +1589,7 @@ function Chat({
 
   // sticker: vai como mensagem de imagem comum (data URL PNG/GIF), cifrada como as outras
   const sendSticker = guard(async (s) => {
-    if (!secret) return setError('Informe a chave da conversa para enviar');
+    if (!secret) return setError('Enter the conversation key to send');
     setPicker(null);
     queueSend(await encrypt(withReply(s.src, replyTo)));
     setReplyTo(null);
@@ -1597,7 +1597,7 @@ function Chat({
 
   // som pronto: vai como mensagem de áudio comum (o nome do som faz as vezes de transcrição)
   const sendSound = guard(async (s) => {
-    if (!secret) return setError('Informe a chave da conversa para enviar');
+    if (!secret) return setError('Enter the conversation key to send');
     setPicker(null);
     queueSend(await encrypt(withReply(await audioMessage(s.blob, s.name, s.duration, null, true), replyTo)));
     setReplyTo(null);
@@ -1605,7 +1605,7 @@ function Chat({
 
   // chama a atenção do amigo: ele recebe uma mensagem cifrada minúscula que balança a tela dele
   const sendNudge = guard(async () => {
-    if (!secret) return setError('Informe a chave da conversa para enviar');
+    if (!secret) return setError('Enter the conversation key to send');
     await conv.send(channel, await encrypt('{"k":"nudge"}'));
     shakeScreen(); // feedback para quem mandou também
   });
@@ -1628,37 +1628,37 @@ function Chat({
   const activeRec = useScreenRec();
   const liveState = useLive();
   const beginScreenRec = async (surface) => {
-    if (!secret) return setError('Informe a chave da conversa para enviar');
+    if (!secret) return setError('Enter the conversation key to send');
     setError('');
     try {
       await screenRec.start({ key: server ? serverKey(server.id) : friend, channel, surface }); // microfone/áudio do computador: caixas na barra de gravação
-      if (screenRec.get()?.audio?.micDenied) setError('Sem permissão do microfone: gravando só o som da tela');
+      if (screenRec.get()?.audio?.micDenied) setError('No microphone permission: recording only the screen sound');
     } catch (err) {
-      if (err?.name !== 'NotAllowedError') setError(err.message || 'Não foi possível gravar a tela'); // NotAllowedError = a pessoa fechou a janela de escolha
+      if (err?.name !== 'NotAllowedError') setError(err.message || 'Could not record the screen'); // NotAllowedError = a pessoa fechou a janela de escolha
     }
   };
   // transmissão ao vivo: o bloco aparece na conversa e quem quiser clica em "Assistir"
   const beginLive = async (surface) => {
-    if (!secret) return setError('Informe a chave da conversa para transmitir');
-    if (self) return setError('A transmissão ao vivo é para conversas com outras pessoas');
+    if (!secret) return setError('Enter the conversation key to broadcast');
+    if (self) return setError('Live broadcast is for conversations with other people');
     setError('');
     try {
       const r = await live.start({ key: server ? serverKey(server.id) : friend, channel, server: server?.id, surface });
-      if (r?.micDenied) setError('Sem permissão do microfone: transmitindo só o som da tela');
+      if (r?.micDenied) setError('No microphone permission: broadcasting only the screen sound');
     } catch (err) {
-      if (err?.name !== 'NotAllowedError') setError(err.message || 'Não foi possível transmitir a tela');
+      if (err?.name !== 'NotAllowedError') setError(err.message || 'Could not broadcast the screen');
     }
   };
   // localização: pede ao navegador, mostra o ponto no mapa e só envia depois de confirmar
   const [locConfirm, setLocConfirm] = useState(null);
   const [locating, setLocating] = useState(false);
   const shareLocation = () => {
-    if (!secret) return setError('Informe a chave da conversa para enviar');
-    if (!navigator.geolocation) return setError('Este navegador não consegue obter a localização');
+    if (!secret) return setError('Enter the conversation key to send');
+    if (!navigator.geolocation) return setError('This browser cannot get the location');
     setError(''); setLocating(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => { setLocating(false); setLocConfirm({ lat: Math.round(pos.coords.latitude * 1e6) / 1e6, lng: Math.round(pos.coords.longitude * 1e6) / 1e6, acc: Math.round(pos.coords.accuracy || 0) }); },
-      (err) => { setLocating(false); setError(err.code === 1 ? 'Permissão de localização negada' : err.code === 3 ? 'Não consegui obter a localização a tempo' : 'Não foi possível obter a localização'); },
+      (err) => { setLocating(false); setError(err.code === 1 ? 'Location permission denied' : err.code === 3 ? 'Could not get the location in time' : 'Could not get the location'); },
       { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
     );
   };
@@ -1676,20 +1676,20 @@ function Chat({
     try {
       const type = fileType(file);
       // vídeo em HEVC/H.265 (iPhone): Chromium/Firefox quase sempre não mostram a imagem de quem recebe; avisa antes de enviar
-      if (isVideoMime(type) && (await hasHevc(file)) && !window.confirm('Este vídeo está em HEVC (H.265), comum em iPhone. Quem abrir no Chrome/Chromium/Firefox pode ouvir o som mas ver a tela preta e só poderá baixá-lo. Enviar mesmo assim?')) { setMediaJobs((j) => j.filter((x) => x.id !== job)); return; }
+      if (isVideoMime(type) && (await hasHevc(file)) && !window.confirm('This video is HEVC (H.265), common on iPhone. Anyone opening it in Chrome/Chromium/Firefox may hear the sound but see a black screen and only be able to download it. Send anyway?')) { setMediaJobs((j) => j.filter((x) => x.id !== job)); return; }
       if (isVideoMime(type) || (type === 'image/gif' && file.size > 512 * 1024) || !type.startsWith('image/')) {
         // vídeo/GIF grande: bytes cifrados em blocos (AES-GCM, chave da conversa) e enviados como arquivo
         await assertMediaFile(file);
         const thumb = hasPreview(file) ? await makeThumb(file) : {};
         const fid = crypto.randomUUID();
         const key = await deriveKey(secret, saltA, saltB);
-        const what = isVideoMime(type) ? 'vídeo' : type === 'image/gif' ? 'GIF' : 'arquivo';
-        setJob(`🔒 Cifrando ${what}… 0%`);
+        const what = isVideoMime(type) ? 'video' : type === 'image/gif' ? 'GIF' : 'file';
+        setJob(`🔒 Encrypting ${what}… 0%`);
         await uploadFile(file, fid, key, (blob, offset, final) => conv.putFilePart(fid, channel, offset, final, blob),
           ({ phase, enc, sent }) => setJob(phase === 'encrypt'
-            ? `🔒 Cifrando ${what}… ${enc}% (enviado ${sent}%)`
-            : `⬆ Enviando ${what}… ${sent}% (cifrado ${enc}%)`));
-        const body = JSON.stringify({ k: 'file', id: fid, m: fileMime(file), n: file.name || 'arquivo', s: file.size, ...thumb });
+            ? `🔒 Encrypting ${what}… ${enc}% (sent ${sent}%)`
+            : `⬆ Uploading ${what}… ${sent}% (encrypted ${enc}%)`));
+        const body = JSON.stringify({ k: 'file', id: fid, m: fileMime(file), n: file.name || 'file', s: file.size, ...thumb });
         await conv.send(channel, await encrypt(withReply(body, replyTo)), fid);
       } else {
         const url = file.type === 'image/gif' ? await gifToDataUrl(file) : await imageToDataUrl(file);
@@ -1715,7 +1715,7 @@ function Chat({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
     } catch (err) {
-      throw new Error(err?.name === 'NotAllowedError' ? 'Permissão do microfone negada' : 'Não foi possível acessar o microfone');
+      throw new Error(err?.name === 'NotAllowedError' ? 'Microphone permission denied' : 'Could not access the microphone');
     }
     if (!hold.current && !lockedRef.current) { // soltou antes de o microfone ficar pronto (ex.: prompt de permissão)
       stream.getTracks().forEach((t) => t.stop());
@@ -1815,7 +1815,7 @@ function Chat({
       try {
         const r = await api.transcribe(dataUrlBlob(media.src), level);
         const text = r.text.trim();
-        if (!text) return setError('Não consegui reconhecer fala neste áudio');
+        if (!text) return setError('Could not recognize speech in this audio');
         const segs = Array.isArray(r.segments) ? r.segments : [];
         if (m.from === me) {
           const o = JSON.parse(parts.body);
@@ -1859,10 +1859,10 @@ function Chat({
   }, [pendingShare]);
 
   const sendFiles = async (files) => {
-    if (!secret) return setError('Informe a chave da conversa para enviar arquivos');
+    if (!secret) return setError('Enter the conversation key to send files');
     const ok = files.filter((f) => f.size > 0);
-    if (!ok.length) return setError('Arquivo vazio');
-    if (files.length > 5) setError('Máximo de 5 arquivos por vez; enviando os 5 primeiros');
+    if (!ok.length) return setError('Empty file');
+    if (files.length > 5) setError('Maximum of 5 files at a time; sending the first 5');
     for (const f of ok.slice(0, 5)) await sendImage(f);
   };
   const dnd = {
@@ -1884,7 +1884,7 @@ function Chat({
     const file = [...e.clipboardData.files][0];
     if (!file) return;
     e.preventDefault();
-    if (!secret) return setError('Informe a chave da conversa para enviar');
+    if (!secret) return setError('Enter the conversation key to send');
     setPasted(file);
   };
 
@@ -1895,9 +1895,9 @@ function Chat({
   };
 
   const clear = async () => {
-    const name = channels.find((c) => c.id === channel)?.name ?? 'geral';
-    const where = server ? `no servidor ${server.name}? Isso apaga para todos os membros` : (self ? "em Minhas notas?" : `com ${friend}? Isso apaga para os dois lados`);
-    if (!window.confirm(`Apagar permanentemente todas as mensagens de #${name} ${where} e não pode ser desfeito.`)) return;
+    const name = channels.find((c) => c.id === channel)?.name ?? 'general';
+    const where = server ? `on the server ${server.name}? This deletes for all members` : (self ? "in My notes?" : `with ${friend}? This deletes for both sides`);
+    if (!window.confirm(`Permanently delete all messages of #${name} ${where}; this cannot be undone.`)) return;
     setError('');
     try {
       await conv.clearMessages(channel);
@@ -1909,12 +1909,12 @@ function Chat({
   const show = (m) => {
     if (!secret) return <em className="locked">🔒 {m.data.slice(0, 40)}…</em>;
     if (plain[m.id] === undefined) return '…';
-    if (plain[m.id] == null) return <em className="locked">🔒 chave incorreta</em>;
+    if (plain[m.id] == null) return <em className="locked">🔒 wrong key</em>;
     const p = messageOf(plain[m.id]).body;
     const media = mediaOf(p);
     if (media?.kind === 'live') return <LiveBlock media={media} m={m} me={me} server={server?.id} />;
     if (media?.kind === 'location') return <LocationCard media={media} />;
-    if (media?.kind === 'nudge') return <em className="nudge-line">📳 {m.from === me ? 'Você chamou' : `${m.from} chamou`} a atenção!</em>;
+    if (media?.kind === 'nudge') return <em className="nudge-line">📳 {m.from === me ? 'You nudged' : `${m.from} nudged`} you!</em>;
     if (media?.kind === 'audio') {
       const ov = trOv[ovKey(m)]; // transcrição refeita neste navegador (áudio de outra pessoa)
       return <VoiceMessage media={ov ? { ...media, transcript: ov.t, segments: ov.s } : media} pending={transcribing.has(m.id)} />;
@@ -1938,8 +1938,8 @@ function Chat({
     const editable = secret && /^data:image\/(png|jpeg|webp);/.test(media.src); // GIFs animados não: o editor desenharia só no primeiro quadro
     return (
       <span className="img-wrap">
-        <img src={media.src} alt="imagem" referrerPolicy="no-referrer" onClick={() => setZoom(media.src)} />
-        {editable && <button type="button" className="img-edit" title="Editar imagem" aria-label="Editar imagem" onClick={(e) => { e.stopPropagation(); setImgEditing({ src: media.src, id: m.id, mine: m.from === me, reply: messageOf(plain[m.id]).reply }); }}><Icon name="edit" /></button>}
+        <img src={media.src} alt="image" referrerPolicy="no-referrer" onClick={() => setZoom(media.src)} />
+        {editable && <button type="button" className="img-edit" title="Edit image" aria-label="Edit image" onClick={(e) => { e.stopPropagation(); setImgEditing({ src: media.src, id: m.id, mine: m.from === me, reply: messageOf(plain[m.id]).reply }); }}><Icon name="edit" /></button>}
       </span>
     );
   };
@@ -1948,55 +1948,55 @@ function Chat({
     <section className="chat" {...dnd}>
       <input ref={bgInput} type="file" accept="image/*" hidden onChange={pickBg} />
       <input ref={p2pInput} type="file" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) onP2P(f); }} />
-      {dragging && <div className="drop-overlay">Solte para enviar (imagens, vídeos e arquivos)</div>}
+      {dragging && <div className="drop-overlay">Drop to send (images, videos and files)</div>}
       <header>
         <button type="button" className="link back" onClick={onBack}>←</button>
         {server ? (
-          <strong># {channels.find((c) => c.id === channel)?.name ?? 'geral'}<small className={typingLabel ? 'status on' : undefined}>{typingLabel || `${server.name} · ${memberCount ?? '…'} membros`}</small></strong>
+          <strong># {channels.find((c) => c.id === channel)?.name ?? 'general'}<small className={typingLabel ? 'status on' : undefined}>{typingLabel || `${server.name} · ${memberCount ?? '…'} members`}</small></strong>
         ) : (
-          <strong>{self ? 'Minhas notas' : label ? `${label} · ${friend}` : friend}<small className={self ? undefined : `status${typingLabel ? ' on' : online && busy ? ' busy' : online && !idle ? ' on' : online ? ' away' : ''}`}>{self ? 'só você vê' : typingLabel || (online ? (busy ? 'ocupado' : idle ? 'ausente' : 'online') : 'offline')}{mobile && !self && !server && online && <PhoneIcon />}{viewing && !self && !server && <EyeIcon />}</small></strong>
+          <strong>{self ? 'My notes' : label ? `${label} · ${friend}` : friend}<small className={self ? undefined : `status${typingLabel ? ' on' : online && busy ? ' busy' : online && !idle ? ' on' : online ? ' away' : ''}`}>{self ? 'only you see it' : typingLabel || (online ? (busy ? 'ocupado' : idle ? 'ausente' : 'online') : 'offline')}{mobile && !self && !server && online && <PhoneIcon />}{viewing && !self && !server && <EyeIcon />}</small></strong>
         )}
-         <button type="button" className="link" title="Pesquisar nesta conversa" aria-label="Pesquisar nesta conversa" onClick={openSearch}>
+         <button type="button" className="link" title="Search this conversation" aria-label="Search this conversation" onClick={openSearch}>
            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
          </button>
-         {onRegister && <button type="button" className="link" title="Criar sua conta" onClick={onRegister}>Cadastrar</button>}
-         {!server && !self && <button type="button" className="link" title="Chamada de áudio" disabled={callBusy} onClick={onCall}>📞</button>}
+         {onRegister && <button type="button" className="link" title="Create your account" onClick={onRegister}>Cadastrar</button>}
+         {!server && !self && <button type="button" className="link" title="Audio call" disabled={callBusy} onClick={onCall}>📞</button>}
          {!server && !self && <GameInviteButton friend={friend} onError={setError} />}
         {(
           <div className="more-menu">
-            <button type="button" className="link" title="Mais opções" aria-label="Mais opções" onClick={() => setMenuOpen((o) => !o)}>⋮</button>
+            <button type="button" className="link" title="More options" aria-label="More options" onClick={() => setMenuOpen((o) => !o)}>⋮</button>
             {menuOpen && (
               <>
                 <div className="more-backdrop" onClick={() => setMenuOpen(false)} />
                 <div className="more-list" onClick={() => setMenuOpen(false)}>
                   {!server && !self && (
-                    <button type="button" className="with-icon" disabled={!secret} title={secret ? 'Balança a tela do contato' : 'Defina a chave da conversa primeiro'} onClick={sendNudge}>
+                    <button type="button" className="with-icon" disabled={!secret} title={secret ? 'Shakes the contact\'s screen' : 'Set the conversation key first'} onClick={sendNudge}>
                       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                         <rect x="8" y="3" width="8" height="18" rx="2" />
                         <path d="M11 18h2" />
                         <path d="M4 8c-1 2.5-1 5.5 0 8M20 8c1 2.5 1 5.5 0 8" />
                       </svg>
-                      Chamar a atenção
+                      Nudge
                     </button>
                   )}
                   {!server && !self && (chessGame ? (
-                    <button type="button" title="Abre a partida em aberto com este amigo" onClick={() => chessStore.invite(friend).catch((err) => setError(err.message))}>
-                      <GameIcon id={chessGame.game ?? 'chess'} /> {chessGame.status === 'active' ? 'Abrir a partida' : 'Convite de jogo enviado'}
+                    <button type="button" title="Opens the open match with this friend" onClick={() => chessStore.invite(friend).catch((err) => setError(err.message))}>
+                      <GameIcon id={chessGame.game ?? 'chess'} /> {chessGame.status === 'active' ? 'Open the match' : 'Game invitation sent'}
                     </button>
                   ) : GAMES.map((g) => (
-                    <button type="button" key={g.id} title={`Convida para uma partida de ${g.name.toLowerCase()} online`} onClick={() => chessStore.invite(friend, g.id).catch((err) => setError(err.message))}>
+                    <button type="button" key={g.id} title={`Invite to an online ${g.name.toLowerCase()} match`} onClick={() => chessStore.invite(friend, g.id).catch((err) => setError(err.message))}>
                       <GameIcon id={g.id} /> Convidar para {g.name.toLowerCase()}
                     </button>
                   )))}
-                  {!server && <button type="button" title={self ? 'Envia direto para outro aparelho seu, sem passar pelo servidor' : 'Envia direto para o amigo (ele precisa estar online), sem passar pelo servidor'} onClick={() => p2pInput.current?.click()}>Enviar arquivo direto (P2P)</button>}
-                  <button type="button" onClick={() => setKeyOpen(true)}>{secretInput ? 'Chave da conversa' : 'Chave da conversa (padrão)'}</button>
-                  {(!server || canManage) && <button type="button" onClick={() => setBgOpen(true)}>Fundo do chat</button>}
-                  <button type="button" onClick={() => setBehaviorOpen(true)}>Comportamento</button>
-                  <button type="button" onClick={() => setTouch(!touchControls)}>{touchControls ? 'Desativar controles touch' : 'Ativar controles touch'}</button>
-                  {!server && !self && <button type="button" className="danger" onClick={onRemove}>Desfazer amizade</button>}
-                  {server && canManage && channel !== 'main' && <button type="button" className="danger" onClick={delChannel}>Apagar canal</button>}
-                  {canManage && <button type="button" className="danger" onClick={clear}>Limpar chat</button>}
-                  {!server && !self && <button type="button" className="danger" onClick={onBlock}>Bloquear</button>}
+                  {!server && <button type="button" title={self ? 'Sends directly to another device of yours, without going through the server' : 'Sends directly to your friend (they must be online), without going through the server'} onClick={() => p2pInput.current?.click()}>Send file directly (P2P)</button>}
+                  <button type="button" onClick={() => setKeyOpen(true)}>{secretInput ? 'Conversation key' : 'Conversation key (default)'}</button>
+                  {(!server || canManage) && <button type="button" onClick={() => setBgOpen(true)}>Chat background</button>}
+                  <button type="button" onClick={() => setBehaviorOpen(true)}>Behavior</button>
+                  <button type="button" onClick={() => setTouch(!touchControls)}>{touchControls ? 'Turn off touch controls' : 'Turn on touch controls'}</button>
+                  {!server && !self && <button type="button" className="danger" onClick={onRemove}>Remove friend</button>}
+                  {server && canManage && channel !== 'main' && <button type="button" className="danger" onClick={delChannel}>Delete channel</button>}
+                  {canManage && <button type="button" className="danger" onClick={clear}>Clear chat</button>}
+                  {!server && !self && <button type="button" className="danger" onClick={onBlock}>Block</button>}
                 </div>
               </>
             )}
@@ -2006,19 +2006,16 @@ function Chat({
       {!noticeHidden && (
         <div className="notice info-notice">
           <span className={`notice-text${noticeOpen ? ' open' : ''}`}>
-            🔒 As mensagens (e mídias enviadas) são criptografadas no seu navegador (exceção: o áudio de uma mensagem de voz é enviado em claro ao servidor apenas para ser transcrito e logo descartado). O backend nunca salva a chave da
-            conversa, apenas a mensagem já criptografada. A chave fica memorizada só neste navegador (localStorage, uma por
-            amigo) e é apagada ao clicar em Sair. Ela nunca é enviada ao backend. Você pode conferir isso na aba Rede
-            (Network) do developer tools do navegador: nenhuma requisição contém a chave.
+            🔒 Messages (and media sent) are encrypted in your browser (exception: the audio of a voice message is sent unencrypted to the server only to be transcribed and then discarded; server notes are stored as plain .md files). The backend never saves the conversation key, only the already encrypted message. The key is kept only in this browser (localStorage, one per friend) and is erased when you click Sign out. It is never sent to the backend. You can check this in the Network tab of your browser developer tools: no request contains the key.
           </span>
-          <button type="button" className="link" onClick={() => setNoticeOpen((o) => !o)}>{noticeOpen ? 'ver menos' : 'ver mais'}</button>
-          <button type="button" className="link" title="Fechar" onClick={hideNotice}>✕</button>
+          <button type="button" className="link" onClick={() => setNoticeOpen((o) => !o)}>{noticeOpen ? 'show less' : 'show more'}</button>
+          <button type="button" className="link" title="Close" onClick={hideNotice}>✕</button>
         </div>
       )}
       {keyOpen && (
         <div className="share-overlay" onClick={() => setKeyOpen(false)}>
           <form className="share-box behavior" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); setKeyOpen(false); }}>
-            <h3>Chave · {server ? server.name : self ? 'Minhas notas' : friend}</h3>
+            <h3>Chave · {server ? server.name : self ? 'My notes' : friend}</h3>
             <input
               autoFocus
                 type="text"
@@ -2030,7 +2027,7 @@ function Chat({
                 spellCheck={false}
                 data-lpignore="true"
                 data-1p-ignore="true"
-                placeholder={server ? 'Chave do servidor (vazio = padrão)' : 'Chave da conversa (vazio = padrão)'}
+                placeholder={server ? 'Server key (empty = default)' : 'Conversation key (empty = default)'}
                 value={secretInput}
                 onChange={(e) => onSecretChange(e.target.value)}
               />
@@ -2041,62 +2038,62 @@ function Chat({
       {bgOpen && (
         <div className="share-overlay" onClick={() => setBgOpen(false)}>
           <div className="share-box behavior" onClick={(e) => e.stopPropagation()}>
-            <h3>Fundo do chat · {server ? server.name : self ? 'Minhas notas' : friend}</h3>
+            <h3>Fundo do chat · {server ? server.name : self ? 'My notes' : friend}</h3>
             <div className="bg-preview" style={bg ? { backgroundImage: `linear-gradient(rgba(0,0,0,${dim / 100}), rgba(0,0,0,${dim / 100})), url("${bg}")` } : undefined}>
-              {!bg && <span>Sem imagem</span>}
+              {!bg && <span>No image</span>}
             </div>
-            <button type="button" onClick={() => bgInput.current?.click()}>{bg ? 'Trocar imagem' : 'Escolher imagem'}</button>
+            <button type="button" onClick={() => bgInput.current?.click()}>{bg ? 'Change image' : 'Choose image'}</button>
             <label className="bg-dim">
               <span>Escuridão · {dim}%</span>
               <input type="range" min="0" max="90" step="5" value={dim} disabled={!bg} onChange={(e) => changeDim(Number(e.target.value))} />
             </label>
-            {bg && <button type="button" className="danger" onClick={guard(() => conv.clearBackground())}>Remover imagem</button>}
-            <p className="hint">Vale para todos desta conversa. {error && <b>{error}</b>}</p>
-            <button type="button" onClick={() => setBgOpen(false)}>Fechar</button>
+            {bg && <button type="button" className="danger" onClick={guard(() => conv.clearBackground())}>Remove image</button>}
+            <p className="hint">Applies to everyone in this conversation. {error && <b>{error}</b>}</p>
+            <button type="button" onClick={() => setBgOpen(false)}>Close</button>
           </div>
         </div>
       )}
       {behaviorOpen && (
         <div className="share-overlay" onClick={() => setBehaviorOpen(false)}>
           <div className="share-box behavior" onClick={(e) => e.stopPropagation()}>
-            <h3>Comportamento · {server ? server.name : friend}</h3>
+            <h3>Behavior · {server ? server.name : friend}</h3>
             <label className="opt">
               <input type="checkbox" checked={!!behavior.speak} disabled={!speechSupported} onChange={(e) => onBehavior({ speak: e.target.checked })} />
-              <span>Ler mensagens com falador{!speechSupported && ' (indisponível neste navegador)'}</span>
+              <span>Ler mensagens com falador{!speechSupported && ' (unavailable in this browser)'}</span>
             </label>
             <label className="opt">
               <input type="checkbox" checked={!!behavior.audio} onChange={(e) => onBehavior({ audio: e.target.checked })} />
-              <span>Ler mensagens de áudio automaticamente</span>
+              <span>Read audio messages automatically</span>
             </label>
             <label className="opt opt-select">
-              <span>Qualidade da transcrição dos áudios</span>
+              <span>Audio transcription quality</span>
               <select value={behavior.whisper ?? 'normal'} onChange={(e) => onBehavior({ whisper: e.target.value })}>
                 {WHISPER_LEVELS.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
               </select>
-              <small>{WHISPER_LEVELS.find((l) => l.id === (behavior.whisper ?? 'normal'))?.info} Vale para os áudios que você envia nesta conversa.</small>
+              <small>{WHISPER_LEVELS.find((l) => l.id === (behavior.whisper ?? 'normal'))?.info} Applies to the audio you send in this conversation.</small>
             </label>
             <label className="opt">
               <input type="checkbox" checked={behavior.noSonic ?? true} onChange={(e) => onBehavior({ noSonic: e.target.checked })} />
-              <span>Desativar o Sonic (mascote, TV, raio e bolinha)</span>
+              <span>Disable Sonic (mascot, TV, lightning and ball)</span>
             </label>
             <label className="opt">
               <input type="checkbox" checked={!!behavior.noTv} disabled={behavior.noSonic ?? true} onChange={(e) => onBehavior({ noTv: e.target.checked })} />
-              <span>Desativar a TV</span>
+              <span>Disable the TV</span>
             </label>
             <label className="opt">
               <input type="checkbox" checked={!!behavior.noLightning} disabled={behavior.noSonic ?? true} onChange={(e) => onBehavior({ noLightning: e.target.checked })} />
-              <span>Desativar o raio</span>
+              <span>Disable the lightning</span>
             </label>
             <label className="opt">
               <input type="checkbox" checked={!!behavior.noBall} disabled={behavior.noSonic ?? true} onChange={(e) => onBehavior({ noBall: e.target.checked })} />
-              <span>Desativar a bolinha</span>
+              <span>Disable the ball</span>
             </label>
             <label className="opt">
               <input type="checkbox" checked={!!behavior.noTypeJump} disabled={behavior.noSonic ?? true} onChange={(e) => onBehavior({ noTypeJump: e.target.checked })} />
-              <span>Ao escrever, mover o Sonic só com as setas esquerda/direita</span>
+              <span>When typing, move Sonic only with the left/right arrows</span>
             </label>
-            <p className="hint">Vale só para esta conversa e só com o app aberto (o áudio, só com a tela ligada).</p>
-            <button type="button" onClick={() => setBehaviorOpen(false)}>Fechar</button>
+            <p className="hint">Applies only to this conversation and only with the app open (the audio, only with the screen on).</p>
+            <button type="button" onClick={() => setBehaviorOpen(false)}>Close</button>
           </div>
         </div>
       )}
@@ -2111,7 +2108,7 @@ function Chat({
       {sr && (
         <div className="searchbar" role="search">
           <input
-            id="chat-search" type="search" autoFocus value={sr.q} placeholder="Pesquisar nesta conversa" aria-label="Pesquisar"
+            id="chat-search" type="search" autoFocus value={sr.q} placeholder="Search this conversation" aria-label="Search"
             onChange={(e) => onSearchInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') closeSearch();
@@ -2121,13 +2118,13 @@ function Chat({
           <span className="search-count" aria-live="polite">
             {sr.busy || !sr.hits.length || !sr.cur ? sr.note : `${sr.hits.length - sr.hits.indexOf(sr.cur)}/${sr.hits.length}${hasMore ? '+' : ''}`}
           </span>
-          <button type="button" className="link" title="Resultado mais antigo (Enter)" aria-label="Resultado mais antigo" disabled={!sr.q.trim()} onClick={() => runSearch(sr.q, srLast.current !== sr.q ? 'new' : 'older')}>↑</button>
-          <button type="button" className="link" title="Resultado mais novo (Shift+Enter)" aria-label="Resultado mais novo" disabled={!sr.q.trim() || srLast.current !== sr.q} onClick={() => runSearch(sr.q, 'newer')}>↓</button>
-          <button type="button" className="link" title="Fechar (Esc)" aria-label="Fechar a pesquisa" onClick={closeSearch}>✕</button>
+          <button type="button" className="link" title="Older result (Enter)" aria-label="Older result" disabled={!sr.q.trim()} onClick={() => runSearch(sr.q, srLast.current !== sr.q ? 'new' : 'older')}>↑</button>
+          <button type="button" className="link" title="Newer result (Shift+Enter)" aria-label="Newer result" disabled={!sr.q.trim() || srLast.current !== sr.q} onClick={() => runSearch(sr.q, 'newer')}>↓</button>
+          <button type="button" className="link" title="Close (Esc)" aria-label="Close the search" onClick={closeSearch}>✕</button>
         </div>
       )}
       <div className="messages" ref={list} onScroll={onScroll} onWheel={stopPin} onTouchStart={stopPin} onPointerDown={stopPin}>
-        {hasMore && <p className="older">Carregando mensagens anteriores…</p>}
+        {hasMore && <p className="older">Loading earlier messages…</p>}
         {view.map((m, i) => {
           const parts = partsOf(m);
           const reply = parts?.reply;
@@ -2152,11 +2149,11 @@ function Chat({
               </div>
               <div className="msg-main">
                 {reply && (
-                  <button type="button" className="reply-ref" title="Ir para a mensagem" onClick={() => jumpTo(reply.id)}>
+                  <button type="button" className="reply-ref" title="Go to the message" onClick={() => jumpTo(reply.id)}>
                     <Icon name="reply" /><b>{reply.from}</b><span>{reply.p}</span>
                   </button>
                 )}
-                {parts?.fwd && <small className="fwd-label"><Icon name="forward" /> Encaminhada</small>}
+                {parts?.fwd && <small className="fwd-label"><Icon name="forward" /> Forwarded</small>}
                 {head && (
                   <div className="msg-head">
                     <b className="author">{m.from}</b>
@@ -2180,9 +2177,9 @@ function Chat({
                       }}
                     />
                     <div className="editor-actions">
-                      <button type="button" onClick={() => saveEdit(m)}>Salvar</button>
-                      <button type="button" className="secondary" onClick={() => setEditing(null)}>Cancelar</button>
-                      <small>Esc cancela · Enter salva</small>
+                      <button type="button" onClick={() => saveEdit(m)}>Save</button>
+                      <button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel</button>
+                      <small>Esc cancels · Enter saves</small>
                     </div>
                   </div>
                 ) : (
@@ -2190,7 +2187,7 @@ function Chat({
                     {show(m)}
                     {m.edited && <small className="edited" title={stamp(m.edited)}>(editado)</small>}
                     {m.from === me && !server && (
-                      <span className={`ticks ${m.seq <= friendRead ? 'read' : ''}`} title={m.seq <= friendRead ? 'Lida' : 'Enviada'}>
+                      <span className={`ticks ${m.seq <= friendRead ? 'read' : ''}`} title={m.seq <= friendRead ? 'Read' : 'Sent'}>
                         {m.seq <= friendRead ? '✓✓' : '✓'}
                       </span>
                     )}
@@ -2215,13 +2212,13 @@ function Chat({
                 )}
               {!isEditing && !m.pending && (
                 <div className="msg-actions" role="toolbar">
-                  <button type="button" title="Reagir" aria-label="Reagir" onClick={() => { setSelected(null); setPicker(picker === m.id ? null : m.id); }}><Icon name="smile" /></button>
-                  {parts && <button type="button" title="Responder" aria-label="Responder" onClick={() => startReply(m)}><Icon name="reply" /></button>}
-                  {parts && mediaOf(parts.body)?.kind === 'audio' && !mediaOf(parts.body).sound && !transcribing.has(m.id) && <button type="button" title="Reprocessar a transcrição" aria-label="Reprocessar a transcrição" onClick={() => setReprocessing({ m, parts })}><Icon name="refresh" /></button>}
+                  <button type="button" title="React" aria-label="React" onClick={() => { setSelected(null); setPicker(picker === m.id ? null : m.id); }}><Icon name="smile" /></button>
+                  {parts && <button type="button" title="Reply" aria-label="Reply" onClick={() => startReply(m)}><Icon name="reply" /></button>}
+                  {parts && mediaOf(parts.body)?.kind === 'audio' && !mediaOf(parts.body).sound && !transcribing.has(m.id) && <button type="button" title="Reprocess the transcript" aria-label="Reprocess the transcript" onClick={() => setReprocessing({ m, parts })}><Icon name="refresh" /></button>}
                   {parts && downloadUrlOf(parts.body) && <DlButton url={downloadUrlOf(parts.body)} />}
-                  {parts && !['nudge', 'live'].includes(mediaOf(parts.body)?.kind) && <button type="button" title="Encaminhar" aria-label="Encaminhar" onClick={() => onForward?.({ body: parts.body, source: { conv, secret, saltA, saltB } })}><Icon name="forward" /></button>}
-                  {canEdit(m) && <button type="button" title="Editar" aria-label="Editar" onClick={() => startEdit(m)}><Icon name="edit" /></button>}
-                  {canDelete(m) && <button type="button" className="danger" title="Apagar" aria-label="Apagar" onClick={() => remove(m)}><Icon name="trash" /></button>}
+                  {parts && !['nudge', 'live'].includes(mediaOf(parts.body)?.kind) && <button type="button" title="Forward" aria-label="Forward" onClick={() => onForward?.({ body: parts.body, source: { conv, secret, saltA, saltB } })}><Icon name="forward" /></button>}
+                  {canEdit(m) && <button type="button" title="Edit" aria-label="Edit" onClick={() => startEdit(m)}><Icon name="edit" /></button>}
+                  {canDelete(m) && <button type="button" className="danger" title="Delete" aria-label="Delete" onClick={() => remove(m)}><Icon name="trash" /></button>}
                 </div>
               )}
               </div>
@@ -2235,14 +2232,14 @@ function Chat({
       {error && <p className="error">{error}</p>}
       {zoom && (
         <div className="lightbox" onClick={() => setZoom(null)}>
-          <img src={zoom} alt="imagem" />
+          <img src={zoom} alt="image" />
         </div>
       )}
       {picker === 'compose' && (
         <div className="picker-tabs">
           <button type="button" className={`chip${pickerTab === 'gif' ? ' active' : ''}`} onClick={() => setPickerTab('gif')}>GIF</button>
           <button type="button" className={`chip${pickerTab === 'emoji' ? ' active' : ''}`} onClick={() => setPickerTab('emoji')}>Emoji</button>
-          <button type="button" className={`chip${pickerTab === 'sound' ? ' active' : ''}`} onClick={() => setPickerTab('sound')}>Sons</button>
+          <button type="button" className={`chip${pickerTab === 'sound' ? ' active' : ''}`} onClick={() => setPickerTab('sound')}>Sounds</button>
           <button type="button" className={`chip${pickerTab === 'sticker' ? ' active' : ''}`} onClick={() => setPickerTab('sticker')}>Stickers</button>
         </div>
       )}
@@ -2254,25 +2251,25 @@ function Chat({
       )}
       {rec && rec !== 'sending' && (
         <p className="notice rec-notice">
-          🎙️ Ao enviar, o áudio é mandado ao servidor em claro só para a transcrição (Whisper) e descartado.
-          Depois disso, áudio e texto ficam guardados apenas cifrados.
+          🎙️ When sent, the audio goes to the server unencrypted only for transcription (Whisper) and is then discarded.
+          After that, audio and text are stored only encrypted.
         </p>
       )}
       {replyTo && (
         <div className="reply-bar">
           <Icon name="reply" />
-          <span>Respondendo a <b>{replyTo.from}</b></span>
+          <span>Replying to  <b>{replyTo.from}</b></span>
           <span className="reply-preview">{replyTo.p}</span>
-          <button type="button" className="link" title="Cancelar resposta" aria-label="Cancelar resposta" onClick={() => setReplyTo(null)}><Icon name="close" /></button>
+          <button type="button" className="link" title="Cancel reply" aria-label="Cancel reply" onClick={() => setReplyTo(null)}><Icon name="close" /></button>
         </div>
       )}
       <form className="composer" style={touchControls ? { display: 'none' } : undefined} onSubmit={(e) => { setPicker(null); send(e); }} onMouseDown={(e) => { if (e.target.tagName === 'TEXTAREA') setSelected(null); }}>
-        <button type="button" className="link emoji-toggle" title="GIFs e emojis" aria-label="GIFs e emojis" disabled={!secret} onClick={() => setPicker((p) => (p === 'compose' ? null : 'compose'))}>
+        <button type="button" className="link emoji-toggle" title="GIFs and emojis" aria-label="GIFs and emojis" disabled={!secret} onClick={() => setPicker((p) => (p === 'compose' ? null : 'compose'))}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z" /></svg>
         </button>
         <MessageInput
           ref={input}
-          placeholder={secret ? 'Mensagem' : 'Informe a chave da conversa para enviar'}
+          placeholder={secret ? 'Message' : 'Enter the conversation key to send'}
           hidden={!!rec}
           disabled={!secret}
           onHasText={setHasText}
@@ -2285,20 +2282,20 @@ function Chat({
         {rec ? (
           <div className="recording">
             {rec === 'sending' ? (
-              <span>⏳ Enviando…</span>
+              <span>⏳ Sending…</span>
             ) : (
               <>
                 <span className="rec-dot">●</span>
                 <span>{fmtTime(rec.seconds)}</span>
                 {recLocked ? (
                   <>
-                    <button type="button" className="round rec-cancel" title="Cancelar gravação" aria-label="Cancelar gravação" onClick={() => stopRecording(true)}>🗑️</button>
-                    <button type="button" className="round" title="Enviar gravação" aria-label="Enviar gravação" onClick={() => stopRecording(false)}>
+                    <button type="button" className="round rec-cancel" title="Cancel recording" aria-label="Cancel recording" onClick={() => stopRecording(true)}>🗑️</button>
+                    <button type="button" className="round" title="Send recording" aria-label="Send recording" onClick={() => stopRecording(false)}>
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h12.17l-5.58-5.59L12 4l8 8-8 8-1.41-1.41L16.17 13H4z" /></svg>
                     </button>
                   </>
                 ) : (
-                  <span className="rec-hint">{willCancel ? 'Solte para cancelar' : willLock ? 'Solte para fixar' : 'Solte para enviar · ← cancelar · ↑ fixar'}</span>
+                  <span className="rec-hint">{willCancel ? 'Release to cancel' : willLock ? 'Release to lock' : 'Release to send · ← cancel · ↑ lock'}</span>
                 )}
               </>
             )}
@@ -2308,33 +2305,33 @@ function Chat({
         <input ref={galleryInput} type="file" hidden accept="image/*,video/*" multiple disabled={!secret} onChange={(e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) sendFiles(l); }} />
         {!rec && (
           <div className="attach-wrap">
-            <button type="button" className="attach attach-btn" title="Anexar: arquivo, galeria, câmera ou gravar a tela" aria-label="Anexar" aria-haspopup="menu" aria-expanded={attachOpen} disabled={!secret || !!activeRec} onClick={() => setAttachOpen((o) => !o)}>📎</button>
+            <button type="button" className="attach attach-btn" title="Attach: file, gallery, camera or record the screen" aria-label="Attach" aria-haspopup="menu" aria-expanded={attachOpen} disabled={!secret || !!activeRec} onClick={() => setAttachOpen((o) => !o)}>📎</button>
             {attachOpen && (
               <>
                 <div className="more-backdrop" onClick={() => setAttachOpen(false)} />
                 <div className="attach-menu" role="menu" onClick={() => setAttachOpen(false)}>
-                  <button type="button" role="menuitem" onClick={() => fileInput.current?.click()}>📎 <span>Arquivo</span></button>
+                  <button type="button" role="menuitem" onClick={() => fileInput.current?.click()}>📎 <span>File</span></button>
                   <button type="button" role="menuitem" onClick={() => galleryInput.current?.click()}>
-                    <svg className="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z" /></svg> <span>Galeria (fotos e vídeos)</span>
+                    <svg className="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z" /></svg> <span>Gallery (photos and videos)</span>
                   </button>
                   {!!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined' && (
-                    <button type="button" role="menuitem" onClick={() => setCamera(true)}><Icon name="camera" /> <span>Câmera (foto ou vídeo)</span></button>
+                    <button type="button" role="menuitem" onClick={() => setCamera(true)}><Icon name="camera" /> <span>Camera (photo or video)</span></button>
                   )}
                   {!!navigator.geolocation && (
-                    <button type="button" role="menuitem" onClick={shareLocation}>📍 <span>Localização (Google Maps)</span></button>
+                    <button type="button" role="menuitem" onClick={shareLocation}>📍 <span>Location (Google Maps)</span></button>
                   )}
                   {screenRecordingSupported() && (
                     <>
-                      <p className="attach-sep">⏺ Gravar a tela</p>
-                      <button type="button" role="menuitem" onClick={() => beginScreenRec('browser')}><span>Aba do navegador</span></button>
-                      <button type="button" role="menuitem" onClick={() => beginScreenRec('window')}><span>Janela</span></button>
-                      <button type="button" role="menuitem" onClick={() => beginScreenRec('monitor')}><span>Tela inteira</span></button>
+                      <p className="attach-sep">⏺ Record the screen</p>
+                      <button type="button" role="menuitem" onClick={() => beginScreenRec('browser')}><span>Browser tab</span></button>
+                      <button type="button" role="menuitem" onClick={() => beginScreenRec('window')}><span>Window</span></button>
+                      <button type="button" role="menuitem" onClick={() => beginScreenRec('monitor')}><span>Entire screen</span></button>
                       {!self && (
                         <>
-                          <p className="attach-sep">🔴 Transmitir a tela ao vivo</p>
-                          <button type="button" role="menuitem" disabled={!!liveState.broadcast} onClick={() => beginLive('browser')}><span>Aba do navegador</span></button>
-                          <button type="button" role="menuitem" disabled={!!liveState.broadcast} onClick={() => beginLive('window')}><span>Janela</span></button>
-                          <button type="button" role="menuitem" disabled={!!liveState.broadcast} onClick={() => beginLive('monitor')}><span>Tela inteira</span></button>
+                          <p className="attach-sep">🔴 Broadcast the screen live</p>
+                          <button type="button" role="menuitem" disabled={!!liveState.broadcast} onClick={() => beginLive('browser')}><span>Browser tab</span></button>
+                          <button type="button" role="menuitem" disabled={!!liveState.broadcast} onClick={() => beginLive('window')}><span>Window</span></button>
+                          <button type="button" role="menuitem" disabled={!!liveState.broadcast} onClick={() => beginLive('monitor')}><span>Entire screen</span></button>
                         </>
                       )}
                     </>
@@ -2345,7 +2342,7 @@ function Chat({
           </div>
         )}
         {hasText && !rec ? (
-          <button type="submit" className="round" title="Enviar" aria-label="Enviar" disabled={!secret}>
+          <button type="submit" className="round" title="Send" aria-label="Send" disabled={!secret}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h12.17l-5.58-5.59L12 4l8 8-8 8-1.41-1.41L16.17 13H4z" /></svg>
           </button>
         ) : recLocked ? null : inputFocused && !rec ? null : (
@@ -2355,8 +2352,8 @@ function Chat({
             <button
               type="button"
               className={`round mic${rec && rec !== 'sending' ? ' held' : ''}`}
-              title="Segure para gravar mensagem de áudio"
-              aria-label="Gravar mensagem de áudio"
+              title="Hold to record an audio message"
+              aria-label="Record an audio message"
               disabled={!secret || rec === 'sending'}
               onPointerDown={micDown}
               onPointerMove={micMove}
@@ -2372,11 +2369,11 @@ function Chat({
       {touchControls && <TouchPad onClose={() => setTouch(false)} />}
       {reprocessing && <ReprocessDialog current={behavior.whisper ?? 'normal'} onCancel={() => setReprocessing(null)} onPick={(level) => reprocess(reprocessing.m, reprocessing.parts, level)} />}
       {locConfirm && <LocationConfirm loc={locConfirm} onSend={sendLocation} onCancel={() => setLocConfirm(null)} />}
-      {locating && <div className="media-status" role="status"><span className="spinner" /> Obtendo sua localização…</div>}
+      {locating && <div className="media-status" role="status"><span className="spinner" /> Getting your location…</div>}
       {pasted && <PasteConfirm file={pasted} onCancel={() => setPasted(null)} onSend={() => { const f = pasted; setPasted(null); sendImage(f); }} />}
       {imgEditing && (
         <ImageEditor
-          src={imgEditing.src} saveLabel={imgEditing.mine ? 'Salvar' : 'Enviar cópia ➤'} onCancel={() => setImgEditing(null)}
+          src={imgEditing.src} saveLabel={imgEditing.mine ? 'Save' : 'Send copy ➤'} onCancel={() => setImgEditing(null)}
           onSend={async (file) => {
             if (imgEditing.mine) { // minha mensagem: o resultado substitui a imagem original (a mensagem fica como "editada")
               const url = await imageToDataUrl(file);
@@ -2441,7 +2438,7 @@ function CreateServer({ onClose, onCreate }) {
   const [busy, setBusy] = useState(false);
   const submit = async (e) => {
     e.preventDefault();
-    if (!name.trim()) return setError('Dê um nome ao servidor');
+    if (!name.trim()) return setError('Give the server a name');
     setBusy(true);
     setError('');
     try {
@@ -2454,12 +2451,12 @@ function CreateServer({ onClose, onCreate }) {
   return (
     <div className="share-overlay" onClick={onClose}>
       <form className="share-box create-server" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-        <h3>Criar servidor</h3>
+        <h3>Create server</h3>
         <div className="server-preview" style={{ background: color }}>{icon || initials(name) || '?'}</div>
-        <input placeholder="Nome do servidor" maxLength={32} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        <input placeholder="Server name" maxLength={32} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
         <div className="swatches">
           {SERVER_COLORS.map((c) => (
-            <button key={c} type="button" aria-label={`Cor ${c}`} className={`swatch${c === color ? ' on' : ''}`} style={{ background: c }} onClick={() => setColor(c)} />
+            <button key={c} type="button" aria-label={`Color ${c}`} className={`swatch${c === color ? ' on' : ''}`} style={{ background: c }} onClick={() => setColor(c)} />
           ))}
         </div>
         <div className="icon-grid">
@@ -2468,8 +2465,8 @@ function CreateServer({ onClose, onCreate }) {
           ))}
         </div>
         {error && <p className="error">{error}</p>}
-        <button type="submit" disabled={busy}>Criar</button>
-        <button type="button" className="secondary" onClick={onClose}>Cancelar</button>
+        <button type="submit" disabled={busy}>Create</button>
+        <button type="button" className="secondary" onClick={onClose}>Cancel</button>
       </form>
     </div>
   );
@@ -2570,32 +2567,32 @@ function Messenger({ me, guest, onLogout }) {
   settingsRef.current = settings; friendsRef.current = friends; invLabelsRef.current = invLabels;
   const updateSettings = (patch) => setSettings((s) => { const n = { ...s, ...patch }; saveSettings(me, n); return n; });
   const onFriendOnline = useCallback(async (login) => {
-    const why = (r) => console.info('[aviso de entrada]', login, r);
-    if (!settingsRef.current.notifyOnline) return why('opção desativada');
-    if (!('Notification' in window) || Notification.permission !== 'granted') return why('sem permissão de notificações no navegador');
-    if (!friendsRef.current.includes(login)) return why('não é amigo');
-    if (!shouldNotifyOnline(me, login)) return why('já avisou na última hora'); // quem oscila não avisa de novo na mesma hora
+    const why = (r) => console.info('[arrival notice]', login, r);
+    if (!settingsRef.current.notifyOnline) return why('option turned off');
+    if (!('Notification' in window) || Notification.permission !== 'granted') return why('no notification permission in the browser');
+    if (!friendsRef.current.includes(login)) return why('not a friend');
+    if (!shouldNotifyOnline(me, login)) return why('already notified in the last hour'); // quem oscila não avisa de novo na mesma hora
     const label = invLabelsRef.current[login];
-    if (await notifyLocal(label ? `${label} · ${login}` : login, { body: 'ficou online', tag: `online:${login}`, data: { from: login } })) markNotifiedOnline(me, login);
-    else why('o navegador não exibiu a notificação');
+    if (await notifyLocal(label ? `${label} · ${login}` : login, { body: 'is online', tag: `online:${login}`, data: { from: login } })) markNotifiedOnline(me, login);
+    else why('the browser did not show the notification');
   }, [me]);
   // Encaminhar: o texto é decifrado aqui e cifrado de novo com a chave de cada destino (o servidor nunca vê o conteúdo).
   // Arquivos (vídeo/GIF/anexos) ficam no servidor cifrados com a chave da conversa de origem: baixa, decifra e sobe de novo com a do destino.
   const forwardOne = async (key, { body, source }, onProgress) => {
     const secret = secretsRef.current[key] || DEFAULT_SECRET;
-    if (!secret) throw new Error(`Defina a chave da conversa de ${isServerKey(key) ? 'o servidor' : key} antes de encaminhar para lá`);
+    if (!secret) throw new Error(`Set the conversation key of ${isServerKey(key) ? 'the server' : key} before forwarding there`);
     const [a, b] = isServerKey(key) ? [`server:${serverIdOf(key)}`, `server:${serverIdOf(key)}`] : [me, key];
     const tconv = convApi(targetOf(key));
     const channel = channelOfRef.current[key] ?? 'main';
     let out = body, fid;
     const media = mediaOf(body);
     if (media?.file) {
-      if (media.file.size > 200 * 1024 * 1024) throw new Error('Arquivo grande demais para encaminhar (máx. 200 MB)');
+      if (media.file.size > 200 * 1024 * 1024) throw new Error('File too large to forward (max 200 MB)');
       const skey = await deriveKey(source.secret, source.saltA, source.saltB);
       const blob = await fetchDecryptedBlob({ url: source.conv.fileUrl(media.file.id), fid: media.file.id, key: skey, size: media.file.size, mime: media.file.mime || 'application/octet-stream', onProgress: (n) => onProgress?.(Math.min(50, Math.floor((n / media.file.size) * 50))) });
       const tkey = await deriveKey(secret, a, b);
       fid = crypto.randomUUID();
-      await uploadFile(new File([blob], media.file.name || 'arquivo', { type: media.file.mime || 'application/octet-stream' }), fid, tkey, (part, offset, final) => tconv.putFilePart(fid, channel, offset, final, part), ({ sent }) => onProgress?.(50 + Math.floor(sent / 2)));
+      await uploadFile(new File([blob], media.file.name || 'file', { type: media.file.mime || 'application/octet-stream' }), fid, tkey, (part, offset, final) => tconv.putFilePart(fid, channel, offset, final, part), ({ sent }) => onProgress?.(50 + Math.floor(sent / 2)));
       out = JSON.stringify({ ...JSON.parse(body), id: fid });
     }
     await tconv.send(channel, await encryptText(forwardBody(out), secret, a, b), fid);
@@ -2604,7 +2601,7 @@ function Messenger({ me, guest, onLogout }) {
   useEffect(() => {
     const ctx = (key) => {
       const secret = secretsRef.current[key] || DEFAULT_SECRET;
-      if (!secret) throw new Error('Defina a chave da conversa antes de transmitir');
+      if (!secret) throw new Error('Set the conversation key before broadcasting');
       const [a, b] = isServerKey(key) ? [`server:${serverIdOf(key)}`, `server:${serverIdOf(key)}`] : [me, key];
       return { secret, a, b, tconv: convApi(targetOf(key)) };
     };
@@ -2628,7 +2625,7 @@ function Messenger({ me, guest, onLogout }) {
     screenRec.setHandler(async (key, channel, file, onProgress) => {
      try {
       const secret = secretsRef.current[key] || DEFAULT_SECRET;
-      if (!secret) throw new Error('Defina a chave da conversa antes de enviar a gravação');
+      if (!secret) throw new Error('Set the conversation key before sending the recording');
       const [a, b] = isServerKey(key) ? [`server:${serverIdOf(key)}`, `server:${serverIdOf(key)}`] : [me, key];
       await assertMediaFile(file);
       const thumb = hasPreview(file) ? await makeThumb(file) : {};
@@ -2636,14 +2633,14 @@ function Messenger({ me, guest, onLogout }) {
       const tconv = convApi(targetOf(key));
       await uploadFile(file, fid, await deriveKey(secret, a, b), (part, offset, final) => tconv.putFilePart(fid, channel, offset, final, part), ({ sent }) => onProgress(sent));
       await tconv.send(channel, await encryptText(JSON.stringify({ k: 'file', id: fid, m: fileMime(file), n: file.name, s: file.size, ...thumb }), secret, a, b), fid);
-      say('Gravação de tela enviada');
+      say('Screen recording sent');
      } catch (err) {
-      say(err.message || 'Não foi possível enviar a gravação de tela', true);
+      say(err.message || 'Could not send the screen recording', true);
      }
     });
     return () => { screenRec.setHandler(null); screenRec.cancel(); };
   }, [me]);
-  const recLabel = (k) => (k === me ? 'Minhas notas' : isServerKey(k) ? `# ${servers.find((x) => serverKey(x.id) === k)?.name ?? 'servidor'}` : invLabels[k] ? `${invLabels[k]} · ${k}` : k);
+  const recLabel = (k) => (k === me ? 'My notes' : isServerKey(k) ? `# ${servers.find((x) => serverKey(x.id) === k)?.name ?? 'server'}` : invLabels[k] ? `${invLabels[k]} · ${k}` : k);
   const onlineRef = useRef(new Set()), onlineLoaded = useRef(false);
   onlineRef.current = online;
   // status "ocupado" (forçado por quem está online): vale em todos os aparelhos; o servidor guarda só enquanto a pessoa está online
@@ -2837,7 +2834,7 @@ function Messenger({ me, guest, onLogout }) {
     // áudio recebido toca sozinho enquanto a tela está ligada (com ela apagada o navegador não deixa)
     if (media?.kind === 'audio' && beh.audio && document.visibilityState === 'visible') return playAudio(media.src, m.from);
     if (!beh.speak || media?.kind === 'nudge') return;
-    const said = media ? (media.kind === 'live' ? 'começou a transmitir a tela' : media.kind === 'location' ? 'enviou a localização' : media.kind === 'audio' ? (media.transcript || 'enviou um áudio') : media.kind === 'video' ? 'enviou um vídeo' : media.kind === 'file' ? 'enviou um arquivo' : 'enviou uma imagem') : inner;
+    const said = media ? (media.kind === 'live' ? 'started broadcasting the screen' : media.kind === 'location' ? 'sent the location' : media.kind === 'audio' ? (media.transcript || 'sent an audio message') : media.kind === 'video' ? 'sent a video' : media.kind === 'file' ? 'sent a file' : 'sent an image') : inner;
     speak(me, m.from, said);
   }, [me]);
   // respostas do Claude (Anon Builder) também são lidas em voz alta quando a voz está ligada no chat dele.
@@ -2850,7 +2847,7 @@ function Messenger({ me, guest, onLogout }) {
       if (claudeSpoken.current.has(m.id)) continue;
       claudeSpoken.current.add(m.id);
       if (m.role !== 'assistant' || !behaviorsRef.current[CLAUDE_KEY]?.speak || quiet.on || idleRef.current || document.visibilityState !== 'visible') continue;
-      const text = String(m.text || '').replace(/```[\s\S]*?```/g, ' trecho de código. ').replace(/[`*_#>|~]/g, ' ');
+      const text = String(m.text || '').replace(/```[\s\S]*?```/g, ' code snippet. ').replace(/[`*_#>|~]/g, ' ');
       speak(me, CLAUDE_KEY, text, 800);
     }
   }, [claude.messages, claude.connected]);
@@ -2870,9 +2867,9 @@ function Messenger({ me, guest, onLogout }) {
     const salt = `server:${m.server}`;
     const plain = secret && (await (m.server ? decryptText(m.data, secret, salt, salt) : decryptText(m.data, secret, me, m.from)));
     const inner = plain && messageOf(plain).body;
-    const text = !inner ? 'Nova mensagem 🔒' : mediaOf(inner)?.kind === 'nudge' ? '📳 Chamou sua atenção' : mediaOf(inner)?.kind === 'live' ? '🔴 Transmissão de tela ao vivo' : mediaOf(inner)?.kind === 'location' ? '📍 Localização' : mediaOf(inner)?.kind === 'video' ? '🎬 Vídeo' : mediaOf(inner)?.kind === 'audio' ? '🎤 Áudio' : mediaOf(inner)?.kind === 'file' ? '📎 Arquivo' : mediaOf(inner) ? '📷 Imagem' : inner;
+    const text = !inner ? 'New message 🔒' : mediaOf(inner)?.kind === 'nudge' ? '📳 Got your attention' : mediaOf(inner)?.kind === 'live' ? '🔴 Live screen broadcast' : mediaOf(inner)?.kind === 'location' ? '📍 Location' : mediaOf(inner)?.kind === 'video' ? '🎬 Video' : mediaOf(inner)?.kind === 'audio' ? '🎤 Audio' : mediaOf(inner)?.kind === 'file' ? '📎 File' : mediaOf(inner) ? '📷 Image' : inner;
     const chName = (m.server || m.channel !== 'main') && channelsByRef.current[key]?.find((c) => c.id === m.channel)?.name;
-    const place = m.server ? serversRef.current.find((s) => s.id === m.server)?.name ?? 'Servidor' : m.from;
+    const place = m.server ? serversRef.current.find((s) => s.id === m.server)?.name ?? 'Server' : m.from;
     notify(chName ? `${place} · #${chName}` : place, {
       body: m.server ? `${m.from}: ${text}` : text,
       tag: `msg:${key}:${m.channel}`,
@@ -3094,7 +3091,7 @@ function Messenger({ me, guest, onLogout }) {
         if (ev.type === 'call') {
           handleCallRef.current(ev);
           if (ev.signal.type === 'invite' && permRef.current === 'granted' && !document.hasFocus()) {
-            notify('Chamada de áudio', { body: `${ev.from} está ligando`, tag: `call:${ev.from}`, data: { from: ev.from } });
+            notify('Audio call', { body: `${ev.from} is calling`, tag: `call:${ev.from}`, data: { from: ev.from } });
           }
         }
         const key = ev.server ? serverKey(ev.server) : ev.with; // conversa a que o evento se refere
@@ -3145,7 +3142,7 @@ function Messenger({ me, guest, onLogout }) {
         if (ev.type === 'friend') chessStore.reload(); // amizade desfeita/conta apagada: as partidas somem
         if (ev.type === 'friend' || ev.type === 'request' || ev.type === 'servers') refresh().catch(() => {});
         if (ev.type === 'request' && permRef.current === 'granted' && !document.hasFocus()) {
-          notify('Pedido de amizade', { body: `${ev.login} quer ser seu amigo`, tag: `req:${ev.login}` });
+          notify('Friend request', { body: `${ev.login} wants to be your friend`, tag: `req:${ev.login}` });
         }
       };
       ws.onclose = () => {
@@ -3197,7 +3194,7 @@ function Messenger({ me, guest, onLogout }) {
     e.preventDefault();
     try {
       const r = await api.addFriend(newFriend);
-      say(r.status === 'friends' ? 'Agora vocês são amigos' : 'Pedido enviado');
+      say(r.status === 'friends' ? 'You are now friends' : 'Request sent');
       setNewFriend('');
       await refresh();
     } catch (err) {
@@ -3216,7 +3213,7 @@ function Messenger({ me, guest, onLogout }) {
   const notesSid = view?.id ?? activeServer?.id ?? null;
   const notesSecret = notesSid ? secrets[serverKey(notesSid)] || DEFAULT_SECRET : '';
   const [notes, reloadNotes, setNotes] = useNotes(notesSid, notesSecret, notesEv);
-  // Todo List pessoal: quadros e cartões só da conta, cifrados com a chave de "Minhas notas"
+  // Todo List pessoal: quadros e cartões só da conta, cifrados com a chave de "My notes"
   const personalSecret = secrets[me] || DEFAULT_SECRET;
   const [pNotes, reloadPNotes, setPNotes] = useNotes('personal', personalSecret, notesEv);
   const todoBoard = active === TODO_KEY ? boardOf(channelOf[TODO_KEY]) : null;
@@ -3225,7 +3222,7 @@ function Messenger({ me, guest, onLogout }) {
   const toggleTodoFold = () => setTodoFolded((f) => { try { localStorage.setItem('todo-folded', f ? '0' : '1'); } catch {} return !f; });
   const newPersonalBoard = async () => {
     try {
-      const r = await createNote('personal', personalSecret, null, 'Novo quadro', { kind: 'board', headExtra: { cols: DEFAULT_COLS() } });
+      const r = await createNote('personal', personalSecret, null, 'New board', { kind: 'board', headExtra: { cols: DEFAULT_COLS() } });
       await reloadPNotes();
       openTodoRoute(boardRoute(r.id));
     } catch (err) { say(err.message, true); }
@@ -3245,7 +3242,7 @@ function Messenger({ me, guest, onLogout }) {
   const openNote = (id) => openRoute(noteRoute(id));
   const newBoard = async () => {
     try {
-      const r = await createNote(notesSid, notesSecret, null, 'Novo quadro', { kind: 'board', headExtra: { cols: DEFAULT_COLS() } });
+      const r = await createNote(notesSid, notesSecret, null, 'New board', { kind: 'board', headExtra: { cols: DEFAULT_COLS() } });
       await reloadNotes();
       openRoute(boardRoute(r.id));
     } catch (err) { say(err.message, true); }
@@ -3264,7 +3261,7 @@ function Messenger({ me, guest, onLogout }) {
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
-    if (!window.confirm(`Subir "${f.name}"? TODAS as notas atuais deste servidor serão apagadas e substituídas pelas do zip (mesma estrutura de pastas). Não dá para desfazer.`)) return;
+    if (!window.confirm(`Upload "${f.name}"? ALL current notes on this server will be deleted and replaced by the ones in the zip (same folder structure). This cannot be undone.`)) return;
     try {
       const r = await api.uploadDocsZip(notesSid, f);
       await reloadNotes();
@@ -3291,7 +3288,7 @@ function Messenger({ me, guest, onLogout }) {
     try {
       const animated = await gifAvatarOk(file); // GIF dentro do limite: vai como está, com a animação
       const { v } = await api.setAvatar(animated ? file : await avatarBlob(file));
-      if (file.type === 'image/gif' && !animated) say('GIF acima de 1 MB ou 512×512: foi usado só o primeiro quadro (sem animação).');
+      if (file.type === 'image/gif' && !animated) say('GIF above 1 MB or 512×512: only the first frame was used (no animation).');
       setAvatars((a) => ({ ...a, [me]: v }));
     } catch (err) {
       say(err.message, true);
@@ -3306,7 +3303,7 @@ function Messenger({ me, guest, onLogout }) {
       const animated = await gifAvatarOk(file);
       await api.setServerIcon(view.id, animated ? file : await avatarBlob(file));
       await refresh();
-      if (file.type === 'image/gif' && !animated) say('GIF acima de 1 MB ou 512×512: foi usado só o primeiro quadro (sem animação).');
+      if (file.type === 'image/gif' && !animated) say('GIF above 1 MB or 512×512: only the first frame was used (no animation).');
     } catch (err) {
       say(err.message, true);
     }
@@ -3331,7 +3328,7 @@ function Messenger({ me, guest, onLogout }) {
   };
 
   const newServerChannel = async () => {
-    const name = window.prompt('Nome do novo canal:');
+    const name = window.prompt('New channel name:');
     if (!name?.trim()) return;
     try {
       const ch = await convApi({ server: view.id }).createChannel(name);
@@ -3348,7 +3345,7 @@ function Messenger({ me, guest, onLogout }) {
     if (!email) return;
     try {
       await api.addServerMember(view.id, email);
-      say('Amigo adicionado ao servidor');
+      say('Friend added to the server');
       setNewMember('');
       await refresh();
     } catch (err) {
@@ -3356,7 +3353,7 @@ function Messenger({ me, guest, onLogout }) {
     }
   };
 
-  const removeMember = (login) => window.confirm(`Remover ${login} do servidor ${view.name}?`) && act(() => api.removeServerMember(view.id, login), `${login} removido`);
+  const removeMember = (login) => window.confirm(`Remove ${login} from the server ${view.name}?`) && act(() => api.removeServerMember(view.id, login), `${login} removido`);
 
   const dropServer = async (fn, text) => {
     if (!window.confirm(text)) return;
@@ -3369,10 +3366,10 @@ function Messenger({ me, guest, onLogout }) {
       say(err.message, true);
     }
   };
-  const leaveServer = () => dropServer(() => api.removeServerMember(view.id, me), `Sair do servidor ${view.name}?`);
+  const leaveServer = () => dropServer(() => api.removeServerMember(view.id, me), `Leave the server ${view.name}?`);
   const deleteServer = () => dropServer(
     () => api.deleteServer(view.id),
-    `Apagar o servidor ${view.name} com todos os canais e mensagens, para todos os membros? Não pode ser desfeito.`
+    `Delete the server ${view.name} with all channels and messages, for all members? This cannot be undone.`
   );
 
   return (
@@ -3392,18 +3389,18 @@ function Messenger({ me, guest, onLogout }) {
               <span>
                 {call.error && <span className="error">{call.error} · </span>}
                 📞 {call.peer} —{' '}
-                {{ calling: 'chamando…', incoming: 'chamada recebida', connecting: 'conectando…', active: 'em chamada' }[call.status]}
+                {{ calling: 'calling…', incoming: 'incoming call', connecting: 'connecting…', active: 'in call' }[call.status]}
               </span>
               {call.status === 'incoming' && <button className="accept" onClick={acceptCall}>Atender</button>}
               {(call.status === 'connecting' || call.status === 'active') && (
-                <button className="secondary" onClick={toggleMute}>{call.muted ? '🔇 Ativar mic' : '🎙️ Mutar'}</button>
+                <button className="secondary" onClick={toggleMute}>{call.muted ? '🔇 Unmute' : '🎙️ Mute'}</button>
               )}
               {call.status === 'active' && canShare && (
                 <button className="secondary" onClick={call.sharing ? stopShare : startShare}>
-                  {call.sharing ? '⏹ Parar tela' : '🖥️ Compartilhar tela'}
+                  {call.sharing ? '⏹ Stop sharing' : '🖥️ Share screen'}
                 </button>
               )}
-              <button className="decline" onClick={hangup}>{call.status === 'incoming' ? 'Recusar' : 'Desligar'}</button>
+              <button className="decline" onClick={hangup}>{call.status === 'incoming' ? 'Decline' : 'Hang up'}</button>
             </>
           )}
         </div>
@@ -3416,20 +3413,20 @@ function Messenger({ me, guest, onLogout }) {
             muted
             ref={(el) => { if (el && el.srcObject !== call.remoteScreen) el.srcObject = call.remoteScreen; }}
           />
-          <button className="secondary" onClick={(e) => e.currentTarget.previousSibling.requestFullscreen?.()}>⛶ Tela cheia</button>
+          <button className="secondary" onClick={(e) => e.currentTarget.previousSibling.requestFullscreen?.()}>⛶ Full screen</button>
         </div>
       )}
       {share && (
         <div className="share-overlay" onClick={() => setShare(null)}>
           <div className="share-box" onClick={(e) => e.stopPropagation()}>
-            <h3>Enviar para…</h3>
+            <h3>Send to…</h3>
             <p className="share-what">
               {share.text && <span>{share.text.length > 120 ? `${share.text.slice(0, 120)}…` : share.text}</span>}
-              {share.files.length > 0 && <span>📎 {share.files.length} arquivo{share.files.length > 1 ? 's' : ''}</span>}
+              {share.files.length > 0 && <span>📎 {share.files.length} file{share.files.length > 1 ? 's' : ''}</span>}
             </p>
             <ul>
               <li onClick={() => { setSharePick({ friend: me, ...share }); setShare(null); openChat(me); }}>
-                <span>📝 Minhas notas <small>(só você vê)</small></span>
+                <span>📝 My notes  <small>(only you see it)</small></span>
               </li>
               {friends.map((f) => (
                 <li key={f} onClick={() => { setSharePick({ friend: f, ...share }); setShare(null); openChat(f); }}>
@@ -3438,7 +3435,7 @@ function Messenger({ me, guest, onLogout }) {
               ))}
             </ul>
             
-            <button type="button" className="secondary" onClick={() => setShare(null)}>Cancelar</button>
+            <button type="button" className="secondary" onClick={() => setShare(null)}>Cancel</button>
           </div>
         </div>
       )}
@@ -3453,18 +3450,18 @@ function Messenger({ me, guest, onLogout }) {
           onSend={async (keys, progress) => {
             const failed = [];
             for (const k of keys) {
-              try { await forwardOne(k, forwarding, (p) => progress(k, p)); } catch (err) { failed.push(`${k === me ? 'Minhas notas' : isServerKey(k) ? 'servidor' : k}: ${err.message}`); }
+              try { await forwardOne(k, forwarding, (p) => progress(k, p)); } catch (err) { failed.push(`${k === me ? 'My notes' : isServerKey(k) ? 'server' : k}: ${err.message}`); }
             }
             setForwarding(null);
-            if (failed.length) say(`Não foi possível encaminhar → ${failed.join(' · ')}`, true);
-            else say(`Mensagem encaminhada para ${keys.length} conversa${keys.length > 1 ? 's' : ''}`);
+            if (failed.length) say(`Could not forward → ${failed.join(' · ')}`, true);
+            else say(`Message forwarded to ${keys.length} conversation${keys.length > 1 ? 's' : ''}`);
           }}
         />
       )}
       {regOpen && <GuestRegisterModal onClose={() => setRegOpen(false)} />}
       {creating && <CreateServer onClose={() => setCreating(false)} onCreate={createServer} />}
       <nav className="rail" aria-label="Servidores">
-        <button type="button" className={`rail-btn home${view ? '' : ' active'}`} title="Mensagens diretas" onClick={goHome}>
+        <button type="button" className={`rail-btn home${view ? '' : ' active'}`} title="Direct messages" onClick={goHome}>
           💬{dmUnread > 0 && <span className="badge">{dmUnread}</span>}
         </button>
         <span className="rail-sep" />
@@ -3483,7 +3480,7 @@ function Messenger({ me, guest, onLogout }) {
             {friendUnread(serverKey(s.id)) > 0 && <span className="badge rail-badge">{friendUnread(serverKey(s.id))}</span>}
           </span>
         ))}
-        {!guest && <button type="button" className="rail-btn add" title="Criar servidor" aria-label="Criar servidor" onClick={() => setCreating(true)}><PlusIcon /></button>}
+        {!guest && <button type="button" className="rail-btn add" title="Create server" aria-label="Create server" onClick={() => setCreating(true)}><PlusIcon /></button>}
       </nav>
       <aside className={view ? 'server-side' : undefined}>
         <div className="me">
@@ -3492,27 +3489,27 @@ function Messenger({ me, guest, onLogout }) {
             <span className="edit-badge"><Icon name="edit" /></span>
             <input type="file" accept="image/*" hidden onChange={pickAvatar} />
           </label>
-          <button type="button" className="link me-status" title={settings.busy ? 'Status: ocupado (clique para ficar disponível)' : 'Status: online (clique para ficar ocupado)'} aria-label={settings.busy ? 'Status ocupado' : 'Status online'} aria-pressed={settings.busy} onClick={() => setMyBusy(!settings.busy)}>
+          <button type="button" className="link me-status" title={settings.busy ? 'Status: busy (click to become available)' : 'Status: online (click to become busy)'} aria-label={settings.busy ? 'Busy status' : 'Online status'} aria-pressed={settings.busy} onClick={() => setMyBusy(!settings.busy)}>
             <i className={`presence${settings.busy ? ' busy' : ' on'}`} />
           </button>
           <span className="me-name">{me}</span>
-          <button type="button" className="link settings-btn" title="Configurações" aria-label="Configurações" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((o) => !o)}>
+          <button type="button" className="link settings-btn" title="Settings" aria-label="Settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((o) => !o)}>
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3" />
               <path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" />
             </svg>
           </button>
-          {avatars[me] && <button type="button" className="link" title="Remover avatar" aria-label="Remover avatar" onClick={removeAvatar}><Icon name="close" /></button>}
-          <button className="link" onClick={() => { if (!guest || window.confirm('Para voltar a esta conversa você precisará abrir o link do convite de novo. Sair?')) onLogout(); }}>Sair</button>
+          {avatars[me] && <button type="button" className="link" title="Remove avatar" aria-label="Remove avatar" onClick={removeAvatar}><Icon name="close" /></button>}
+          <button className="link" onClick={() => { if (!guest || window.confirm('To come back to this conversation you will need to open the invitation link again. Sign out?')) onLogout(); }}>Sign out</button>
         </div>
         {settingsOpen && (
           <>
             <div className="more-backdrop" onClick={() => setSettingsOpen(false)} />
-            <div className="settings-panel" role="dialog" aria-label="Configurações">
-              <h4>Configurações</h4>
+            <div className="settings-panel" role="dialog" aria-label="Settings">
+              <h4>Settings</h4>
               <label className="setting">
                 <input type="checkbox" checked={!!settings.busy} onChange={(e) => setMyBusy(e.target.checked)} />
-                <span>Status ocupado <small>(os amigos veem você como ocupado enquanto estiver online)</small></span>
+                <span>Status ocupado <small>(friends see you as busy while you are online)</small></span>
               </label>
               <label className="setting">
                 <input
@@ -3522,25 +3519,25 @@ function Messenger({ me, guest, onLogout }) {
                     if (e.target.checked && perm === 'default') enablePush().then((p) => { setPerm(p); syncPush().then(setPushIssue); });
                   }}
                 />
-                <span>Notificar quando amigo entra</span>
+                <span>Notify when a friend comes online</span>
               </label>
-              {settings.notifyOnline && perm === 'denied' && <small className="error">As notificações estão bloqueadas neste navegador; libere-as nas configurações do site.</small>}
+              {settings.notifyOnline && perm === 'denied' && <small className="error">Notifications are blocked in this browser; allow them in the site settings.</small>}
               {settings.notifyOnline && perm === 'granted' && (
-                <button type="button" className="secondary" onClick={() => notifyLocal('Teste de notificação', { body: 'Se você está vendo isto, os avisos de entrada vão aparecer.', tag: 'online-test' }).then((ok) => { if (!ok) setPushIssue('Não consegui exibir a notificação de teste: confira as permissões do navegador/sistema (e o modo Não Perturbe).'); })}>Testar notificação</button>
+                <button type="button" className="secondary" onClick={() => notifyLocal('Notification test', { body: 'If you are seeing this, the arrival alerts will work.', tag: 'online-test' }).then((ok) => { if (!ok) setPushIssue('Could not show the test notification: check the browser/system permissions (and Do Not Disturb mode).'); })}>Test notification</button>
               )}
-              {settings.notifyOnline && <small className="hint">Cada amigo avisa no máximo 1 vez por hora, para quem fica oscilando não encher de avisos.</small>}
+              {settings.notifyOnline && <small className="hint">Each friend notifies at most once per hour, so people with a flaky connection do not flood you with alerts.</small>}
             </div>
           </>
         )}
         {perm === 'default' && (
-          <button onClick={() => enablePush().then((p) => { setPerm(p); syncPush().then(setPushIssue); })}>Ativar notificações</button>
+          <button onClick={() => enablePush().then((p) => { setPerm(p); syncPush().then(setPushIssue); })}>Turn on notifications</button>
         )}
         {pushIssue && <p className="error">{pushIssue}</p>}
         {view ? (
           <>
             <div className="server-head">
               {canManageServer ? (
-                <label className="server-icon editable" style={{ background: view.color }} title="Trocar o ícone do servidor (foto)">
+                <label className="server-icon editable" style={{ background: view.color }} title="Change the server icon (photo)">
                   <ServerGlyph s={view} />
                   <span className="icon-edit" aria-hidden="true"><Icon name="camera" /></span>
                   <input type="file" accept="image/*" hidden onChange={pickServerIcon} />
@@ -3549,18 +3546,18 @@ function Messenger({ me, guest, onLogout }) {
                 <span className="server-icon" style={{ background: view.color }}><ServerGlyph s={view} /></span>
               )}
               <strong>{view.name}</strong>
-              {canManageServer && view.iconV && <button type="button" className="link" title="Remover a foto do ícone" aria-label="Remover a foto do ícone" onClick={removeServerIcon}><Icon name="close" /></button>}
+              {canManageServer && view.iconV && <button type="button" className="link" title="Remove the icon photo" aria-label="Remove the icon photo" onClick={removeServerIcon}><Icon name="close" /></button>}
             </div>
             {canManageServer && (
-              <p className="server-id" title="Identificador do servidor (usado em NOTES_SERVER_ID, no .env, para o canal Tars)">
+              <p className="server-id" title="Server identifier">
                 ID: <code>{view.id}</code>{' '}
-                <button type="button" className="link" onClick={async () => { if (await copyText(view.id)) say('ID copiado'); }}>copiar</button>
+                <button type="button" className="link" onClick={async () => { if (await copyText(view.id)) say('ID copiado'); }}>copy</button>
               </p>
             )}
             {info.text && <p className={info.error ? 'error' : 'ok'}>{info.text}</p>}
             <h3 className="side-title">
               Canais
-              {canManageServer && <button type="button" className="link" title="Novo canal" onClick={newServerChannel}><PlusIcon /></button>}
+              {canManageServer && <button type="button" className="link" title="New channel" onClick={newServerChannel}><PlusIcon /></button>}
             </h3>
             <ul>
               {(channelsBy[viewKey] ?? DEFAULT_CHANNELS).map((c) => (
@@ -3576,11 +3573,11 @@ function Messenger({ me, guest, onLogout }) {
               )}
             </ul>
             <h3 className="side-title">
-              <button type="button" className="side-fold" aria-expanded={!isFolded('notes')} title={isFolded('notes') ? 'Mostrar as notas' : 'Recolher as notas'} onClick={() => toggleFold('notes')}>{isFolded('notes') ? '▸' : '▾'} Notas</button>
+              <button type="button" className="side-fold" aria-expanded={!isFolded('notes')} title={isFolded('notes') ? 'Show the notes' : 'Collapse the notes'} onClick={() => toggleFold('notes')}>{isFolded('notes') ? '▸' : '▾'} Notes</button>
               <span className="side-actions">
-                <a className="link" title="Baixar todas as notas (.zip)" href={api.docsZipUrl(view.id)} download>⬇</a>
-                {canManageServer && <button type="button" className="link" title="Subir um .zip de notas (apaga todas as atuais)" onClick={() => zipPicker.current?.click()}>⬆</button>}
-                <button type="button" className="link" title="Nova nota" onClick={() => newNote(null)}><PlusIcon /></button>
+                <a className="link" title="Download all notes (.zip)" href={api.docsZipUrl(view.id)} download>⬇</a>
+                {canManageServer && <button type="button" className="link" title="Upload a .zip of notes (deletes all current ones)" onClick={() => zipPicker.current?.click()}>⬆</button>}
+                <button type="button" className="link" title="New note" onClick={() => newNote(null)}><PlusIcon /></button>
               </span>
               <input ref={zipPicker} type="file" accept=".zip,application/zip" hidden onChange={importZip} />
             </h3>
@@ -3591,8 +3588,8 @@ function Messenger({ me, guest, onLogout }) {
               </>
             )}
             <h3 className="side-title">
-              <button type="button" className="side-fold" aria-expanded={!isFolded('todo')} title={isFolded('todo') ? 'Mostrar o Todo List' : 'Recolher o Todo List'} onClick={() => toggleFold('todo')}>{isFolded('todo') ? '▸' : '▾'} Todo List</button>
-              <button type="button" className="link" title="Novo quadro" onClick={newBoard}><PlusIcon /></button>
+              <button type="button" className="side-fold" aria-expanded={!isFolded('todo')} title={isFolded('todo') ? 'Show the Todo List' : 'Collapse the Todo List'} onClick={() => toggleFold('todo')}>{isFolded('todo') ? '▸' : '▾'} Todo List</button>
+              <button type="button" className="link" title="New board" onClick={newBoard}><PlusIcon /></button>
             </h3>
             {!isFolded('todo') && <BoardsList notes={notes} activeId={active === viewKey ? boardOf(activeChannel)?.board : null} onOpen={(id) => openRoute(boardRoute(id))} viewers={viewersByNote} />}
             <h3 className="side-title">Membros — {members.length}</h3>
@@ -3602,10 +3599,10 @@ function Messenger({ me, guest, onLogout }) {
                   <span><i className={`presence${m === me ? (settings.busy ? ' busy' : ' on') : online.has(m) ? (busyLogins.has(m) ? ' busy' : idle.has(m) ? ' away' : ' on') : ''}`} />{m}{m === view.owner && ' 👑'}{admins.includes(m) && <span title="Admin" aria-label="Admin"> 🛡️</span>}</span>
                   <span className="member-actions">
                     {isOwner && m !== me && m !== view.owner && (
-                      <button type="button" className="link" title={admins.includes(m) ? 'Tirar o cargo de admin' : 'Tornar admin'} aria-label={admins.includes(m) ? `Tirar admin de ${m}` : `Tornar ${m} admin`} onClick={() => act(() => api.setServerAdmin(view.id, m, !admins.includes(m)), admins.includes(m) ? `${m} não é mais admin` : `${m} agora é admin`)}>🛡️</button>
+                      <button type="button" className="link" title={admins.includes(m) ? 'Remove admin role' : 'Make admin'} aria-label={admins.includes(m) ? `Remove admin from ${m}` : `Make ${m} admin`} onClick={() => act(() => api.setServerAdmin(view.id, m, !admins.includes(m)), admins.includes(m) ? `${m} is no longer an admin` : `${m} is now an admin`)}>🛡️</button>
                     )}
                     {canManageServer && m !== me && m !== view.owner && (isOwner || !admins.includes(m)) && (
-                      <button type="button" className="link danger" title="Remover do servidor" onClick={() => removeMember(m)}>✕</button>
+                      <button type="button" className="link danger" title="Remove from the server" onClick={() => removeMember(m)}>✕</button>
                     )}
                   </span>
                 </li>
@@ -3617,29 +3614,29 @@ function Messenger({ me, guest, onLogout }) {
                   type="email"
                   inputMode="email"
                   autoCapitalize="none"
-                  placeholder="Convidar amigo (e-mail dele)"
+                  placeholder="Invite a friend (their email)"
                   value={newMember}
                   onChange={(e) => setNewMember(e.target.value)}
                 />
-                <button type="submit" disabled={!newMember.trim()}>Adicionar</button>
+                <button type="submit" disabled={!newMember.trim()}>Add</button>
               </form>
             )}
             <button type="button" className="secondary danger" onClick={isOwner ? deleteServer : leaveServer}>
-              {isOwner ? 'Apagar servidor' : 'Sair do servidor'}
+              {isOwner ? 'Delete server' : 'Leave server'}
             </button>
           </>
         ) : (
           <>
         {guest ? (
           <div className="guest-box">
-            <p>Você pode conversar, mas se quiser manter a conta terá que cadastrar.</p>
+            <p>You can chat, but if you want to keep the account you will have to sign up.</p>
             <button type="button" onClick={() => setRegOpen(true)}>Cadastrar</button>
           </div>
         ) : (
           <>
             <form className="add-row" onSubmit={addFriend}>
-              <input type="email" inputMode="email" autoCapitalize="none" placeholder="Adicionar amigo (e-mail dele)" value={newFriend} onChange={(e) => setNewFriend(e.target.value)} />
-              <button type="submit" disabled={!newFriend.trim()}>Adicionar</button>
+              <input type="email" inputMode="email" autoCapitalize="none" placeholder="Add a friend (their email)" value={newFriend} onChange={(e) => setNewFriend(e.target.value)} />
+              <button type="submit" disabled={!newFriend.trim()}>Add</button>
             </form>
             <InvitePanel setSecret={setSecret} onChanged={refresh} />
           </>
@@ -3647,7 +3644,7 @@ function Messenger({ me, guest, onLogout }) {
         {info.text && <p className={info.error ? 'error' : 'ok'}>{info.text}</p>}
         {requests.length > 0 && (
           <div className="requests">
-            <h3>Pedidos de amizade</h3>
+            <h3>Friend requests</h3>
             {requests.map((r) => (
               <div key={r} className="request">
                 <span>{r}</span>
@@ -3659,18 +3656,18 @@ function Messenger({ me, guest, onLogout }) {
         )}
         <ul>
           <li className={me === active ? 'active' : ''} onClick={() => openChat(me)}>
-            <span>📝 Minhas notas</span>
+            <span>📝 My notes</span>
           </li>
           <ClaudeFriend active={active === CLAUDE_KEY} onOpen={() => openChat(CLAUDE_KEY)} />
           {friends.map((f) => (
             <li key={f} className={f === active ? 'active' : ''} onClick={() => openChat(f)}>
-              <span><i className={`presence${online.has(f) ? (busyLogins.has(f) ? ' busy' : idle.has(f) ? ' away' : ' on') : ''}`} title={online.has(f) ? (busyLogins.has(f) ? 'ocupado' : idle.has(f) ? 'ausente' : 'online') : 'offline'} />{invLabels[f] ? `${invLabels[f]} · ${f}` : f}{online.has(f) && mobileLogins.has(f) && <PhoneIcon />}</span>{friendUnread(f) > 0 && <span className="badge">{friendUnread(f)}</span>}
+              <span><i className={`presence${online.has(f) ? (busyLogins.has(f) ? ' busy' : idle.has(f) ? ' away' : ' on') : ''}`} title={online.has(f) ? (busyLogins.has(f) ? 'busy' : idle.has(f) ? 'away' : 'online') : 'offline'} />{invLabels[f] ? `${invLabels[f]} · ${f}` : f}{online.has(f) && mobileLogins.has(f) && <PhoneIcon />}</span>{friendUnread(f) > 0 && <span className="badge">{friendUnread(f)}</span>}
             </li>
           ))}
         </ul>
         <h3 className="side-title">
-          <button type="button" className="side-fold" aria-expanded={!todoFolded} title={todoFolded ? 'Mostrar o Todo List' : 'Recolher o Todo List'} onClick={toggleTodoFold}>{todoFolded ? '▸' : '▾'} Todo List</button>
-          <button type="button" className="link" title="Novo quadro" onClick={newPersonalBoard}><PlusIcon /></button>
+          <button type="button" className="side-fold" aria-expanded={!todoFolded} title={todoFolded ? 'Show the Todo List' : 'Collapse the Todo List'} onClick={toggleTodoFold}>{todoFolded ? '▸' : '▾'} Todo List</button>
+          <button type="button" className="link" title="New board" onClick={newPersonalBoard}><PlusIcon /></button>
         </h3>
         {!todoFolded && <BoardsList notes={pNotes} activeId={todoBoard?.board ?? null} onOpen={(id) => openTodoRoute(boardRoute(id))} viewers={{}} />}
         {blocked.length > 0 && (
@@ -3679,7 +3676,7 @@ function Messenger({ me, guest, onLogout }) {
             {blocked.map((b) => (
               <div key={b} className="request">
                 <span>{b}</span>
-                <button className="link" onClick={() => act(() => api.unblock(b))}>Desbloquear</button>
+                <button className="link" onClick={() => act(() => api.unblock(b))}>Unblock</button>
               </div>
             ))}
           </details>
@@ -3708,9 +3705,9 @@ function Messenger({ me, guest, onLogout }) {
               onError={(m) => say(m, true)}
             />
           </ErrorBoundary>
-        ) : <section className="chat empty"><p>Escolha um quadro na Todo List ou crie um novo.</p></section>
+        ) : <section className="chat empty"><p>Choose a board in the Todo List or create a new one.</p></section>
       ) : active === CLAUDE_KEY ? (
-        claude.allowed ? <ClaudeChat onBack={() => setActive(null)} speak={!!behaviors[CLAUDE_KEY]?.speak} onSpeak={(v) => setBehavior(CLAUDE_KEY, { speak: v })} /> : <section className="chat empty">{claude.ready ? 'Você não tem acesso ao Claude' : 'Conectando ao Claude…'}</section>
+        claude.allowed ? <ClaudeChat onBack={() => setActive(null)} speak={!!behaviors[CLAUDE_KEY]?.speak} onSpeak={(v) => setBehavior(CLAUDE_KEY, { speak: v })} /> : <section className="chat empty">{claude.ready ? 'You do not have access to Claude' : 'Connecting to Claude…'}</section>
       ) : activeServer && activeChannel === TARS_ROUTE && tarsOk ? (
         <ErrorBoundary global={false} key={`${active}/tars`}>
           <TarsChat sid={activeServer.id} onBack={() => setActive(null)} />
@@ -3809,12 +3806,12 @@ function Messenger({ me, guest, onLogout }) {
           onP2P={(file) => p2p.sendFile(active, file)}
           callBusy={call.status !== 'idle'}
           onBack={() => setActive(null)}
-          onRemove={() => window.confirm(`Desfazer a amizade com ${active}? Todas as mensagens e arquivos da conversa serão apagados para os dois lados e não dá para recuperar.`) && act(() => api.removeFriend(active))}
-          onBlock={() => window.confirm(`Bloquear ${active}?`) && act(() => api.block(active))}
+          onRemove={() => window.confirm(`Remove ${active} as a friend? All messages and files of the conversation will be deleted for both sides and cannot be recovered.`) && act(() => api.removeFriend(active))}
+          onBlock={() => window.confirm(`Block ${active}?`) && act(() => api.block(active))}
         />
         </ErrorBoundary>
       ) : (
-        <section className="chat empty">{view ? 'Selecione um canal' : 'Selecione ou adicione um amigo'}</section>
+        <section className="chat empty">{view ? 'Select a channel' : 'Select or add a friend'}</section>
       )}
       <ChessLayer me={me} />
     </div>
@@ -3854,18 +3851,18 @@ function InviteEntry({ token, confirmFirst, onAuth, onCancel }) {
   return (
     <div className="auth">
       <h1>Anonymous Messenger</h1>
-      {state === 'loading' && <p>Entrando na conversa…</p>}
+      {state === 'loading' && <p>Joining the conversation…</p>}
       {state === 'confirm' && (
         <>
-          <p>Você já está conectado com uma conta. Abrir este convite sai dela e entra como convidado.</p>
-          <button type="button" onClick={enter}>Entrar como convidado</button>
-          <button type="button" className="link" onClick={onCancel}>Cancelar</button>
+          <p>You are already signed in with an account. Opening this invitation signs you out and joins as a guest.</p>
+          <button type="button" onClick={enter}>Join as guest</button>
+          <button type="button" className="link" onClick={onCancel}>Cancel</button>
         </>
       )}
       {state === 'error' && (
         <>
           <p className="error">{message}</p>
-          <button type="button" onClick={onCancel}>Ir para o login</button>
+          <button type="button" onClick={onCancel}>Go to sign in</button>
         </>
       )}
     </div>
@@ -3883,7 +3880,7 @@ function GuestRegisterModal({ onClose }) {
   const [busy, setBusy] = useState(false);
   const submit = async (e) => {
     e.preventDefault();
-    if (password !== password2) return setError('As senhas não conferem');
+    if (password !== password2) return setError('The passwords do not match');
     setBusy(true);
     setError('');
     try {
@@ -3907,13 +3904,13 @@ function GuestRegisterModal({ onClose }) {
           </>
         ) : (
           <>
-            <input placeholder="Seu nome" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
-            <input type="email" inputMode="email" autoCapitalize="none" placeholder="Seu e-mail" value={email} onChange={(e) => setEmail(e.target.value)} required />
-            <input type="password" autoComplete="new-password" placeholder="Senha (mín. 6)" value={password} onChange={(e) => setPassword(e.target.value)} minLength={6} required />
+            <input placeholder="Your name" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+            <input type="email" inputMode="email" autoCapitalize="none" placeholder="Your email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <input type="password" autoComplete="new-password" placeholder="Password (min. 6)" value={password} onChange={(e) => setPassword(e.target.value)} minLength={6} required />
             <input type="password" autoComplete="new-password" placeholder="Repita a senha" value={password2} onChange={(e) => setPassword2(e.target.value)} minLength={6} required />
             {error && <p className="error">{error}</p>}
             <button type="submit" disabled={busy}>Cadastrar</button>
-            <button type="button" className="link" onClick={onClose}>Agora não</button>
+            <button type="button" className="link" onClick={onClose}>Not now</button>
           </>
         )}
       </form>
@@ -3954,28 +3951,28 @@ function InvitePanel({ setSecret, onChanged }) {
     }
   };
   const copy = async () => {
-    try { await navigator.clipboard.writeText(created.link); setCopied(true); } catch { setError('Não foi possível copiar: selecione o link e copie.'); }
+    try { await navigator.clipboard.writeText(created.link); setCopied(true); } catch { setError('Could not copy: select the link and copy it.'); }
   };
   const cancel = async (i) => {
-    if (!window.confirm(i.pending ? `Cancelar o convite de ${i.label || i.login}? A conversa com ele será apagada.` : 'Remover este convite? A pessoa já tem conta e continua sua amiga.')) return;
+    if (!window.confirm(i.pending ? `Cancel the invitation for ${i.label || i.login}? The conversation with them will be deleted.` : 'Remove this invitation? The person already has an account and remains your friend.')) return;
     try { await api.deleteInvite(i.id); load(); onChanged(); } catch (err) { setError(err.message); }
   };
   return (
     <div className="invite-panel">
-      <button type="button" className="link" title="Com este link a pessoa não precisa se cadastrar: ela abre o link e já entra direto na conversa com você." onClick={() => setOpen((o) => !o)}>{open ? '▾' : '▸'} Convidar por link</button>
+      <button type="button" className="link" title="With this link the person does not need to sign up: they open the link and go straight into the conversation with you." onClick={() => setOpen((o) => !o)}>{open ? '▾' : '▸'} Invite by link</button>
       {open && (
         <>
           <form onSubmit={create}>
-            <input placeholder="Nome da pessoa (só você vê)" maxLength={40} value={label} onChange={(e) => setLabel(e.target.value)} />
-            <input placeholder="Chave da conversa (opcional)" value={key} onChange={(e) => setKey(e.target.value)} />
-            <button type="submit" disabled={busy}>Criar link</button>
+            <input placeholder="Person name (only you see it)" maxLength={40} value={label} onChange={(e) => setLabel(e.target.value)} />
+            <input placeholder="Conversation key (optional)" value={key} onChange={(e) => setKey(e.target.value)} />
+            <button type="submit" disabled={busy}>Create link</button>
           </form>
           {created && (
             <div className="invite-link">
-              <p>Link de <strong>{created.login}</strong> (guarde agora: não dá para ver de novo; vale por 1 mês):</p>
+              <p>Link for  <strong>{created.login}</strong>  (save it now: it cannot be shown again; valid for 1 month):</p>
               <input readOnly value={created.link} onFocus={(e) => e.target.select()} />
-              {navigator.share && <button type="button" onClick={() => navigator.share({ title: 'Convite para conversar', text: 'Entre na conversa comigo (sem precisar de cadastro):', url: created.link }).catch(() => {})}>Compartilhar…</button>}
-              <button type="button" className={navigator.share ? 'secondary' : undefined} onClick={copy}>{copied ? 'Copiado ✓' : 'Copiar link'}</button>
+              {navigator.share && <button type="button" onClick={() => navigator.share({ title: 'Invitation to chat', text: 'Join the conversation with me (no sign-up needed):', url: created.link }).catch(() => {})}>Share…</button>}
+              <button type="button" className={navigator.share ? 'secondary' : undefined} onClick={copy}>{copied ? 'Copiado ✓' : 'Copy link'}</button>
             </div>
           )}
           {error && <p className="error">{error}</p>}
@@ -3984,7 +3981,7 @@ function InvitePanel({ setSecret, onChanged }) {
               {list.map((i) => (
                 <li key={i.id}>
                   <span>{i.label || i.login}<small> · {i.pending ? 'convidado' : 'cadastrado'} · até {new Date(i.expiresAt).toLocaleDateString()}</small></span>
-                  <button type="button" className="link" onClick={() => cancel(i)}>Cancelar</button>
+                  <button type="button" className="link" onClick={() => cancel(i)}>Cancel</button>
                 </li>
               ))}
             </ul>
@@ -4008,17 +4005,17 @@ function ScreenRecBar({ label }) {
           <span className="screenrec-to">enviará para {label(r.key)}</span>
           <AudioToggles audio={r.audio} onMic={(on) => screenRec.setMic(on)} onDesktop={(on) => screenRec.setDesktop(on)} />
           <span className="spacer" />
-          <button type="button" onClick={() => screenRec.finish().catch((e) => alert(e.message))} title="Parar a gravação e enviar o vídeo">⏹ Parar e enviar</button>
-          <button type="button" className="secondary" onClick={() => screenRec.cancel()} title="Cancelar: descarta a gravação e não envia nada">✕ Cancelar</button>
+          <button type="button" onClick={() => screenRec.finish().catch((e) => alert(e.message))} title="Stop recording and send the video">⏹ Stop and send</button>
+          <button type="button" className="secondary" onClick={() => screenRec.cancel()} title="Cancel: discards the recording and sends nothing">✕ Cancel</button>
         </>
       ) : r.phase === 'cropping' ? (
         <>
-          <i className="reproc-spinner" /> <span>Cortando o vídeo… {r.pct}% · mantenha esta aba aberta e visível</span>
+          <i className="reproc-spinner" /> <span>Trimming the video… {r.pct}% · keep this tab open and visible</span>
           <span className="spacer" />
-          <button type="button" className="secondary" onClick={() => screenRec.cancel()}>✕ Cancelar</button>
+          <button type="button" className="secondary" onClick={() => screenRec.cancel()}>✕ Cancel</button>
         </>
       ) : (
-        <><i className="reproc-spinner" /> <span>Enviando a gravação para {label(r.key)}… {r.pct}%</span></>
+        <><i className="reproc-spinner" /> <span>Sending the recording to {label(r.key)}… {r.pct}%</span></>
       )}
     </div>
   );
@@ -4028,8 +4025,8 @@ function ScreenRecBar({ label }) {
 function OfflineScreen() {
   return (
     <div className="offline-screen" role="status">
-      <h2>Sem conexão</h2>
-      <p>Não consegui falar com o servidor. Vou tentar de novo sozinho assim que a internet voltar.</p>
+      <h2>No connection</h2>
+      <p>I could not reach the server. I will try again on my own as soon as the internet is back.</p>
     </div>
   );
 }
@@ -4054,7 +4051,7 @@ function OfflineBar() {
   if (!shown) return null;
   return (
     <div className={`offline-bar${back ? ' back' : ''}`} role="status" aria-live="polite">
-      {back ? '✓ Conectado' : <><i className="reproc-spinner" /> {!n.browser ? 'Sem internet' : 'Sem conexão com o servidor'} · reconectando…</>}
+      {back ? '✓ Connected' : <><i className="reproc-spinner" /> {!n.browser ? 'No internet' : 'No connection to the server'} · reconnecting…</>}
     </div>
   );
 }
@@ -4105,7 +4102,7 @@ export default function App() {
 
   if (!cryptoAvailable) {
     return <p className="error pad">
-      Este navegador exige HTTPS ou localhost para usar criptografia (WebCrypto).
+      This browser requires HTTPS or localhost to use encryption (WebCrypto).
     </p>;
   }
   if (me === undefined) return bootOffline ? <OfflineScreen /> : null;

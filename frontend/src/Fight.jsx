@@ -201,7 +201,7 @@ function drawFighter(ctx, p, colors, label, mine, now) {
   ctx.restore();
   if (s !== 'x') {
     ctx.font = `12px ${FONT}`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#000';
-    const ly = GROUND - p.y - BODY_H - 18, txt = mine ? '▼ VOCÊ' : label;
+    const ly = GROUND - p.y - BODY_H - 18, txt = mine ? '▼ YOU' : label;
     ctx.strokeText(txt, p.x, ly); ctx.fillStyle = mine ? '#ffd23f' : '#c0c4cc'; ctx.fillText(txt, p.x, ly);
   }
 }
@@ -273,7 +273,7 @@ export function FightWindow({ game, me, onClose, icon }) {
       if (G.decided[G.rd]) return;
       G.decided[G.rd] = true;
       if (!tie) G.wins[iWon ? 0 : 1]++;
-      G.last = tie ? 'TEMPO!' : 'K.O.!';
+      G.last = tie ? 'TIME!' : 'K.O.!';
       setPhase('ko');
     };
     const takeHit = (o, fd) => {
@@ -410,14 +410,14 @@ export function FightWindow({ game, me, onClose, icon }) {
 
       // mensagens grandes
       const since = now - G.phaseT;
-      if (G.phase === 'wait') bigText(ctx, `Aguardando ${peer}…`, 360, 28, '#ffd23f');
+      if (G.phase === 'wait') bigText(ctx, `Waiting for ${peer}…`, 360, 28, '#ffd23f');
       else if (G.phase === 'count') {
         bigText(ctx, `ROUND ${G.rd}`, 300, 34, '#00d0ff');
         bigText(ctx, String(Math.max(1, Math.ceil((3000 - since) / 1000))), 420, 80, '#fff');
-      } else if (G.phase === 'fight' && since < 800) bigText(ctx, 'LUTE!', 380, 64, '#ffd23f');
+      } else if (G.phase === 'fight' && since < 800) bigText(ctx, 'FIGHT!', 380, 64, '#ffd23f');
       else if (G.phase === 'ko') bigText(ctx, G.last || 'K.O.!', 380, 64, '#ff4a6a');
-      else if (G.phase === 'over') bigText(ctx, finishedRef.current ? '' : 'Fim da luta…', 380, 30, '#ffd23f');
-      if (G.phase !== 'wait' && G.phase !== 'over' && G.contact && now - G.lastRecv > 4000) bigText(ctx, `Sem sinal de ${peer}…`, 690, 18, '#ff4a6a');
+      else if (G.phase === 'over') bigText(ctx, finishedRef.current ? '' : 'Fight over…', 380, 30, '#ffd23f');
+      if (G.phase !== 'wait' && G.phase !== 'over' && G.contact && now - G.lastRecv > 4000) bigText(ctx, `No signal from ${peer}…`, 690, 18, '#ff4a6a');
     };
 
     let raf, last = performance.now(), acc = 0;
@@ -440,13 +440,13 @@ export function FightWindow({ game, me, onClose, icon }) {
   }, [game.id]);
 
   const resign = async () => {
-    if (!window.confirm(`Desistir da luta contra ${peer}?`)) return;
+    if (!window.confirm(`Forfeit the fight against ${peer}?`)) return;
     try { await api.chessAnswer(game.id, 'resign'); } catch (err) { setError(err.message); }
   };
   const result = (() => {
     if (game.status !== 'finished') return null;
     const draw = game.result === '1/2-1/2', iWon = (game.result === '1-0') === iAmWhite;
-    return { head: draw ? 'Empate' : iWon ? 'Você venceu!' : `${peer} venceu`, why: game.reason === 'resign' ? (iWon ? `${peer} desistiu` : 'Você desistiu') : 'Nocaute', cls: draw ? 'draw' : iWon ? 'won' : 'lost' };
+    return { head: draw ? 'Draw' : iWon ? 'You won!' : `${peer} won`, why: game.reason === 'resign' ? (iWon ? `${peer} forfeited` : 'You forfeited') : 'Knockout', cls: draw ? 'draw' : iWon ? 'won' : 'lost' };
   })();
   const btn = (k, label, cls = '') => (
     <button
@@ -461,25 +461,25 @@ export function FightWindow({ game, me, onClose, icon }) {
       <div className="chess-box fight-box">
         <header>
           <strong><span className="glyph">{icon}</span> Luta · {me} × {peer}</strong>
-          <span className={`fight-net ${net}`} title={net === 'p2p' ? 'Os golpes vão direto de um navegador ao outro (WebRTC)' : 'Conexão direta indisponível: usando o servidor como ponte'}>{net === 'p2p' ? 'conexão direta' : 'via servidor'}</span>
-          {!finished && <button type="button" className="secondary danger" onClick={resign}>Desistir</button>}
-          <button type="button" className="link note-close" title="Fechar (a luta continua)" onClick={onClose}>✕</button>
+          <span className={`fight-net ${net}`} title={net === 'p2p' ? 'The hits go straight from one browser to the other (WebRTC)' : 'Direct connection unavailable: using the server as a bridge'}>{net === 'p2p' ? 'direct connection' : 'via server'}</span>
+          {!finished && <button type="button" className="secondary danger" onClick={resign}>Forfeit</button>}
+          <button type="button" className="link note-close" title="Close (the fight goes on)" onClick={onClose}>✕</button>
         </header>
         <div className="fight-frame">
           <canvas ref={canvas} width={W} height={H} />
           {result && (
             <div className="fight-over">
               <div className={`chess-result ${result.cls}`}><b>{result.head}</b><span>{result.why}</span></div>
-              <button type="button" onClick={onClose}>Fechar</button>
+              <button type="button" onClick={onClose}>Close</button>
             </div>
           )}
         </div>
         {error && <p className="error">{error}</p>}
         <div className="fight-pad">
-          <div>{btn('l', '◀')}{btn('u', '▲')}{btn('d', 'Defesa', 'wide')}{btn('r', '▶')}</div>
-          <div>{btn('p', 'Soco', 'act')}{btn('k', 'Chute', 'act')}</div>
+          <div>{btn('l', '◀')}{btn('u', '▲')}{btn('d', 'Block', 'wide')}{btn('r', '▶')}</div>
+          <div>{btn('p', 'Punch', 'act')}{btn('k', 'Kick', 'act')}</div>
         </div>
-        <small className="fight-help">← → andar · ↑ pular · ↓ defender · J soco · K chute (ou A/D/W/S/Z/X)</small>
+        <small className="fight-help">← → walk · ↑ jump · ↓ block · J punch · K kick (or A/D/W/S/Z/X)</small>
       </div>
     </div>
   );

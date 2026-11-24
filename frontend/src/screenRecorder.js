@@ -68,7 +68,7 @@ export async function captureDisplay(surface) {
 export async function startScreenRecording(surface, onEnded) {
   const cap = await captureDisplay(surface);
   const pick = TYPES.find(([t]) => MediaRecorder.isTypeSupported(t));
-  if (!pick) { cap.cleanup(); throw new Error('Este navegador não grava vídeo'); }
+  if (!pick) { cap.cleanup(); throw new Error('This browser cannot record video'); }
   const mr = new MediaRecorder(cap.stream, { mimeType: pick[0], videoBitsPerSecond: 1_500_000, audioBitsPerSecond: 64_000 });
   const chunks = [];
   let cancelled = false, done = null;
@@ -76,7 +76,7 @@ export async function startScreenRecording(surface, onEnded) {
   const finished = new Promise((resolve) => {
     mr.onstop = () => {
       cap.cleanup();
-      resolve(cancelled || !chunks.length ? null : new File(chunks, `gravacao-de-tela.${pick[2]}`, { type: pick[1] })); // tipo sem ";codecs=", como o app espera
+      resolve(cancelled || !chunks.length ? null : new File(chunks, `screen-recording.${pick[2]}`, { type: pick[1] })); // tipo sem ";codecs=", como o app espera
     };
   });
   // o usuário clicou em "Parar de compartilhar" no aviso do navegador: encerra e envia o que foi gravado
@@ -102,7 +102,7 @@ export async function cropVideo(file, rect, durationHint, onProgress, signal) {
   let ac = null;
   const cleanup = () => { URL.revokeObjectURL(url); try { ac?.close(); } catch {} };
   try {
-    await new Promise((resolve, reject) => { v.onloadedmetadata = resolve; v.onerror = () => reject(new Error('Não foi possível abrir o vídeo para cortar')); });
+    await new Promise((resolve, reject) => { v.onloadedmetadata = resolve; v.onerror = () => reject(new Error('Could not open the video to trim')); });
     const W = v.videoWidth, H = v.videoHeight;
     const even = (n) => Math.max(2, Math.round(n / 2) * 2); // codecs de vídeo gostam de tamanhos pares
     const sx = Math.min(W - 2, Math.max(0, Math.round(rect.x * W))), sy = Math.min(H - 2, Math.max(0, Math.round(rect.y * H)));
@@ -120,13 +120,13 @@ export async function cropVideo(file, rect, durationHint, onProgress, signal) {
       await ac.resume();
     } catch { /* sem áudio no corte */ }
     const pick = TYPES.find(([t]) => MediaRecorder.isTypeSupported(t));
-    if (!pick) throw new Error('Este navegador não grava vídeo');
+    if (!pick) throw new Error('This browser cannot record video');
     const mr = new MediaRecorder(out, { mimeType: pick[0], videoBitsPerSecond: 1_500_000, audioBitsPerSecond: 64_000 });
     const chunks = [];
     mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     let aborted = false;
     const done = new Promise((resolve) => {
-      mr.onstop = () => resolve(aborted || !chunks.length ? null : new File(chunks, `gravacao-de-tela-cortada.${pick[2]}`, { type: pick[1] }));
+      mr.onstop = () => resolve(aborted || !chunks.length ? null : new File(chunks, `screen-recording-trimmed.${pick[2]}`, { type: pick[1] }));
     });
     const total = () => (Number.isFinite(v.duration) && v.duration > 0 ? v.duration : durationHint || 0);
     const draw = () => {

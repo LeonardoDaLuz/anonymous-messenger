@@ -30,18 +30,18 @@ const durationOf = (blob) => new Promise((resolve, reject) => {
   const a = new Audio();
   a.preload = 'metadata';
   a.onloadedmetadata = () => { URL.revokeObjectURL(url); resolve(a.duration); };
-  a.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Não foi possível ler este áudio')); };
+  a.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read this audio')); };
   a.src = url;
 });
 
 export async function addSound(me, file) {
   const type = file.type === 'audio/x-wav' ? 'audio/wav' : file.type === 'audio/mp3' ? 'audio/mpeg' : file.type;
-  if (!ALLOWED.test(type)) throw new Error('Formato não suportado (use mp3, wav, ogg, m4a ou webm)');
-  if (file.size > MAX_SOUND_BYTES) throw new Error('Som grande demais (máximo 2 MB)');
+  if (!ALLOWED.test(type)) throw new Error('Unsupported format (use mp3, wav, ogg, m4a or webm)');
+  if (file.size > MAX_SOUND_BYTES) throw new Error('Sound too large (max 2 MB)');
   const blob = new Blob([file], { type });
   const duration = await durationOf(blob);
-  if (!Number.isFinite(duration) || duration <= 0) throw new Error('Não foi possível ler este áudio');
-  if (duration > MAX_SOUND_SECONDS) throw new Error(`Som longo demais (máximo ${MAX_SOUND_SECONDS}s)`);
+  if (!Number.isFinite(duration) || duration <= 0) throw new Error('Could not read this audio');
+  if (duration > MAX_SOUND_SECONDS) throw new Error(`Sound too long (max ${MAX_SOUND_SECONDS}s)`);
   const name = file.name.replace(/\.[^.]+$/, '').slice(0, 30) || 'som';
   const sound = { id: crypto.randomUUID(), me, name, blob, duration, ts: Date.now() };
   await run('readwrite', (s) => s.put(sound));

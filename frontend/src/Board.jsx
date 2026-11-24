@@ -13,19 +13,19 @@ export const boardOf = (ch) => {
   const m = typeof ch === 'string' && /^board:([^:]+)(?::(.+))?$/.exec(ch);
   return m ? { board: m[1], card: m[2] ?? null } : null;
 };
-export const DEFAULT_COLS = () => [{ id: newId(), t: 'A fazer' }, { id: newId(), t: 'Fazendo' }, { id: newId(), t: 'Feito' }];
+export const DEFAULT_COLS = () => [{ id: newId(), t: 'To do' }, { id: newId(), t: 'Doing' }, { id: newId(), t: 'Done' }];
 
 export function BoardsList({ notes, activeId, onOpen, viewers = {} }) {
   const boards = (notes ?? []).filter((n) => n.kind === 'board').sort((a, b) => a.pos - b.pos);
-  if (notes === null) return <p className="hint notes-hint">Carregando…</p>;
-  if (!boards.length) return <p className="hint notes-hint">Nenhum quadro ainda.</p>;
+  if (notes === null) return <p className="hint notes-hint">Loading…</p>;
+  if (!boards.length) return <p className="hint notes-hint">No boards yet.</p>;
   return (
     <ul className="boards-list">
       {boards.map((b) => (
         <li key={b.id} className="note-node">
           <div className={`note-row${activeId === b.id ? ' active' : ''}`} style={{ paddingLeft: 10 }} onClick={() => onOpen(b.id)} title={titleOf(b)}>
             <span className="note-title">📋 {titleOf(b)}</span>
-            {viewers[b.id]?.length > 0 && <span className="note-viewers-dot" title={`Vendo agora: ${viewers[b.id].join(', ')}`}>👁 {viewers[b.id].length}</span>}
+            {viewers[b.id]?.length > 0 && <span className="note-viewers-dot" title={`Viewing now: ${viewers[b.id].join(', ')}`}>👁 {viewers[b.id].length}</span>}
           </div>
         </li>
       ))}
@@ -82,14 +82,14 @@ export function BoardPage({ sid, boardId, cardId, secret, me, notes, setNotes, e
   };
   const removeCol = async (c, i) => {
     const list = cardsOf(c.id, i);
-    if (list.length && !window.confirm(`Apagar a coluna "${c.t}" e os ${list.length} cartão(ões) dela?`)) return;
+    if (list.length && !window.confirm(`Delete the column "${c.t}" and its ${list.length} card(s)?`)) return;
     try {
       for (const card of list) await api.deleteNote(sid, card.id);
       setColsSave(cols.filter((x) => x.id !== c.id));
     } catch (err) { onError?.(err.message); }
   };
   const delBoard = async () => {
-    if (!window.confirm(`Apagar o quadro "${title || 'Sem título'}" e todos os ${cards.length} cartões?`)) return;
+    if (!window.confirm(`Delete the board "${title || 'Untitled'}" and all ${cards.length} cards?`)) return;
     try { await api.deleteNote(sid, boardId); onDeleted(); } catch (err) { onError?.(err.message); }
   };
   const share = async () => { if (await copyText(shareUrl(sid, boardRoute(boardId)))) { setCopied(true); setTimeout(() => setCopied(false), 1800); } };
@@ -137,7 +137,7 @@ export function BoardPage({ sid, boardId, cardId, secret, me, notes, setNotes, e
     return (
       <section className="chat board-page">
         <header><button type="button" className="link back" onClick={onBack}>←</button><strong>Todo List</strong></header>
-        <p className="note-empty">{notes === null ? 'Carregando…' : 'Este quadro não existe mais.'}</p>
+        <p className="note-empty">{notes === null ? 'Loading…' : 'This board no longer exists.'}</p>
       </section>
     );
   }
@@ -147,17 +147,17 @@ export function BoardPage({ sid, boardId, cardId, secret, me, notes, setNotes, e
       <header>
         <button type="button" className="link back" onClick={onBack}>←</button>
         <strong className="board-title">
-          <input value={title} placeholder="Sem título" onFocus={() => { editing.current = true; }} onChange={(e) => setTitle(e.target.value)}
+          <input value={title} placeholder="Untitled" onFocus={() => { editing.current = true; }} onChange={(e) => setTitle(e.target.value)}
             onBlur={() => saveHead(title.trim(), cols)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
           <small>{cards.length} cartões · {cols.length} colunas</small>
         </strong>
         {viewers.length > 0 && (
-          <div className="note-viewers" title={`Vendo agora: ${viewers.join(', ')}`}>
+          <div className="note-viewers" title={`Viewing now: ${viewers.join(', ')}`}>
             {viewers.slice(0, 6).map((l) => <span key={l} className={`note-viewer${l === me ? ' me' : ''}`}>{Avatar ? <Avatar login={l} size={26} /> : l[0]}</span>)}
           </div>
         )}
-        {sid !== 'personal' && <button type="button" className="secondary" title="Copiar o link deste quadro" onClick={share}>{copied ? '✓ Copiado' : '🔗 Link'}</button>}
-        <button type="button" className="secondary danger" onClick={delBoard}>Apagar</button>
+        {sid !== 'personal' && <button type="button" className="secondary" title="Copy this board link" onClick={share}>{copied ? '✓ Copied' : '🔗 Link'}</button>}
+        <button type="button" className="secondary danger" onClick={delBoard}>Delete</button>
       </header>
       <div className="board-scroll" onDragOver={(e) => drag.current?.kind === 'col' && e.preventDefault()} onDrop={colDropped}>
         {cols.map((c, i) => {
@@ -168,7 +168,7 @@ export function BoardPage({ sid, boardId, cardId, secret, me, notes, setNotes, e
                 <input value={c.t} onFocus={() => { editing.current = true; }} onChange={(e) => setCols(cols.map((x) => (x.id === c.id ? { ...x, t: e.target.value } : x)))}
                   onBlur={() => saveHead(title, cols)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
                 <span className="board-count">{list.length}</span>
-                <button type="button" className="link danger" title="Apagar coluna" onClick={() => removeCol(c, i)}>✕</button>
+                <button type="button" className="link danger" title="Delete column" onClick={() => removeCol(c, i)}>✕</button>
               </div>
               <div className="board-cards" onDragOver={(e) => cardOver(e, c.id, i)} onDrop={(e) => cardDrop(e, c.id, i)} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDrop(null); }}>
                 {list.map((card, k) => (
@@ -185,7 +185,7 @@ export function BoardPage({ sid, boardId, cardId, secret, me, notes, setNotes, e
                     {(card.ck || viewersByNote[card.id]?.length > 0) && (
                       <span className="board-card-meta">
                         {card.ck && <span className={`board-ck${card.ck[0] === card.ck[1] ? ' done' : ''}`}>☑ {card.ck[0]}/{card.ck[1]}</span>}
-                        {viewersByNote[card.id]?.length > 0 && <span className="note-viewers-dot" title={`Vendo agora: ${viewersByNote[card.id].join(', ')}`}>👁 {viewersByNote[card.id].length}</span>}
+                        {viewersByNote[card.id]?.length > 0 && <span className="note-viewers-dot" title={`Viewing now: ${viewersByNote[card.id].join(', ')}`}>👁 {viewersByNote[card.id].length}</span>}
                       </span>
                     )}
                   </div>
@@ -193,19 +193,19 @@ export function BoardPage({ sid, boardId, cardId, secret, me, notes, setNotes, e
                 {drop?.col === c.id && drop.index === list.length && <div className="board-drop-end" />}
                 {adding === c.id ? (
                   <div className="board-add">
-                    <textarea autoFocus rows={2} value={draft} placeholder="Título do cartão (Enter para adicionar)" onChange={(e) => setDraft(e.target.value)}
+                    <textarea autoFocus rows={2} value={draft} placeholder="Card title (Enter to add)" onChange={(e) => setDraft(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addCard(c.id); } if (e.key === 'Escape') { setAdding(null); setDraft(''); } }}
                       onBlur={() => { if (!draft.trim()) setAdding(null); }} />
-                    <div><button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => addCard(c.id)}>Adicionar</button> <button type="button" className="link" onClick={() => { setAdding(null); setDraft(''); }}>cancelar</button></div>
+                    <div><button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => addCard(c.id)}>Add</button> <button type="button" className="link" onClick={() => { setAdding(null); setDraft(''); }}>cancel</button></div>
                   </div>
                 ) : (
-                  <button type="button" className="link board-add-btn" onClick={() => { setAdding(c.id); setDraft(''); }}>+ Adicionar cartão</button>
+                  <button type="button" className="link board-add-btn" onClick={() => { setAdding(c.id); setDraft(''); }}>+ Add card</button>
                 )}
               </div>
             </div>
           );
         })}
-        <button type="button" className="board-new-col" onClick={(e) => { const sc = e.currentTarget.parentElement; setColsSave([...cols, { id: newId(), t: 'Nova coluna' }]); setTimeout(() => { sc.scrollLeft = sc.scrollWidth; sc.querySelector('.board-col:last-of-type input')?.select(); }, 50); }}>+ Adicionar coluna</button>
+        <button type="button" className="board-new-col" onClick={(e) => { const sc = e.currentTarget.parentElement; setColsSave([...cols, { id: newId(), t: 'New column' }]); setTimeout(() => { sc.scrollLeft = sc.scrollWidth; sc.querySelector('.board-col:last-of-type input')?.select(); }, 50); }}>+ Add column</button>
       </div>
       {cardId && (
         <div className="card-modal" onMouseDown={(e) => { if (e.target === e.currentTarget) onOpenCard(null); }} onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) onOpenCard(null); }}>

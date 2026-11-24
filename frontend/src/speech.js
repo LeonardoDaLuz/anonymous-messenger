@@ -79,7 +79,7 @@ export function speak(me, friend, text, max = 300) {
   enqueue(friend, (setCancel) => new Promise((resolve) => {
     const { voice, pitch, rate } = voiceFor(me, friend);
     const u = new SpeechSynthesisUtterance(clean);
-    if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = 'pt-BR';
+    if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = 'en-US';
     u.pitch = pitch;
     u.rate = rate;
     let done = false;

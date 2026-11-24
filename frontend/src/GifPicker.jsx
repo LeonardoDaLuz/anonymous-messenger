@@ -40,12 +40,12 @@ export default function GifPicker({ onPick, favs, onToggleFav }) {
       <div className="gif-search">
         <input
           type="search"
-          placeholder="Buscar GIFs"
+          placeholder="Search GIFs"
           value={query}
           disabled={onlyFavs}
           onChange={(e) => { setQuery(e.target.value); setPage(1); }}
         />
-        <button type="button" className={`chip${onlyFavs ? ' active' : ''}`} title="Meus GIFs favoritos" onClick={() => setOnlyFavs((o) => !o)}>★ Favoritos</button>
+        <button type="button" className={`chip${onlyFavs ? ' active' : ''}`} title="My favorite GIFs" onClick={() => setOnlyFavs((o) => !o)}>★ Favorites</button>
       </div>
       <div className="gif-grid" onScroll={onlyFavs ? undefined : onScroll}>
         {(onlyFavs ? favs.gifs : items).map((g) => {
@@ -55,14 +55,14 @@ export default function GifPicker({ onPick, favs, onToggleFav }) {
               <button type="button" className="gif-pick" title={g.title} onClick={() => onPick(g.src)}>
                 <img src={api.gifMediaUrl(g.preview)} alt={g.title} loading="lazy" style={{ aspectRatio: `${g.w} / ${g.h}` }} />
               </button>
-              <button type="button" className={`fav-star${fav ? ' on' : ''}`} title={fav ? 'Tirar dos favoritos' : 'Favoritar'} aria-label={fav ? 'Tirar dos favoritos' : 'Favoritar'} onClick={() => onToggleFav(g)}>{fav ? '★' : '☆'}</button>
+              <button type="button" className={`fav-star${fav ? ' on' : ''}`} title={fav ? 'Remove from favorites' : 'Favorite'} aria-label={fav ? 'Remove from favorites' : 'Favorite'} onClick={() => onToggleFav(g)}>{fav ? '★' : '☆'}</button>
             </div>
           );
         })}
-        {onlyFavs && !favs.gifs.length && <p className="gif-note">Nenhum favorito ainda. Toque na ☆ de um GIF para favoritar.</p>}
-        {!onlyFavs && !items.length && !loading && !error && <p className="gif-note">Nenhum GIF encontrado</p>}
+        {onlyFavs && !favs.gifs.length && <p className="gif-note">No favorites yet. Tap the ☆ on a GIF to favorite it.</p>}
+        {!onlyFavs && !items.length && !loading && !error && <p className="gif-note">No GIFs found</p>}
         {!onlyFavs && error && <p className="gif-note error">{error}</p>}
-        {!onlyFavs && loading && <p className="gif-note">Carregando…</p>}
+        {!onlyFavs && loading && <p className="gif-note">Loading…</p>}
       </div>
     </div>
   );

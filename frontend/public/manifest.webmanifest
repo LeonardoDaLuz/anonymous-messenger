@@ -1,7 +1,7 @@
 {
   "name": "Anonymous Messenger",
   "short_name": "Anon Msg",
-  "description": "Mensagens criptografadas de ponta a ponta",
+  "description": "End-to-end encrypted messages",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

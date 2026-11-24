@@ -31,7 +31,7 @@ const sendSignal = (body) => api.liveSignal(body).catch(() => {});
 
 // ---------------------------------------------------------------- transmissor
 async function start({ key, channel, server, surface }) {
-  if (state.broadcast) throw new Error('Você já está transmitindo');
+  if (state.broadcast) throw new Error('You are already broadcasting');
   cap = await captureDisplay(surface);
   const id = rid();
   const [video] = cap.stream.getVideoTracks();
@@ -113,7 +113,7 @@ function watch({ id, from, server }) {
   pc.onconnectionstatechange = () => {
     if (['failed', 'closed'].includes(pc.connectionState) && watchers.get(id) === w) finishWatch(id, 'ended');
   };
-  w.timer = setTimeout(() => { if (watchers.get(id) === w && state.watching[id]?.status === 'connecting') finishWatch(id, 'error', 'A transmissão não respondeu (talvez já tenha terminado).'); }, OFFER_TIMEOUT_MS);
+  w.timer = setTimeout(() => { if (watchers.get(id) === w && state.watching[id]?.status === 'connecting') finishWatch(id, 'error', 'The broadcast did not respond (it may have already ended).'); }, OFFER_TIMEOUT_MS);
   sendSignal({ to: from, ...(server && { server }), type: 'req', id, vid });
 }
 
@@ -144,7 +144,7 @@ async function onSignalForViewer(sig) {
   } else if (sig.type === 'ice') {
     if (w.remoteSet) await w.pc.addIceCandidate(sig.data).catch(() => {}); else w.pending.push(sig.data);
   } else if (sig.type === 'end') finishWatch(sig.id, 'ended');
-  else if (sig.type === 'full') finishWatch(sig.id, 'error', 'A transmissão está cheia (máximo de 4 espectadores).');
+  else if (sig.type === 'full') finishWatch(sig.id, 'error', 'The broadcast is full (max 4 viewers).');
 }
 
 async function onSignalForStreamer(from, sig) {

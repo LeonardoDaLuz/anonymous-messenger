@@ -49,14 +49,14 @@ async function call(method, path, body) {
     method, headers: { Authorization: `Bearer ${await freshToken()}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(json.error || `Erro ${res.status}`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(json.error || `Error ${res.status}`), { status: res.status });
   return json;
 }
 
 // lê o fluxo de eventos (SSE) com fetch, porque o EventSource não deixa mandar o cabeçalho Authorization
 async function stream(signal, onEvent) {
   const res = await fetch(`${BASE}/events`, { headers: { Authorization: `Bearer ${await freshToken()}` }, signal });
-  if (!res.ok || !res.body) throw Object.assign(new Error(`Erro ${res.status}`), { status: res.status });
+  if (!res.ok || !res.body) throw Object.assign(new Error(`Error ${res.status}`), { status: res.status });
   const reader = res.body.getReader(), dec = new TextDecoder();
   let buf = '';
   for (;;) {
@@ -84,7 +84,7 @@ function onEvent(ev, d) {
     }));
   }
   if (ev === 'done' && document.hidden && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-    try { new Notification(d.ok ? 'Claude terminou' : 'Claude parou', { body: 'Veja a resposta no chat.', tag: 'claude-done' }); } catch {}
+    try { new Notification(d.ok ? 'Claude finished' : 'Claude stopped', { body: 'See the reply in the chat.', tag: 'claude-done' }); } catch {}
   }
   return undefined;
 }
@@ -155,7 +155,7 @@ const store = {
       method: 'POST', headers: { Authorization: `Bearer ${await freshToken()}`, 'Content-Type': file.type || 'application/octet-stream' }, body: file,
     });
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(json.error || `Erro ${res.status}`);
+    if (!res.ok) throw new Error(json.error || `Error ${res.status}`);
     return json;
   },
   stop: () => { if (snap.queue.length) set({ paused: true }); return call('POST', '/stop', {}); }, // parar o atual também pausa a fila (nada sai sem você ver)
@@ -210,7 +210,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak, store = claudeStore
     setError(''); setUploading(true);
     try {
       for (const f of list) {
-        if (f.size > 50 * 1024 * 1024) throw new Error(`${f.name}: maior que 50 MB`);
+        if (f.size > 50 * 1024 * 1024) throw new Error(`${f.name}: larger than 50 MB`);
         const out = await store.upload(f);
         setFiles((cur) => [...cur, { name: f.name, path: out.path }]);
       }
@@ -243,7 +243,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak, store = claudeStore
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch (err) {
-      return setError(err?.name === 'NotAllowedError' ? 'Permissão do microfone negada' : 'Não foi possível acessar o microfone');
+      return setError(err?.name === 'NotAllowedError' ? 'Microphone permission denied' : 'Could not access the microphone');
     }
     const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t));
     const mr = new MediaRecorder(stream, { ...(mimeType && { mimeType }), audioBitsPerSecond: 32000 });
@@ -259,7 +259,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak, store = claudeStore
       try {
         const out = await api.transcribe(new Blob(r.chunks, { type: mr.mimeType || mimeType || 'audio/webm' }));
         const said = (out.text || '').trim();
-        if (!said) throw new Error('Não consegui entender o áudio. Tente de novo.');
+        if (!said) throw new Error('Could not understand the audio. Try again.');
         stick.current = true;
         await store.submit(`[áudio transcrito] ${said}`); // o prefixo avisa o Claude que pode haver erros de transcrição
       } catch (e) {
@@ -279,7 +279,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak, store = claudeStore
   const stopRec = (cancel) => { const r = recorder.current; if (!r) return; r.cancelled = cancel; r.mr.stop(); };
   const fmtSec = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-  const status = !c.connected ? 'reconectando…' : c.status.state === 'running' ? 'trabalhando…' : c.status.state === 'queued' ? `na fila (${c.status.ahead} na frente)` : 'online';
+  const status = !c.connected ? 'reconnecting…' : c.status.state === 'running' ? 'working…' : c.status.state === 'queued' ? `queued (${c.status.ahead} ahead)` : 'online';
 
   return (
     <section className="chat claude-chat">
@@ -287,23 +287,23 @@ export function ClaudeChat({ onBack, speak = false, onSpeak, store = claudeStore
         <button type="button" className="link back" onClick={onBack}>←</button>
         <strong>🤖 {title}<small className={`status${c.connected ? (busy ? ' away' : ' on') : ''}`}>{status}</small></strong>
         {speechSupported && onSpeak && (
-          <button type="button" className={`link cl-voice${speak ? ' on' : ''}`} aria-pressed={speak} title={speak ? 'Voz ligada: as respostas são lidas em voz alta (clique para desligar)' : 'Voz desligada (clique para o Claude falar as respostas)'} onClick={() => onSpeak(!speak)}>
+          <button type="button" className={`link cl-voice${speak ? ' on' : ''}`} aria-pressed={speak} title={speak ? 'Voice on: replies are read aloud (click to turn off)' : 'Voice off (click to have Claude speak the replies)'} onClick={() => onSpeak(!speak)}>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M3 9v6h4l5 4V5L7 9z" fill="currentColor" />
               {speak ? <path d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13" /> : <path d="M16 9l5 6M21 9l-5 6" />}
             </svg>
           </button>
         )}
-        {busy && <button type="button" className="secondary danger" onClick={() => run(() => store.stop())}>⏹ Parar</button>}
-        <button type="button" className="secondary" disabled={busy} title="Apaga esta conversa e começa outra" onClick={() => window.confirm('Apagar a conversa e começar do zero? O Claude esquece o que vocês falaram.') && run(() => store.reset())}>Nova conversa</button>
+        {busy && <button type="button" className="secondary danger" onClick={() => run(() => store.stop())}>⏹ Stop</button>}
+        <button type="button" className="secondary" disabled={busy} title="Deletes this conversation and starts a new one" onClick={() => window.confirm('Delete the conversation and start over? Claude forgets what you discussed.') && run(() => store.reset())}>New conversation</button>
       </header>
-      <p className="cl-notice">Peça aqui o que você quer que o Claude modifique no Anonymous Messenger. <small>Acesso restrito a leohotluz@gmail.com e sysware@sysware.com.br.</small></p>
+      <p className="cl-notice">Ask here for what you want Claude to change in Anonymous Messenger.  <small>Restricted access: leohotluz@gmail.com and sysware@sysware.com.br.</small></p>
       <div
         className="cl-list" ref={list}
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}
       >
         {c.messages.length === 0 && !busy && (
-          <p className="cl-hint">Peça uma mudança no projeto, por exemplo: <em>“troque a cor do botão Enviar”</em> ou <em>“explique como funcionam as notas”</em>. Ele trabalha só na pasta do projeto e faz o commit do que mudar.</p>
+          <p className="cl-hint">Ask for a change to the project, for example:  <em>“change the color of the Send button”</em>  or  <em>“explain how the notes work”</em>. It works only in the project folder and commits what it changes.</p>
         )}
         {c.messages.map((m) => {
           if (m.role === 'tool') return <div key={m.id} className="cl-tool" title={new Date(m.ts).toLocaleTimeString()}>{m.text}</div>;
@@ -322,12 +322,12 @@ export function ClaudeChat({ onBack, speak = false, onSpeak, store = claudeStore
           <div key={q.id} className="cl-msg user queued">
             <div className="cl-bubble">
               {q.text}
-              <small className="cl-queued"> ⏳ na fila ({i + 1}º){c.paused ? ' · pausada' : ''} <button type="button" className="link" onClick={() => store.removeQueued(q.id)}>remover</button></small>
+              <small className="cl-queued"> ⏳ queued (#{i + 1}){c.paused ? ' · paused' : ''} <button type="button" className="link" onClick={() => store.removeQueued(q.id)}>remove</button></small>
             </div>
           </div>
         ))}
         {c.paused && c.queue.length > 0 && (
-          <div className="cl-note">⏸ Fila pausada. <button type="button" className="link" onClick={() => store.resume()}>Retomar</button> · <button type="button" className="link" onClick={() => store.clearQueue()}>Limpar fila</button></div>
+          <div className="cl-note">⏸ Queue paused. <button type="button" className="link" onClick={() => store.resume()}>Resume</button> · <button type="button" className="link" onClick={() => store.clearQueue()}>Clear queue</button></div>
         )}
         {busy && !c.live && (
           <div className="cl-msg assistant"><span className="cl-avatar">🤖</span><div className="cl-bubble typing" aria-label="pensando">{c.status.state === 'queued' ? <small>Esperando a vez ({c.status.ahead} na frente)…</small> : <><i /><i /><i /></>}</div></div>
@@ -336,31 +336,31 @@ export function ClaudeChat({ onBack, speak = false, onSpeak, store = claudeStore
       {error && <p className="error cl-error">{error}</p>}
       {(files.length > 0 || uploading) && (
         <div className="cl-files">
-          {files.map((f) => <span key={f.path} className="cl-file">📎 {f.name} <button type="button" className="link" aria-label="Remover anexo" onClick={() => setFiles((cur) => cur.filter((x) => x.path !== f.path))}>✕</button></span>)}
-          {uploading && <span className="cl-file">enviando…</span>}
+          {files.map((f) => <span key={f.path} className="cl-file">📎 {f.name} <button type="button" className="link" aria-label="Remove attachment" onClick={() => setFiles((cur) => cur.filter((x) => x.path !== f.path))}>✕</button></span>)}
+          {uploading && <span className="cl-file">uploading…</span>}
         </div>
       )}
       <form className="cl-composer" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <input ref={picker} type="file" multiple hidden onChange={(e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) attach(l); }} />
-        {!rec && store === claudeStore && <button type="button" className="round secondary cl-attach" title="Enviar arquivo para o Claude (até 50 MB)" aria-label="Anexar arquivo" disabled={!c.connected || uploading} onClick={() => picker.current?.click()}>📎</button>}
+        {!rec && store === claudeStore && <button type="button" className="round secondary cl-attach" title="Send a file to Claude (up to 50 MB)" aria-label="Attach file" disabled={!c.connected || uploading} onClick={() => picker.current?.click()}>📎</button>}
         {rec ? (
           <div className="cl-rec" role="status">
             {recording ? (
-              <><i className="cl-rec-dot" /> Gravando {fmtSec(rec.seconds)} <button type="button" className="link" onClick={() => stopRec(true)}>Cancelar</button></>
-            ) : 'Transcrevendo o áudio…'}
+              <><i className="cl-rec-dot" /> Gravando {fmtSec(rec.seconds)} <button type="button" className="link" onClick={() => stopRec(true)}>Cancel</button></>
+            ) : 'Transcribing the audio…'}
           </div>
         ) : (
           <textarea
             ref={input} rows={1} value={text} disabled={!c.connected} maxLength={20000}
-            placeholder={!c.connected ? 'Conectando ao Claude…' : busy ? 'Claude trabalhando… o que você enviar entra na fila' : 'Peça algo ao Claude…'}
+            placeholder={!c.connected ? 'Connecting to Claude…' : busy ? 'Claude is working… what you send goes to the queue' : 'Ask Claude for something…'}
             onChange={(e) => { setText(e.target.value); e.target.style.height = '0'; e.target.style.height = `${Math.min(e.target.scrollHeight, 200)}px`; }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
           />
         )}
         {(!text.trim() && !files.length) || rec ? (
           <button
-            type="button" className={`round cl-mic${recording ? ' on' : ''}`} aria-label={recording ? 'Parar e enviar o áudio' : 'Gravar áudio para o Claude'}
-            title={recording ? 'Parar e enviar' : 'Gravar um áudio: ele é transcrito (Whisper) e enviado ao Claude como texto'}
+            type="button" className={`round cl-mic${recording ? ' on' : ''}`} aria-label={recording ? 'Stop and send the audio' : 'Record audio for Claude'}
+            title={recording ? 'Stop and send' : 'Record audio: it is transcribed (Whisper) and sent to Claude as text'}
             disabled={!c.connected || rec === 'transcribing' || typeof MediaRecorder === 'undefined'}
             onClick={() => (recording ? stopRec(false) : startRec())}
           >
@@ -371,7 +371,7 @@ export function ClaudeChat({ onBack, speak = false, onSpeak, store = claudeStore
             )}
           </button>
         ) : (
-          <button type="submit" className="round" title={busy ? 'Colocar na fila' : 'Enviar'} aria-label={busy ? 'Colocar na fila' : 'Enviar'} disabled={!c.connected || uploading || (!text.trim() && !files.length)}>{busy ? '⏳' : '➤'}</button>
+          <button type="submit" className="round" title={busy ? 'Add to queue' : 'Send'} aria-label={busy ? 'Add to queue' : 'Send'} disabled={!c.connected || uploading || (!text.trim() && !files.length)}>{busy ? '⏳' : '➤'}</button>
         )}
       </form>
     </section>

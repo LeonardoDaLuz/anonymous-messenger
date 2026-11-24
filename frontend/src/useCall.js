@@ -81,11 +81,11 @@ export function useCall() {
     pc.onconnectionstatechange = () => {
       if (pc !== r.pc) return;
       if (pc.connectionState === 'connected') setStatus('active');
-      if (pc.connectionState === 'failed') { signal('end'); cleanup('A conexão da chamada falhou'); }
+      if (pc.connectionState === 'failed') { signal('end'); cleanup('The call connection failed'); }
       if (pc.connectionState === 'disconnected') {
         // pode se recuperar sozinha; dá alguns segundos antes de desistir
         setTimeout(() => {
-          if (pc === r.pc && pc.connectionState === 'disconnected') { signal('end'); cleanup('Chamada interrompida'); }
+          if (pc === r.pc && pc.connectionState === 'disconnected') { signal('end'); cleanup('Call interrupted'); }
         }, 8000);
       }
     };
@@ -93,7 +93,7 @@ export function useCall() {
   };
 
   const micError = (err) =>
-    err?.name === 'NotAllowedError' ? 'Permissão do microfone negada' : 'Não foi possível acessar o microfone';
+    err?.name === 'NotAllowedError' ? 'Microphone permission denied' : 'Could not access the microphone';
 
   const start = useCallback(async (peer) => {
     const r = ref.current;
@@ -107,7 +107,7 @@ export function useCall() {
       return;
     }
     signal('invite');
-    r.timer = setTimeout(() => { signal('end'); cleanup('Sem resposta'); }, RING_TIMEOUT_MS);
+    r.timer = setTimeout(() => { signal('end'); cleanup('No answer'); }, RING_TIMEOUT_MS);
   }, [cleanup]);
 
   const accept = useCallback(async () => {
@@ -166,7 +166,7 @@ export function useCall() {
       r.sender = r.pc.addTrack(track, screen); // dispara a renegociação
       patch({ sharing: true });
     } catch (err) {
-      if (err?.name !== 'NotAllowedError') patch({ error: 'Não foi possível compartilhar a tela' });
+      if (err?.name !== 'NotAllowedError') patch({ error: 'Could not share the screen' });
     }
   }, [stopShare]);
 
@@ -218,13 +218,13 @@ export function useCall() {
         case 'ice':
           if (s.data) await addIce(s.data);
           break;
-        case 'reject': cleanup(`${from} recusou a chamada`); break;
-        case 'busy': cleanup(`${from} está em outra chamada`); break;
-        case 'end': cleanup(r.status === 'incoming' ? 'Chamada perdida' : ''); break;
+        case 'reject': cleanup(`${from} declined the call`); break;
+        case 'busy': cleanup(`${from} is on another call`); break;
+        case 'end': cleanup(r.status === 'incoming' ? 'Missed call' : ''); break;
       }
     } catch {
       signal('end');
-      cleanup('Falha ao estabelecer a chamada');
+      cleanup('Failed to establish the call');
     }
   }, [cleanup]);
 

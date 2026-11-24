@@ -33,9 +33,9 @@ export function ReaderHost() {
     <>
       <EpubReader key={`${st.kind}:${st.id}`} blob={st.blob} name={st.name} id={st.id} kind={st.kind} minimized={st.minimized} onMinimize={readerStore.minimize} onClose={readerStore.close} />
       {st.minimized && (
-        <div className="epub-chip" role="group" aria-label="Leitor minimizado">
-          <button type="button" className="epub-chip-open" onClick={readerStore.restore} title="Voltar à leitura"><span aria-hidden="true">📖</span> <span className="epub-chip-name">{st.name}</span> · voltar</button>
-          <button type="button" className="epub-chip-close" onClick={readerStore.close} title="Fechar a leitura" aria-label="Fechar a leitura">✕</button>
+        <div className="epub-chip" role="group" aria-label="Minimized reader">
+          <button type="button" className="epub-chip-open" onClick={readerStore.restore} title="Back to reading"><span aria-hidden="true">📖</span> <span className="epub-chip-name">{st.name}</span>  · back</button>
+          <button type="button" className="epub-chip-close" onClick={readerStore.close} title="Close the reader" aria-label="Close the reader">✕</button>
         </div>
       )}
     </>
@@ -110,7 +110,7 @@ export default function EpubReader({ blob, name, id, kind = 'epub', minimized = 
       book.current = b;
       setInfo({ title: b.title, count: b.count, toc: b.toc });
       setIndex((i) => Math.min(Math.max(i, 0), b.count - 1));
-    }).catch((e) => !dead && setError(e.message || 'Não foi possível abrir o arquivo'));
+    }).catch((e) => !dead && setError(e.message || 'Could not open the file'));
     return () => { dead = true; };
   }, [blob]);
 
@@ -200,41 +200,41 @@ export default function EpubReader({ blob, name, id, kind = 'epub', minimized = 
   const tocIndex = info?.toc.reduce((cur, t, n) => (t.index <= index ? n : cur), -1) ?? -1;
   const heading = info?.toc[tocIndex]?.title;
   return (
-    <div className={`epub${night ? ' night' : ''}${minimized ? ' minimized' : ''}`} role="dialog" aria-hidden={minimized} aria-label={`Leitor: ${name}`}>
+    <div className={`epub${night ? ' night' : ''}${minimized ? ' minimized' : ''}`} role="dialog" aria-hidden={minimized} aria-label={`Reader: ${name}`}>
       <header className="epub-bar">
-        <button type="button" className="epub-btn" onClick={close} title="Fechar (Esc)" aria-label="Fechar o leitor">←</button>
+        <button type="button" className="epub-btn" onClick={close} title="Close (Esc)" aria-label="Close the reader">←</button>
         <strong className="epub-title" title={name}>{info?.title || name}</strong>
         {info && info.toc.length > 1 && (
-          <select className="epub-toc" aria-label="Índice" value={tocIndex} onChange={(e) => { const t = info.toc[Number(e.target.value)]; if (t) { dirty.current = true; startFrac.current = null; frag.current = t.frag; if (t.index === index) show(); else setIndex(t.index); } }}>
-            {tocIndex < 0 && <option value={-1}>Índice</option>}
+          <select className="epub-toc" aria-label="Contents" value={tocIndex} onChange={(e) => { const t = info.toc[Number(e.target.value)]; if (t) { dirty.current = true; startFrac.current = null; frag.current = t.frag; if (t.index === index) show(); else setIndex(t.index); } }}>
+            {tocIndex < 0 && <option value={-1}>Contents</option>}
             {info.toc.map((t, n) => <option key={n} value={n}>{t.title.slice(0, 80)}</option>)}
           </select>
         )}
-        <button type="button" className="epub-btn" onClick={minimize} title="Minimizar: responda alguém e volte depois ao mesmo ponto" aria-label="Minimizar o leitor">
+        <button type="button" className="epub-btn" onClick={minimize} title="Minimize: reply to someone and come back to the same spot later" aria-label="Minimize the reader">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M5 19h14" /></svg>
         </button>
-        <button type="button" className="epub-btn" onClick={() => setSize((s) => Math.max(70, s - 10))} title="Diminuir a letra" aria-label="Diminuir a letra">A−</button>
-        <button type="button" className="epub-btn" onClick={() => setSize((s) => Math.min(200, s + 10))} title="Aumentar a letra" aria-label="Aumentar a letra">A+</button>
-        <button type="button" className={`epub-btn${night ? ' on' : ''}`} onClick={() => setNight((n) => !n)} title={night ? 'Modo claro' : 'Modo noturno'} aria-pressed={night} aria-label="Modo noturno">
+        <button type="button" className="epub-btn" onClick={() => setSize((s) => Math.max(70, s - 10))} title="Decrease font size" aria-label="Decrease font size">A−</button>
+        <button type="button" className="epub-btn" onClick={() => setSize((s) => Math.min(200, s + 10))} title="Increase font size" aria-label="Increase font size">A+</button>
+        <button type="button" className={`epub-btn${night ? ' on' : ''}`} onClick={() => setNight((n) => !n)} title={night ? 'Light mode' : 'Night mode'} aria-pressed={night} aria-label="Night mode">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">{night ? <path d="M12 7a5 5 0 100 10 5 5 0 000-10zM2 13h2v-2H2v2zm18 0h2v-2h-2v2zM11 2v2h2V2h-2zm0 18v2h2v-2h-2zM5.64 17.66l-1.41 1.41 1.42 1.42 1.41-1.42-1.42-1.41zM18.36 6.34l1.41-1.41-1.42-1.42-1.41 1.42 1.42 1.41zM4.22 5.64L5.64 4.22 4.22 2.8 2.8 4.22l1.42 1.42zm15.56 12.72l-1.42 1.42 1.42 1.41 1.41-1.41-1.41-1.42z" /> : <path d="M9.37 5.51A7.35 7.35 0 009.1 7.5c0 4.08 3.32 7.4 7.4 7.4.68 0 1.35-.09 1.99-.27A7.014 7.014 0 0112 19c-3.86 0-7-3.14-7-7 0-2.93 1.81-5.45 4.37-6.49zM12 3a9 9 0 109 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 01-4.4 2.26 5.403 5.403 0 01-3.14-9.8c-.44-.06-.9-.1-1.36-.1z" />}</svg>
         </button>
       </header>
       <div className="epub-body">
-        {error ? <p className="epub-msg">{error}</p> : !info || !start ? <p className="epub-msg">{kind === 'pdf' ? `Convertendo o PDF… ${Math.round(progress * 100)}%` : 'Abrindo o livro…'}</p> : null}
+        {error ? <p className="epub-msg">{error}</p> : !info || !start ? <p className="epub-msg">{kind === 'pdf' ? `Converting the PDF… ${Math.round(progress * 100)}%` : 'Opening the book…'}</p> : null}
         <iframe ref={frame} title={name} sandbox="allow-scripts" referrerPolicy="no-referrer" src={`${import.meta.env.BASE_URL}reader.html`} style={{ visibility: info ? 'visible' : 'hidden' }} onLoad={() => { ready.current = true; show(); }} />
       </div>
       {info && (
         <footer className="epub-bar epub-foot">
-          <button type="button" className="epub-btn" disabled={index <= 0 && pg.page <= 0} onClick={() => flip('prev')} aria-label="Página anterior">‹ Anterior</button>
+          <button type="button" className="epub-btn" disabled={index <= 0 && pg.page <= 0} onClick={() => flip('prev')} aria-label="Previous page">‹ Previous</button>
           <span className="epub-pos">
             <span>{heading ? `${heading.slice(0, 40)} · ` : ''}cap. {index + 1}/{info.count}</span>
             {stats ? (
-              <span title={`${stats.read.toLocaleString('pt-BR')} de ${stats.total.toLocaleString('pt-BR')} palavras`}>
-                pág. {stats.page} de {stats.pages} ({stats.pagesRead.toLocaleString('pt-BR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} lidas) · {stats.read.toLocaleString('pt-BR')} / {stats.total.toLocaleString('pt-BR')} palavras · {stats.percent.toLocaleString('pt-BR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%
+              <span title={`${stats.read.toLocaleString('en-US')} of ${stats.total.toLocaleString('en-US')} words`}>
+                page {stats.page} of {stats.pages} ({stats.pagesRead.toLocaleString('en-US', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} lidas) · {stats.read.toLocaleString('en-US')} / {stats.total.toLocaleString('en-US')} palavras · {stats.percent.toLocaleString('en-US', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%
               </span>
-            ) : <span>contando palavras…</span>}
+            ) : <span>counting words…</span>}
           </span>
-          <button type="button" className="epub-btn" disabled={index >= info.count - 1 && pg.page >= pg.total - 1} onClick={() => flip('next')} aria-label="Próxima página">Próximo ›</button>
+          <button type="button" className="epub-btn" disabled={index >= info.count - 1 && pg.page >= pg.total - 1} onClick={() => flip('next')} aria-label="Next page">Next ›</button>
         </footer>
       )}
     </div>

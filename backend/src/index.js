@@ -591,8 +591,8 @@ setInterval(() => {
 const convKey = (idA, idB) => (idA < idB ? `${idA}:${idB}` : `${idB}:${idA}`);
 const serverConv = (serverId) => `s:${serverId}`;
 
-// Cada conversa tem o canal padrão ("main", exibido como #geral) mais os criados pelos dois lados.
-const MAIN_CHANNEL = { id: 'main', name: 'geral' };
+// Cada conversa tem o canal padrão ("main", exibido como #general) mais os criados pelos dois lados.
+const MAIN_CHANNEL = { id: 'main', name: 'general' };
 const MAX_CHANNELS = 20;
 const MAX_CHANNEL_NAME = 32;
 // Apaga do disco os arquivos cujas linhas acabaram de sair do banco. Roda depois do COMMIT
@@ -743,13 +743,13 @@ function rateLimit({ windowMs, max, key }) {
     const now = Date.now();
     let e = hits.get(k);
     if (!e || e.reset <= now) {
-      if (hits.size >= 100_000) return res.status(429).json({ error: 'Servidor ocupado. Tente mais tarde.' });
+      if (hits.size >= 100_000) return res.status(429).json({ error: 'Server busy. Try again later.' });
       e = { count: 0, reset: now + windowMs };
       hits.set(k, e);
     }
     if (++e.count > max) {
       res.set('Retry-After', String(Math.ceil((e.reset - now) / 1000)));
-      return res.status(429).json({ error: 'Muitas tentativas. Tente mais tarde.' });
+      return res.status(429).json({ error: 'Too many attempts. Try again later.' });
     }
     next();
   };
@@ -794,7 +794,7 @@ const sameOrigin = (req) => {
 };
 app.use((req, res, next) => {
   if (req.method === 'GET' || req.method === 'HEAD' || sameOrigin(req)) return next();
-  res.status(403).json({ error: 'Origem inválida' });
+  res.status(403).json({ error: 'Invalid origin' });
 });
 app.use(express.json({ limit: '24mb' }));
 
@@ -815,34 +815,34 @@ async function sendConfirmation(user) {
   // Em segundo plano; falhas só vão para o log.
   sendMail({
     to: user.email,
-    subject: 'Confirme seu e-mail - Anonymous Messenger',
-    text: `Olá, ${user.login}!\n\nConfirme seu e-mail para ativar a conta:\n${link}\n\nO link vale por 24 horas. Se não foi você, ignore esta mensagem.`,
-    html: `<p>Olá, <b>${name}</b>!</p><p><a href="${link}">Confirmar meu e-mail</a></p><p>Ou abra: ${link}</p><p>O link vale por 24 horas. Se não foi você, ignore esta mensagem.</p>`,
+    subject: 'Confirm your email - Anonymous Messenger',
+    text: `Hello, ${user.login}!\n\nConfirm your email to activate the account:\n${link}\n\nThe link is valid for 24 hours. If this was not you, ignore this message.`,
+    html: `<p>Hello, <b>${name}</b>!</p><p><a href="${link}">Confirm my email</a></p><p>Or open: ${link}</p><p>The link is valid for 24 hours. If this was not you, ignore this message.</p>`,
   }).then(
-    (info) => console.log(`[mail] confirmação enviada para ${user.email}: ${info.response}`),
-    (err) => console.error(`[mail] falha ao enviar para ${user.email}: ${err.message}`)
+    (info) => console.log(`[mail] confirmation sent to ${user.email}: ${info.response}`),
+    (err) => console.error(`[mail] failed to send to ${user.email}: ${err.message}`)
   );
 }
 
 app.post('/api/register', limitRegister, ah(async (req, res) => {
   const { login, email: rawEmail, password } = req.body ?? {};
   if (typeof login !== 'string' || login.trim() === '' || login.length > 100 || CONTROL_CHARS.test(login) || login.includes('@')) {
-    return res.status(400).json({ error: 'Nome de usuário inválido (não pode conter @)' });
+    return res.status(400).json({ error: 'Invalid username (cannot contain @)' });
   }
   const email = normEmail(rawEmail);
-  if (!email) return res.status(400).json({ error: 'E-mail inválido' });
+  if (!email) return res.status(400).json({ error: 'Invalid email' });
   if (typeof password !== 'string' || password.length < MIN_PASSWORD) {
-    return res.status(400).json({ error: `A senha deve ter no mínimo ${MIN_PASSWORD} caracteres` });
+    return res.status(400).json({ error: `The password must be at least ${MIN_PASSWORD} characters` });
   }
-  if (q.countUsers.get().n >= MAX_USERS) return res.status(503).json({ error: 'Cadastros fechados no momento' });
-  if (q.userByLogin.get(login)) return res.status(409).json({ error: 'Nome de usuário já existe' });
-  if (q.userByEmail.get(email)) return res.status(409).json({ error: 'E-mail já cadastrado' });
+  if (q.countUsers.get().n >= MAX_USERS) return res.status(503).json({ error: 'Sign-ups are closed at the moment' });
+  if (q.userByLogin.get(login)) return res.status(409).json({ error: 'Username already exists' });
+  if (q.userByEmail.get(email)) return res.status(409).json({ error: 'Email already registered' });
   const passwordHash = await hashPassword(password);
   let id;
   try {
     id = Number(q.insertUser.run(login, email, passwordHash).lastInsertRowid);
   } catch {
-    return res.status(409).json({ error: 'Nome de usuário ou e-mail já existe' }); // corrida entre dois cadastros
+    return res.status(409).json({ error: 'Username or email already exists' }); // corrida entre dois cadastros
   }
   sendConfirmation({ id, login, email });
   res.json({ pending: true });
@@ -864,7 +864,7 @@ app.post('/api/confirm-email', limitConfirm, (req, res) => {
   const token = req.body?.token;
   const row = typeof token === 'string' && token.length <= 100 && q.emailToken.get(hashToken(token), Date.now());
   const user = row && q.userById.get(row.user_id);
-  if (!user) return res.status(400).json({ error: 'Link inválido ou expirado' });
+  if (!user) return res.status(400).json({ error: 'Invalid or expired link' });
   q.verifyEmail.run(Date.now(), user.id);
   q.deleteEmailTokensOf.run(user.id);
   // convidado que se cadastrou vira usuário real: o link do convite deixa de dar acesso à conta
@@ -889,12 +889,12 @@ app.post('/api/forgot-password', limitForgotIp, limitForgot, (req, res) => {
     const name = user.login.replace(/[<>&"]/g, '');
     sendMail({
       to: user.email,
-      subject: 'Redefinir sua senha - Anonymous Messenger',
-      text: `Olá, ${user.login}!\n\nPara criar uma nova senha, abra:\n${link}\n\nO link vale por 1 hora. Se não foi você, ignore esta mensagem: sua senha continua a mesma.`,
-      html: `<p>Olá, <b>${name}</b>!</p><p><a href="${link}">Criar nova senha</a></p><p>Ou abra: ${link}</p><p>O link vale por 1 hora. Se não foi você, ignore esta mensagem: sua senha continua a mesma.</p>`,
+      subject: 'Reset your password - Anonymous Messenger',
+      text: `Hello, ${user.login}!\n\nTo create a new password, open:\n${link}\n\nThe link is valid for 1 hour. If this was not you, ignore this message: your password stays the same.`,
+      html: `<p>Hello, <b>${name}</b>!</p><p><a href="${link}">Create new password</a></p><p>Or open: ${link}</p><p>The link is valid for 1 hour. If this was not you, ignore this message: your password stays the same.</p>`,
     }).then(
-      (info) => console.log(`[mail] recuperação enviada para ${user.email}: ${info.response}`),
-      (err) => console.error(`[mail] falha ao enviar para ${user.email}: ${err.message}`)
+      (info) => console.log(`[mail] recovery sent to ${user.email}: ${info.response}`),
+      (err) => console.error(`[mail] failed to send to ${user.email}: ${err.message}`)
     );
   }
   res.json({});
@@ -905,9 +905,9 @@ app.post('/api/reset-password', limitReset, ah(async (req, res) => {
   const { token, password } = req.body ?? {};
   const row = typeof token === 'string' && token.length <= 100 && q.resetToken.get(hashToken(token), Date.now());
   const user = row && q.userById.get(row.user_id);
-  if (!user) return res.status(400).json({ error: 'Link inválido ou expirado' });
+  if (!user) return res.status(400).json({ error: 'Invalid or expired link' });
   if (typeof password !== 'string' || password.length < MIN_PASSWORD || password.length > 1000) {
-    return res.status(400).json({ error: `A senha deve ter no mínimo ${MIN_PASSWORD} caracteres` });
+    return res.status(400).json({ error: `The password must be at least ${MIN_PASSWORD} characters` });
   }
   const passwordHash = await hashPassword(password);
   const oldSockets = [...(sockets.get(user.login) ?? [])];
@@ -928,9 +928,9 @@ app.post('/api/login', limitLoginIp, limitLoginUser, ah(async (req, res) => {
   const ok0 = typeof login === 'string' && typeof password === 'string' && login.length <= 254;
   const user = ok0 && (login.includes('@') ? q.userByEmail.get(login.trim().toLowerCase()) : q.userByLogin.get(login));
   const ok = await verifyPassword(ok0 ? password : '', user ? user.password_hash : DUMMY_HASH);
-  if (!user || !ok) return res.status(401).json({ error: 'Usuário/e-mail ou senha incorretos' });
+  if (!user || !ok) return res.status(401).json({ error: 'Wrong username/email or password' });
   if (!user.email_verified_at) {
-    return res.status(403).json({ error: 'Confirme seu e-mail antes de entrar (veja a caixa de entrada e o spam)', unverified: true, email: user.email });
+    return res.status(403).json({ error: 'Confirm your email before signing in (check the inbox and spam)', unverified: true, email: user.email });
   }
   startSession(req, res, user);
   res.json({ login: user.login });
@@ -938,7 +938,7 @@ app.post('/api/login', limitLoginIp, limitLoginUser, ah(async (req, res) => {
 
 function auth(req, res, next) {
   const session = sessionFrom(req.headers.cookie);
-  if (!session) return res.status(401).json({ error: 'Não autenticado' });
+  if (!session) return res.status(401).json({ error: 'Not authenticated' });
   req.user = session.user;
   req.sid = session.sid;
   next();
@@ -946,7 +946,7 @@ function auth(req, res, next) {
 
 // Convidados (sem cadastro) só conversam com quem os convidou.
 const notGuest = (req, res, next) =>
-  req.user.guest ? res.status(403).json({ error: 'Cadastre-se para usar este recurso' }) : next();
+  req.user.guest ? res.status(403).json({ error: 'Sign up to use this feature' }) : next();
 
 app.post('/api/logout', (req, res) => {
   const session = sessionFrom(req.headers.cookie);
@@ -992,7 +992,7 @@ function purgeExpiredGuests() {
       for (const l of logins) push(l, { type: 'friend' });
     }
   } catch (err) {
-    console.error(`[invites] falha ao limpar convidados expirados: ${err.message}`);
+    console.error(`[invites] failed to clean expired guests: ${err.message}`);
   }
 }
 purgeExpiredGuests();
@@ -1011,13 +1011,13 @@ app.get('/api/invites', auth, notGuest, (req, res) => res.json(q.invitesOf.all(r
 app.post('/api/invites', auth, notGuest, limitInviteCreate, ah(async (req, res) => {
   const label = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
   if (label.length > MAX_INVITE_LABEL || CONTROL_CHARS.test(label)) {
-    return res.status(400).json({ error: `Nome inválido (até ${MAX_INVITE_LABEL} caracteres)` });
+    return res.status(400).json({ error: `Invalid name (up to ${MAX_INVITE_LABEL} characters)` });
   }
   if (q.countActiveInvites.get(req.user.id, Date.now()).n >= MAX_ACTIVE_INVITES) {
-    return res.status(400).json({ error: `Limite de ${MAX_ACTIVE_INVITES} convites ativos. Cancele algum para criar outro.` });
+    return res.status(400).json({ error: `Limit of ${MAX_ACTIVE_INVITES} active invitations. Cancel one to create another.` });
   }
-  if (q.countFriends.get(req.user.id).n >= MAX_FRIENDS) return res.status(400).json({ error: 'Limite de amigos atingido' });
-  if (q.countUsers.get().n >= MAX_USERS) return res.status(503).json({ error: 'Cadastros fechados no momento' });
+  if (q.countFriends.get(req.user.id).n >= MAX_FRIENDS) return res.status(400).json({ error: 'Friend limit reached' });
+  if (q.countUsers.get().n >= MAX_USERS) return res.status(503).json({ error: 'Sign-ups are closed at the moment' });
   const passwordHash = await hashPassword(crypto.randomBytes(32).toString('hex')); // ninguém entra por senha: só pelo link
   const token = crypto.randomBytes(32).toString('base64url');
   const id = crypto.randomUUID();
@@ -1044,7 +1044,7 @@ app.post('/api/invites', auth, notGuest, limitInviteCreate, ah(async (req, res) 
 
 app.delete('/api/invites/:id', auth, notGuest, (req, res) => {
   const inv = q.inviteById.get(String(req.params.id), req.user.id);
-  if (!inv) return res.status(404).json({ error: 'Convite não encontrado' });
+  if (!inv) return res.status(404).json({ error: 'Invitation not found' });
   const guest = db.prepare('SELECT id, login, guest FROM users WHERE id = ?').get(inv.guest_id);
   if (guest?.guest) {
     deleteUserCompletely(guest); // o convidado ainda não tinha se cadastrado: some junto com a conversa
@@ -1060,11 +1060,11 @@ function inviteTarget(req, res) {
   const inv = typeof token === 'string' && token.length <= 100 && q.inviteByToken.get(hashToken(token), Date.now());
   const guest = inv && db.prepare('SELECT id, login, guest FROM users WHERE id = ?').get(inv.guest_id);
   if (!guest) {
-    res.status(404).json({ error: 'Link inválido ou expirado' });
+    res.status(404).json({ error: 'Invalid or expired link' });
     return null;
   }
   if (!guest.guest) {
-    res.status(410).json({ error: 'Este convite já virou uma conta. Entre com seu e-mail e senha.' });
+    res.status(410).json({ error: 'This invitation has already become an account. Sign in with your email and password.' });
     return null;
   }
   return { inv, guest };
@@ -1087,24 +1087,24 @@ app.post('/api/invites/redeem', limitRedeem, (req, res) => {
 // O convidado se cadastra: continua com o mesmo nome (as conversas já cifradas dependem dele), ganha e-mail e
 // senha e vira usuário real quando confirma o e-mail. Até lá segue como convidado e o link continua valendo.
 app.post('/api/guest/register', auth, limitGuestRegister, ah(async (req, res) => {
-  if (!req.user.guest) return res.status(400).json({ error: 'Você já tem uma conta' });
+  if (!req.user.guest) return res.status(400).json({ error: 'You already have an account' });
   const email = normEmail(req.body?.email);
   const { password } = req.body ?? {};
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
   if (!name || name.length > MAX_INVITE_LABEL || CONTROL_CHARS.test(name)) {
-    return res.status(400).json({ error: `Informe seu nome (até ${MAX_INVITE_LABEL} caracteres)` });
+    return res.status(400).json({ error: `Enter your name (up to ${MAX_INVITE_LABEL} characters)` });
   }
-  if (!email) return res.status(400).json({ error: 'E-mail inválido' });
+  if (!email) return res.status(400).json({ error: 'Invalid email' });
   if (typeof password !== 'string' || password.length < MIN_PASSWORD || password.length > 1000) {
-    return res.status(400).json({ error: `A senha deve ter no mínimo ${MIN_PASSWORD} caracteres` });
+    return res.status(400).json({ error: `The password must be at least ${MIN_PASSWORD} characters` });
   }
   const other = q.userByEmail.get(email);
-  if (other && other.id !== req.user.id) return res.status(409).json({ error: 'E-mail já cadastrado' });
+  if (other && other.id !== req.user.id) return res.status(409).json({ error: 'Email already registered' });
   const passwordHash = await hashPassword(password);
   try {
     q.upgradeGuest.run(email, passwordHash, req.user.id);
   } catch {
-    return res.status(409).json({ error: 'E-mail já cadastrado' });
+    return res.status(409).json({ error: 'Email already registered' });
   }
   q.setInviteLabel.run(name, req.user.id); // o nome que a pessoa informou aparece para quem a convidou
   const inviter = q.inviterOfGuest.get(req.user.id);
@@ -1134,7 +1134,7 @@ app.get('/api/avatars', auth, (req, res) => {
 
 app.get('/api/avatars/:login', auth, (req, res) => {
   const row = q.avatarOf.get(req.params.login);
-  if (!row) return res.status(404).json({ error: 'Sem avatar' });
+  if (!row) return res.status(404).json({ error: 'No avatar' });
   // `?v=` muda a cada troca, então o navegador pode guardar por bastante tempo
   const buf = Buffer.from(row.avatar);
   res.set({ 'Content-Type': buf.toString('latin1', 0, 3) === 'GIF' ? 'image/gif' : 'image/jpeg', 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff' });
@@ -1143,7 +1143,7 @@ app.get('/api/avatars/:login', auth, (req, res) => {
 
 app.put('/api/avatar', auth, limitAvatar, express.raw({ type: () => true, limit: MAX_AVATAR_GIF_BYTES }), (req, res) => {
   const ok = Buffer.isBuffer(req.body) && ((isJpeg(req.body) && req.body.length <= MAX_AVATAR_BYTES) || isGif(req.body));
-  if (!ok) return res.status(400).json({ error: 'Imagem inválida (JPEG até 100 KB, ou GIF até 1 MB e 512×512)' });
+  if (!ok) return res.status(400).json({ error: 'Invalid image (JPEG up to 100 KB, or GIF up to 1 MB and 512×512)' });
   const v = Date.now();
   q.setAvatar.run(req.body, v, req.user.id);
   announceAvatar(req.user, v);
@@ -1183,9 +1183,9 @@ app.get('/api/blocks', auth, (req, res) => res.json(q.blocksOf.all(req.user.id).
 
 function otherUser(req, res) {
   const other = q.userByLogin.get(req.params.login);
-  if (!other) res.status(404).json({ error: 'Usuário não encontrado' });
+  if (!other) res.status(404).json({ error: 'User not found' });
   else if (other.id === req.user.id) {
-    res.status(400).json({ error: 'Operação inválida com você mesmo' });
+    res.status(400).json({ error: 'Invalid operation on yourself' });
     return null;
   }
   return other ?? null;
@@ -1205,27 +1205,27 @@ function makeFriends(a, b) {
 app.post('/api/friends', auth, notGuest, limitFriendRequests, (req, res) => {
   // O pedido é feito pelo e-mail da pessoa (o nome de usuário não serve para encontrá-la).
   const email = normEmail(req.body?.email);
-  if (!email) return res.status(400).json({ error: 'E-mail inválido' });
+  if (!email) return res.status(400).json({ error: 'Invalid email' });
   const target = q.userByEmail.get(email);
-  if (!target || !target.email_verified_at) return res.status(404).json({ error: 'Nenhum usuário com esse e-mail' });
-  if (target.id === req.user.id) return res.status(400).json({ error: 'Você não pode adicionar a si mesmo' });
+  if (!target || !target.email_verified_at) return res.status(404).json({ error: 'No user with that email' });
+  if (target.id === req.user.id) return res.status(400).json({ error: 'You cannot add yourself' });
   if (q.areFriends.get(req.user.id, target.id)) return res.json({ status: 'friends' });
   if (q.isBlocked.get(req.user.id, target.id)) {
-    return res.status(400).json({ error: 'Você bloqueou este usuário. Desbloqueie para adicioná-lo.' });
+    return res.status(400).json({ error: 'You blocked this user. Unblock to add them.' });
   }
   // Quem foi bloqueado não descobre isso: o pedido parece enviado, mas é descartado.
   if (q.isBlocked.get(target.id, req.user.id)) return res.json({ status: 'pending' });
 
   if (q.requestExists.get(target.id, req.user.id)) {
     if (q.countFriends.get(req.user.id).n >= MAX_FRIENDS || q.countFriends.get(target.id).n >= MAX_FRIENDS) {
-      return res.status(400).json({ error: 'Limite de amigos atingido' });
+      return res.status(400).json({ error: 'Friend limit reached' });
     }
     makeFriends(req.user, target);
     return res.json({ status: 'friends' });
   }
-  if (q.countFriends.get(req.user.id).n >= MAX_FRIENDS) return res.status(400).json({ error: 'Limite de amigos atingido' });
+  if (q.countFriends.get(req.user.id).n >= MAX_FRIENDS) return res.status(400).json({ error: 'Friend limit reached' });
   if (q.countIncoming.get(target.id).n >= MAX_PENDING_REQUESTS) {
-    return res.status(400).json({ error: 'Este usuário não pode receber mais pedidos agora' });
+    return res.status(400).json({ error: 'This user cannot receive more requests right now' });
   }
   q.insertRequest.run(req.user.id, target.id);
   push(target.login, { type: 'request', login: req.user.login });
@@ -1236,9 +1236,9 @@ app.post('/api/friends', auth, notGuest, limitFriendRequests, (req, res) => {
 app.post('/api/requests/:login/accept', auth, (req, res) => {
   const from = otherUser(req, res);
   if (!from) return;
-  if (!q.requestExists.get(from.id, req.user.id)) return res.status(404).json({ error: 'Pedido não encontrado' });
+  if (!q.requestExists.get(from.id, req.user.id)) return res.status(404).json({ error: 'Request not found' });
   if (q.countFriends.get(req.user.id).n >= MAX_FRIENDS || q.countFriends.get(from.id).n >= MAX_FRIENDS) {
-    return res.status(400).json({ error: 'Limite de amigos atingido' });
+    return res.status(400).json({ error: 'Friend limit reached' });
   }
   makeFriends(req.user, from);
   res.json({});
@@ -1291,7 +1291,7 @@ function friendOf(req, res) {
   const friend = q.userByLogin.get(req.params.friend);
   // "Minhas notas": a conversa consigo mesmo (o próprio usuário vale como amigo)
   if (!friend || (friend.id !== req.user.id && !q.areFriends.get(req.user.id, friend.id))) {
-    res.status(404).json({ error: 'Amigo não encontrado' });
+    res.status(404).json({ error: 'Friend not found' });
     return null;
   }
   return friend;
@@ -1320,7 +1320,7 @@ function dmCtx(req, res, next) {
 function serverCtx(req, res, next) {
   const server = q.serverById.get(req.params.sid);
   const role = server ? q.memberRole.get(server.id, req.user.id) : null;
-  if (!server || !role) return res.status(404).json({ error: 'Servidor não encontrado' });
+  if (!server || !role) return res.status(404).json({ error: 'Server not found' });
   const isOwner = server.owner_id === req.user.id;
   req.ctx = {
     conv: serverConv(server.id),
@@ -1350,17 +1350,17 @@ function noteCtx(req, res, next) {
 }
 
 // só o dono de verdade (apagar o servidor, definir admins)
-const strictOwner = (req, res, next) => (req.ctx.isOwner ? next() : res.status(403).json({ error: 'Só o dono do servidor pode fazer isso' }));
+const strictOwner = (req, res, next) => (req.ctx.isOwner ? next() : res.status(403).json({ error: 'Only the server owner can do this' }));
 const ownerOnly = (req, res, next) => {
   if (req.ctx.canManage) return next();
-  res.status(403).json({ error: 'Só o dono do servidor pode fazer isso' });
+  res.status(403).json({ error: 'Only the server owner can do this' });
 };
 
 // Canal pedido (?channel=...); sem o parâmetro vale o padrão. Responde 404 se não existir na conversa.
 function channelOf(req, res) {
   const id = req.query.channel ?? req.body?.channel ?? MAIN_CHANNEL.id;
   if (typeof id === 'string' && (id === MAIN_CHANNEL.id || q.channelExists.get(id, req.ctx.conv))) return id;
-  res.status(404).json({ error: 'Canal não encontrado' });
+  res.status(404).json({ error: 'Channel not found' });
   return null;
 }
 
@@ -1374,13 +1374,13 @@ for (const [base, scope] of CHANNEL_SCOPES) {
     const { conv } = req.ctx;
     const name = typeof req.body?.name === 'string' ? req.body.name.trim().replace(/^#+/, '').trim() : '';
     if (name === '' || name.length > MAX_CHANNEL_NAME || CONTROL_CHARS.test(name)) {
-      return res.status(400).json({ error: `Nome de canal inválido (até ${MAX_CHANNEL_NAME} caracteres)` });
+      return res.status(400).json({ error: `Invalid channel name (up to ${MAX_CHANNEL_NAME} characters)` });
     }
     if (name.toLowerCase() === MAIN_CHANNEL.name || q.channelByName.get(conv, name)) {
-      return res.status(409).json({ error: 'Já existe um canal com esse nome' });
+      return res.status(409).json({ error: 'A channel with that name already exists' });
     }
     if (q.countChannels.get(conv).n >= MAX_CHANNELS) {
-      return res.status(400).json({ error: `Limite de ${MAX_CHANNELS} canais por conversa` });
+      return res.status(400).json({ error: `Limit of ${MAX_CHANNELS} channels per conversation` });
     }
     const channel = { id: crypto.randomUUID(), name };
     q.insertChannel.run(channel.id, conv, name, req.user.id);
@@ -1391,8 +1391,8 @@ for (const [base, scope] of CHANNEL_SCOPES) {
   // Apaga o canal e as mensagens dele, para todos. O canal padrão não pode ser apagado.
   app.delete(`${base}/:id`, auth, scope, ownerOnly, (req, res) => {
     const { conv } = req.ctx;
-    if (req.params.id === MAIN_CHANNEL.id) return res.status(400).json({ error: 'O canal #geral não pode ser apagado' });
-    if (!q.channelExists.get(req.params.id, conv)) return res.status(404).json({ error: 'Canal não encontrado' });
+    if (req.params.id === MAIN_CHANNEL.id) return res.status(400).json({ error: 'The #general channel cannot be deleted' });
+    if (!q.channelExists.get(req.params.id, conv)) return res.status(404).json({ error: 'Channel not found' });
     tx(() => {
       wipeChannelMessages(conv, req.params.id);
       q.deleteChannel.run(req.params.id, conv);
@@ -1416,7 +1416,7 @@ for (const [base, scope] of BG_SCOPES) {
   app.put(base, auth, scope, ownerOnly, limitSend, (req, res) => {
     const { data } = req.body ?? {};
     if (typeof data !== 'string' || data === '' || data.length > MAX_BG_CHARS) {
-      return res.status(400).json({ error: 'Imagem de fundo inválida (ou grande demais)' });
+      return res.status(400).json({ error: 'Invalid background image (or too large)' });
     }
     q.setBg.run(req.ctx.conv, data, req.user.id, Date.now());
     req.ctx.emit({ type: 'background' });
@@ -1440,32 +1440,32 @@ for (const [base, scope] of FILE_SCOPES) {
   app.put(`${base}/:fid`, auth, scope, limitUpload, ah(async (req, res) => {
     const { conv } = req.ctx;
     const { fid } = req.params;
-    if (!UUID_RE.test(fid)) return res.status(400).json({ error: 'Arquivo inválido' });
+    if (!UUID_RE.test(fid)) return res.status(400).json({ error: 'Invalid file' });
     const channel = channelOf(req, res);
     if (!channel) return;
     const offset = Number(req.query.offset);
     const final = req.query.final === '1';
-    if (!req.headers['content-length']) return res.status(411).json({ error: 'Tamanho obrigatório' });
+    if (!req.headers['content-length']) return res.status(411).json({ error: 'Size required' });
     const len = Number(req.headers['content-length']);
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(len) || len < 1 || len > MAX_PART_BYTES || offset + len > MAX_FILE_STORED) {
-      return res.status(400).json({ error: 'Parte inválida' });
+      return res.status(400).json({ error: 'Invalid part' });
     }
     let row = q.fileById.get(fid);
     if (row && (row.user_id !== req.user.id || row.conv !== conv || row.complete)) {
-      return res.status(409).json({ error: 'Arquivo já existe' });
+      return res.status(409).json({ error: 'File already exists' });
     }
     if (!row) {
-      if (offset !== 0) return res.status(409).json({ error: 'Envio fora de ordem' });
+      if (offset !== 0) return res.status(409).json({ error: 'Upload out of order' });
       if (q.pendingFilesOf.get(req.user.id).n >= MAX_PENDING_FILES) {
-        return res.status(429).json({ error: 'Muitos envios em andamento' });
+        return res.status(429).json({ error: 'Too many uploads in progress' });
       }
       q.insertFile.run(fid, conv, channel, req.user.id, Date.now());
       row = { size: 0 };
     } else if (offset > row.size) {
-      return res.status(409).json({ error: 'Envio fora de ordem' });
+      return res.status(409).json({ error: 'Upload out of order' });
     }
     if (q.fileBytesOf.get(req.user.id).n - row.size + offset + len > MAX_USER_FILE_BYTES) {
-      return res.status(413).json({ error: 'Limite de armazenamento de arquivos atingido' });
+      return res.status(413).json({ error: 'File storage limit reached' });
     }
     const target = path.join(FILES_DIR, fid);
     try {
@@ -1476,7 +1476,7 @@ for (const [base, scope] of FILE_SCOPES) {
       await pipeline(req, fs.createWriteStream(target, { flags: 'a' }));
       if (got !== len) throw new Error('parte incompleta');
     } catch (err) {
-      if (!res.headersSent) res.status(400).json({ error: 'Falha ao receber a parte' });
+      if (!res.headersSent) res.status(400).json({ error: 'Failed to receive the part' });
       return;
     }
     const size = offset + len;
@@ -1485,7 +1485,7 @@ for (const [base, scope] of FILE_SCOPES) {
       if (size - chunks * GCM_OVERHEAD < 1) {
         q.deleteFile.run(fid);
         fs.unlink(target, () => {});
-        return res.status(400).json({ error: 'Arquivo inválido' });
+        return res.status(400).json({ error: 'Invalid file' });
       }
     }
     q.setFileProgress.run(size, final ? 1 : 0, Date.now(), fid);
@@ -1495,14 +1495,14 @@ for (const [base, scope] of FILE_SCOPES) {
   // Devolve os bytes cifrados (com suporte a Range); só para quem participa da conversa.
   app.get(`${base}/:fid`, auth, scope, limitRead, (req, res) => {
     const row = UUID_RE.test(req.params.fid) ? q.fileById.get(req.params.fid) : null;
-    if (!row || row.conv !== req.ctx.conv || !row.complete) return res.status(404).json({ error: 'Arquivo não encontrado' });
+    if (!row || row.conv !== req.ctx.conv || !row.complete) return res.status(404).json({ error: 'File not found' });
     res.sendFile(row.id, {
       root: FILES_DIR,
       dotfiles: 'deny',
       cacheControl: false,
       headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, no-store' },
     }, (err) => {
-      if (err && !res.headersSent) res.status(404).json({ error: 'Arquivo não encontrado' });
+      if (err && !res.headersSent) res.status(404).json({ error: 'File not found' });
     });
   });
 }
@@ -1518,7 +1518,7 @@ for (const [base, scope] of MESSAGE_SCOPES) {
     const channel = channelOf(req, res);
     if (!channel) return;
     const before = req.query.before === undefined ? Number.MAX_SAFE_INTEGER : Number(req.query.before);
-    if (!Number.isInteger(before) || before < 0) return res.status(400).json({ error: 'Cursor inválido' });
+    if (!Number.isInteger(before) || before < 0) return res.status(400).json({ error: 'Invalid cursor' });
     const rows = q.messagesPage.all(conv, channel, before, PAGE_SIZE + 1);
     const hasMore = rows.length > PAGE_SIZE;
     const page = rows.slice(0, PAGE_SIZE).reverse();
@@ -1538,7 +1538,7 @@ for (const [base, scope] of MESSAGE_SCOPES) {
     const channel = channelOf(req, res);
     if (!channel) return;
     const asked = Number(req.body?.seq);
-    if (!Number.isInteger(asked) || asked < 0) return res.status(400).json({ error: 'Marca inválida' });
+    if (!Number.isInteger(asked) || asked < 0) return res.status(400).json({ error: 'Invalid mark' });
     const seq = Math.min(asked, q.maxSeq.get(conv, channel).n ?? 0);
     if (seq > (q.readOf.get(conv, channel, req.user.id)?.seq ?? 0)) {
       q.upsertRead.run(conv, channel, req.user.id, seq);
@@ -1563,7 +1563,7 @@ for (const [base, scope] of MESSAGE_SCOPES) {
     if (!channel) return;
     const { data, file } = req.body ?? {};
     if (typeof data !== 'string' || data === '' || data.length > MAX_CIPHERTEXT) {
-      return res.status(400).json({ error: 'Mensagem inválida' });
+      return res.status(400).json({ error: 'Invalid message' });
     }
     // `cid` (id criado no navegador) torna o envio idempotente: se o cliente repetir o pedido (a resposta se perdeu na rede),
     // devolvemos a mensagem que já existe em vez de duplicar. `cts` é o horário em que a mensagem foi criada no navegador.
@@ -1576,7 +1576,7 @@ for (const [base, scope] of MESSAGE_SCOPES) {
     if (file !== undefined) {
       fileRow = typeof file === 'string' && UUID_RE.test(file) ? q.fileById.get(file) : null;
       if (!fileRow || fileRow.user_id !== req.user.id || fileRow.conv !== conv || fileRow.channel !== channel || !fileRow.complete || fileRow.message_id) {
-        return res.status(400).json({ error: 'Arquivo inválido' });
+        return res.status(400).json({ error: 'Invalid file' });
       }
     }
     const msg = {
@@ -1628,10 +1628,10 @@ for (const [base, scope] of MESSAGE_SCOPES) {
 // Quem envia a mensagem recebe o texto e o embute na mensagem já cifrada.
 let transcribing = 0;
 app.post('/api/transcribe', auth, limitTranscribe, express.raw({ type: () => true, limit: MAX_AUDIO_BYTES }), ah(async (req, res) => {
-  if (!TRANSCRIBER_URL) return res.status(503).json({ error: 'Transcrição indisponível' });
-  if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ error: 'Áudio inválido' });
+  if (!TRANSCRIBER_URL) return res.status(503).json({ error: 'Transcription unavailable' });
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ error: 'Invalid audio' });
   if (transcribing >= MAX_CONCURRENT_TRANSCRIPTIONS) {
-    return res.status(503).json({ error: 'Transcrição ocupada. Tente novamente em instantes.' });
+    return res.status(503).json({ error: 'Transcription busy. Try again in a moment.' });
   }
   transcribing++;
   try {
@@ -1642,7 +1642,7 @@ app.post('/api/transcribe', auth, limitTranscribe, express.raw({ type: () => tru
       body: req.body,
       signal: AbortSignal.timeout(level === 'maximo' ? 3_600_000 : 1_500_000), // áudios de até 20 min: o Whisper leva ~1x a duração (o nível máximo, bem mais)
     });
-    if (r.status === 400) return res.status(400).json({ error: 'Áudio inválido' });
+    if (r.status === 400) return res.status(400).json({ error: 'Invalid audio' });
     if (!r.ok) throw new Error(`transcriber ${r.status}`);
     const { text, language, segments } = await r.json();
     const segs = Array.isArray(segments)
@@ -1651,8 +1651,8 @@ app.post('/api/transcribe', auth, limitTranscribe, express.raw({ type: () => tru
       : [];
     res.json({ text: typeof text === 'string' ? text.slice(0, 5000) : '', segments: segs, language });
   } catch (err) {
-    console.error('transcrição falhou:', err.message);
-    res.status(502).json({ error: 'Falha na transcrição' });
+    console.error('transcription failed:', err.message);
+    res.status(502).json({ error: 'Transcription failed' });
   } finally {
     transcribing--;
   }
@@ -1666,12 +1666,12 @@ const MAX_EDIT_AGE_MS = 30 * 60 * 1000; // só vale para edições automáticas 
 for (const [base, scope] of MESSAGE_SCOPES) {
   app.patch(`${base}/:id`, auth, scope, limitSend, (req, res) => {
     const row = q.messageOwner.get(req.params.id, req.ctx.conv);
-    if (!row || row.from_id !== req.user.id) return res.status(404).json({ error: 'Mensagem não encontrada' });
+    if (!row || row.from_id !== req.user.id) return res.status(404).json({ error: 'Message not found' });
     const userEdit = req.body?.edited === true;
-    if (!userEdit && Date.now() - row.ts > MAX_EDIT_AGE_MS) return res.status(400).json({ error: 'Tempo para editar esgotado' });
+    if (!userEdit && Date.now() - row.ts > MAX_EDIT_AGE_MS) return res.status(400).json({ error: 'Time to edit has run out' });
     const { data } = req.body ?? {};
     if (typeof data !== 'string' || data === '' || data.length > MAX_CIPHERTEXT) {
-      return res.status(400).json({ error: 'Mensagem inválida' });
+      return res.status(400).json({ error: 'Invalid message' });
     }
     const edited = userEdit ? Date.now() : null;
     if (userEdit) q.updateMessageEdited.run(data, edited, req.params.id);
@@ -1683,9 +1683,9 @@ for (const [base, scope] of MESSAGE_SCOPES) {
   // Em conversa direta, qualquer um dos dois apaga qualquer mensagem; em servidor, o autor ou quem gerencia.
   app.delete(`${base}/:id`, auth, scope, limitSend, (req, res) => {
     const row = q.messageOwner.get(req.params.id, req.ctx.conv);
-    if (!row) return res.status(404).json({ error: 'Mensagem não encontrada' });
+    if (!row) return res.status(404).json({ error: 'Message not found' });
     if (row.from_id !== req.user.id && req.ctx.server && !req.ctx.canManage) {
-      return res.status(403).json({ error: 'Você só pode apagar suas mensagens' });
+      return res.status(403).json({ error: 'You can only delete your own messages' });
     }
     tx(() => {
       q.deleteReactionsOfMessage.run(req.params.id);
@@ -1699,17 +1699,17 @@ for (const [base, scope] of MESSAGE_SCOPES) {
   // Alterna a reação do usuário (adiciona se não tinha, remove se já tinha), como no Discord.
   app.post(`${base}/:id/reactions`, auth, scope, limitSend, (req, res) => {
     const row = q.messageChannel.get(req.params.id, req.ctx.conv);
-    if (!row) return res.status(404).json({ error: 'Mensagem não encontrada' });
+    if (!row) return res.status(404).json({ error: 'Message not found' });
     const { emoji } = req.body ?? {};
     if (typeof emoji !== 'string' || emoji.length > 16 || !EMOJI_RE.test(emoji)) {
-      return res.status(400).json({ error: 'Emoji inválido' });
+      return res.status(400).json({ error: 'Invalid emoji' });
     }
     if (q.hasReaction.get(req.params.id, req.user.id, emoji)) {
       q.deleteReaction.run(req.params.id, req.user.id, emoji);
     } else {
       const distinct = q.reactionsOfMessage.all(req.params.id).some((r) => r.emoji === emoji);
       if (!distinct && q.countEmojis.get(req.params.id).n >= MAX_EMOJIS_PER_MESSAGE) {
-        return res.status(400).json({ error: 'Limite de reações diferentes nesta mensagem' });
+        return res.status(400).json({ error: 'Limit of different reactions on this message' });
       }
       q.insertReaction.run(req.params.id, req.user.id, emoji);
     }
@@ -1739,17 +1739,17 @@ app.post('/api/servers', auth, notGuest, limitServers, (req, res) => {
   const { name, icon = '', color } = req.body ?? {};
   const clean = typeof name === 'string' ? name.trim() : '';
   if (clean === '' || clean.length > MAX_SERVER_NAME || CONTROL_CHARS.test(clean)) {
-    return res.status(400).json({ error: `Nome inválido (até ${MAX_SERVER_NAME} caracteres)` });
+    return res.status(400).json({ error: `Invalid name (up to ${MAX_SERVER_NAME} characters)` });
   }
   if (typeof icon !== 'string' || (icon !== '' && (icon.length > 16 || !EMOJI_RE.test(icon)))) {
-    return res.status(400).json({ error: 'Ícone inválido' });
+    return res.status(400).json({ error: 'Invalid icon' });
   }
-  if (typeof color !== 'string' || !COLOR_RE.test(color)) return res.status(400).json({ error: 'Cor inválida' });
+  if (typeof color !== 'string' || !COLOR_RE.test(color)) return res.status(400).json({ error: 'Invalid color' });
   if (q.countOwnedServers.get(req.user.id).n >= MAX_OWNED_SERVERS) {
-    return res.status(400).json({ error: `Limite de ${MAX_OWNED_SERVERS} servidores criados` });
+    return res.status(400).json({ error: `Limit of ${MAX_OWNED_SERVERS} servers created` });
   }
   if (q.countServersOf.get(req.user.id).n >= MAX_SERVERS_PER_USER) {
-    return res.status(400).json({ error: `Limite de ${MAX_SERVERS_PER_USER} servidores` });
+    return res.status(400).json({ error: `Limit of ${MAX_SERVERS_PER_USER} servers` });
   }
   const server = { id: crypto.randomUUID(), name: clean, icon, color: color.toLowerCase(), owner: req.user.login };
   tx(() => {
@@ -1777,14 +1777,14 @@ app.post('/api/servers/:sid/members', auth, serverCtx, ownerOnly, limitMembers, 
   const email = normEmail(req.body?.email);
   const target = email ? q.userByEmail.get(email) : typeof req.body?.login === 'string' && q.userByLogin.get(req.body.login);
   if (!target || !q.areFriends.get(req.user.id, target.id)) {
-    return res.status(400).json({ error: 'Só é possível adicionar amigos ao servidor (informe o e-mail de um amigo seu)' });
+    return res.status(400).json({ error: 'You can only add friends to the server (enter the email of one of your friends)' });
   }
-  if (q.isMember.get(server.id, target.id)) return res.status(409).json({ error: 'Já está no servidor' });
+  if (q.isMember.get(server.id, target.id)) return res.status(409).json({ error: 'Already on the server' });
   if (q.countMembers.get(server.id).n >= MAX_SERVER_MEMBERS) {
-    return res.status(400).json({ error: `Limite de ${MAX_SERVER_MEMBERS} membros` });
+    return res.status(400).json({ error: `Limit of ${MAX_SERVER_MEMBERS} members` });
   }
   if (q.countServersOf.get(target.id).n >= MAX_SERVERS_PER_USER) {
-    return res.status(400).json({ error: 'Este usuário já participa de servidores demais' });
+    return res.status(400).json({ error: 'This user is already in too many servers' });
   }
   q.addMember.run(server.id, target.id);
   notifyServers(q.membersOf.all(server.id).map((m) => m.login));
@@ -1795,11 +1795,11 @@ app.post('/api/servers/:sid/members', auth, serverCtx, ownerOnly, limitMembers, 
 app.delete('/api/servers/:sid/members/:login', auth, serverCtx, (req, res) => {
   const { server, canManage } = req.ctx;
   const target = q.userByLogin.get(req.params.login);
-  if (!target || !q.isMember.get(server.id, target.id)) return res.status(404).json({ error: 'Membro não encontrado' });
-  if (target.id === server.owner_id) return res.status(400).json({ error: 'O dono não pode sair; apague o servidor' });
+  if (!target || !q.isMember.get(server.id, target.id)) return res.status(404).json({ error: 'Member not found' });
+  if (target.id === server.owner_id) return res.status(400).json({ error: 'The owner cannot leave; delete the server' });
   const targetAdmin = !!q.memberRole.get(server.id, target.id)?.is_admin;
   // o dono remove qualquer um; admin remove membros comuns (não outros admins); cada um pode sair sozinho
-  if (target.id !== req.user.id && (!canManage || (targetAdmin && !req.ctx.isOwner))) return res.status(403).json({ error: 'Só o dono do servidor pode remover um admin' });
+  if (target.id !== req.user.id && (!canManage || (targetAdmin && !req.ctx.isOwner))) return res.status(403).json({ error: 'Only the server owner can remove an admin' });
   const logins = q.membersOf.all(server.id).map((m) => m.login);
   tx(() => {
     q.removeMember.run(server.id, target.id);
@@ -1813,9 +1813,9 @@ app.delete('/api/servers/:sid/members/:login', auth, serverCtx, (req, res) => {
 app.put('/api/servers/:sid/admins/:login', auth, serverCtx, strictOwner, limitMembers, (req, res) => {
   const { server } = req.ctx;
   const target = q.userByLogin.get(req.params.login);
-  if (!target || !q.isMember.get(server.id, target.id)) return res.status(404).json({ error: 'Membro não encontrado' });
-  if (target.id === server.owner_id) return res.status(400).json({ error: 'O dono já tem todos os poderes' });
-  if (typeof req.body?.admin !== 'boolean') return res.status(400).json({ error: 'Valor inválido' });
+  if (!target || !q.isMember.get(server.id, target.id)) return res.status(404).json({ error: 'Member not found' });
+  if (target.id === server.owner_id) return res.status(400).json({ error: 'The owner already has all the powers' });
+  if (typeof req.body?.admin !== 'boolean') return res.status(400).json({ error: 'Invalid value' });
   q.setAdmin.run(req.body.admin ? 1 : 0, server.id, target.id);
   notifyServers(q.membersOf.all(server.id).map((m) => m.login));
   res.json({});
@@ -1824,13 +1824,13 @@ app.put('/api/servers/:sid/admins/:login', auth, serverCtx, strictOwner, limitMe
 // Foto do ícone do servidor (como no Discord): só o dono troca; todos os membros veem. JPEG até 100 KB ou GIF (animado ou não) até 1 MB e 512x512.
 app.get('/api/servers/:sid/icon', auth, serverCtx, (req, res) => {
   const buf = req.ctx.server.icon_img ? Buffer.from(req.ctx.server.icon_img) : null;
-  if (!buf) return res.status(404).json({ error: 'Sem ícone' });
+  if (!buf) return res.status(404).json({ error: 'No icon' });
   res.set({ 'Content-Type': buf.toString('latin1', 0, 3) === 'GIF' ? 'image/gif' : 'image/jpeg', 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff' });
   res.send(buf);
 });
 app.put('/api/servers/:sid/icon', auth, serverCtx, ownerOnly, limitAvatar, express.raw({ type: () => true, limit: MAX_AVATAR_GIF_BYTES }), (req, res) => {
   const ok = Buffer.isBuffer(req.body) && ((isJpeg(req.body) && req.body.length <= MAX_AVATAR_BYTES) || isGif(req.body));
-  if (!ok) return res.status(400).json({ error: 'Imagem inválida (JPEG até 100 KB, ou GIF até 1 MB e 512×512)' });
+  if (!ok) return res.status(400).json({ error: 'Invalid image (JPEG up to 100 KB, or GIF up to 1 MB and 512×512)' });
   const v = Date.now();
   q.setServerIcon.run(req.body, v, req.ctx.server.id);
   notifyServers(q.membersOf.all(req.ctx.server.id).map((m) => m.login));
@@ -1875,9 +1875,9 @@ function verifyClaudeJwt(token) {
 function tarsAuth(req, res, next) {
   const m = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '');
   const claims = m && verifyClaudeJwt(m[1]);
-  if (!claims || typeof claims.sub !== 'string' || claims.notes_server !== req.params.sid) return res.status(401).json({ error: 'Não autenticado' });
+  if (!claims || typeof claims.sub !== 'string' || claims.notes_server !== req.params.sid) return res.status(401).json({ error: 'Not authenticated' });
   const user = q.userByLogin.get(claims.sub);
-  if (!user) return res.status(401).json({ error: 'Não autenticado' });
+  if (!user) return res.status(401).json({ error: 'Not authenticated' });
   req.user = user;
   req.viaTars = true;
   next();
@@ -1902,7 +1902,7 @@ app.get('/api/servers/:sid/notes', auth, noteCtx, (req, res) => res.json(q.notes
 
 app.get('/api/servers/:sid/notes/:id', auth, noteCtx, (req, res) => {
   const note = q.noteById.get(req.params.id, req.ctx.server.id);
-  if (!note) return res.status(404).json({ error: 'Nota não encontrada' });
+  if (!note) return res.status(404).json({ error: 'Note not found' });
   res.json(note);
 });
 
@@ -1910,9 +1910,9 @@ app.post('/api/servers/:sid/notes', auth, noteCtx, limitNotes, (req, res) => {
   const sid = req.ctx.server.id, parent = req.body?.parent ?? null, kind = req.body?.kind ?? 'note';
   const col = kind === 'card' ? req.body?.col : null;
   const head = noteStr(req.body?.head, MAX_NOTE_HEAD), body = noteStr(req.body?.body, MAX_NOTE_BODY);
-  if (!head || !body || !NOTE_KINDS.has(kind) || (kind === 'card' && (typeof col !== 'string' || !COL_RE.test(col)))) return res.status(400).json({ error: 'Nota inválida (ou grande demais)' });
-  if (!noteParentOk(sid, parent, kind)) return res.status(404).json({ error: 'Nota não encontrada' });
-  if (q.countNotes.get(sid).n >= MAX_NOTES) return res.status(400).json({ error: `Limite de ${MAX_NOTES} notas e cartões por servidor` });
+  if (!head || !body || !NOTE_KINDS.has(kind) || (kind === 'card' && (typeof col !== 'string' || !COL_RE.test(col)))) return res.status(400).json({ error: 'Invalid note (or too large)' });
+  if (!noteParentOk(sid, parent, kind)) return res.status(404).json({ error: 'Note not found' });
+  if (q.countNotes.get(sid).n >= MAX_NOTES) return res.status(400).json({ error: `Limit of ${MAX_NOTES} notes and cards per server` });
   const id = crypto.randomUUID(), now = Date.now();
   const pos = typeof req.body?.pos === 'number' && Number.isFinite(req.body.pos) ? req.body.pos : (q.maxNotePos.get(sid, parent).p ?? 0) + 1;
   q.insertNote.run(id, sid, parent, pos, head, body, req.user.id, req.user.id, now, kind, col);
@@ -1924,10 +1924,10 @@ app.put('/api/servers/:sid/notes/:id', auth, noteCtx, limitNotes, (req, res) => 
   const sid = req.ctx.server.id;
   // sem body: troca só o head (ex.: renomear colunas do quadro)
   const head = noteStr(req.body?.head, MAX_NOTE_HEAD), body = req.body?.body === undefined ? undefined : noteStr(req.body?.body, MAX_NOTE_BODY);
-  if (!head || body === null) return res.status(400).json({ error: 'Nota inválida (ou grande demais)' });
+  if (!head || body === null) return res.status(400).json({ error: 'Invalid note (or too large)' });
   const cur = q.noteParent.get(req.params.id, sid);
-  if (!cur) return res.status(404).json({ error: 'Nota não encontrada' });
-  if (cur.locked) return res.status(423).json({ error: 'Nota travada (só leitura)' });
+  if (!cur) return res.status(404).json({ error: 'Note not found' });
+  if (cur.locked) return res.status(423).json({ error: 'Note locked (read-only)' });
   const now = Date.now();
   if (body === undefined) q.updateNoteHead.run(head, req.user.id, now, req.params.id, sid);
   else q.updateNote.run(head, body, req.user.id, now, req.params.id, sid);
@@ -1939,12 +1939,12 @@ app.put('/api/servers/:sid/notes/:id', auth, noteCtx, limitNotes, (req, res) => 
 app.patch('/api/servers/:sid/notes/:id', auth, noteCtx, limitNotes, (req, res) => {
   const sid = req.ctx.server.id, id = req.params.id, parent = req.body?.parent ?? null, pos = req.body?.pos;
   const cur = q.noteParent.get(id, sid);
-  if (!cur) return res.status(404).json({ error: 'Nota não encontrada' });
+  if (!cur) return res.status(404).json({ error: 'Note not found' });
   const col = cur.kind === 'card' ? req.body?.col : null; // cartão: coluna de destino
-  if (cur.kind === 'card' && (typeof col !== 'string' || !COL_RE.test(col))) return res.status(400).json({ error: 'Coluna inválida' });
-  if (typeof pos !== 'number' || !Number.isFinite(pos) || !noteParentOk(sid, parent, cur.kind)) return res.status(400).json({ error: 'Posição inválida' });
+  if (cur.kind === 'card' && (typeof col !== 'string' || !COL_RE.test(col))) return res.status(400).json({ error: 'Invalid column' });
+  if (typeof pos !== 'number' || !Number.isFinite(pos) || !noteParentOk(sid, parent, cur.kind)) return res.status(400).json({ error: 'Invalid position' });
   for (let p = parent, n = 0; p !== null && n <= MAX_NOTES; p = q.noteParent.get(p, sid)?.parent ?? null, n++) {
-    if (p === id) return res.status(400).json({ error: 'Não dá para colocar uma nota dentro dela mesma' });
+    if (p === id) return res.status(400).json({ error: 'You cannot put a note inside itself' });
   }
   q.moveNote.run(parent, pos, col, id, sid);
   req.ctx.emit({ type: 'notes', from: req.user.login });
@@ -1984,7 +1984,7 @@ app.get('/api/servers/:sid/note-viewers', auth, serverCtx, (req, res) => res.jso
 // cadeado: qualquer membro trava (só leitura, ninguém salva nem apaga) ou destrava
 app.post('/api/servers/:sid/notes/:id/lock', auth, noteCtx, limitNotes, (req, res) => {
   const sid = req.ctx.server.id, locked = req.body?.locked ? 1 : 0, now = Date.now();
-  if (!q.lockNote.run(locked, req.user.id, now, req.params.id, sid).changes) return res.status(404).json({ error: 'Nota não encontrada' });
+  if (!q.lockNote.run(locked, req.user.id, now, req.params.id, sid).changes) return res.status(404).json({ error: 'Note not found' });
   req.ctx.emit({ type: 'notes', id: req.params.id, from: req.user.login });
   res.json({ locked: !!locked, ts: now });
 });
@@ -1994,10 +1994,10 @@ app.post('/api/servers/:sid/notes/:id/lock', auth, noteCtx, limitNotes, (req, re
 app.post('/api/servers/:sid/notes/:id/files', auth, noteCtx, limitNotes, (req, res) => {
   const sid = req.ctx.server.id, fid = req.body?.fid;
   const note = q.noteParent.get(req.params.id, sid);
-  if (!note) return res.status(404).json({ error: 'Nota não encontrada' });
-  if (note.locked) return res.status(423).json({ error: 'Nota travada (só leitura)' });
+  if (!note) return res.status(404).json({ error: 'Note not found' });
+  if (note.locked) return res.status(423).json({ error: 'Note locked (read-only)' });
   if (typeof fid !== 'string' || !UUID_RE.test(fid) || !q.linkNoteFile.run(`note:${req.params.id}`, fid, req.ctx.conv, req.user.id).changes) {
-    return res.status(400).json({ error: 'Arquivo inválido' });
+    return res.status(400).json({ error: 'Invalid file' });
   }
   res.json({});
 });
@@ -2005,9 +2005,9 @@ app.post('/api/servers/:sid/notes/:id/files', auth, noteCtx, limitNotes, (req, r
 app.delete('/api/servers/:sid/notes/:id', auth, noteCtx, limitNotes, (req, res) => {
   const sid = req.ctx.server.id;
   const note = q.noteParent.get(req.params.id, sid);
-  if (!note) return res.status(404).json({ error: 'Nota não encontrada' });
+  if (!note) return res.status(404).json({ error: 'Note not found' });
   const locked = (id) => q.noteParent.get(id, sid)?.locked || q.childNotes.all(id, sid).some((c) => locked(c.id));
-  if (locked(req.params.id)) return res.status(423).json({ error: 'Esta nota (ou uma dentro dela) está travada; destrave antes de apagar' });
+  if (locked(req.params.id)) return res.status(423).json({ error: 'This note (or one inside it) is locked; unlock before deleting' });
   tx(() => {
     const drop = (id) => {
       q.childNotes.all(id, sid).forEach((c) => drop(c.id));
@@ -2025,14 +2025,14 @@ const FID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const limitReading = rateLimit({ windowMs: MIN, max: 120, key: (req) => req.user.id });
 const MAX_READING_ROWS = 500;
 app.get('/api/reading/:fid', auth, limitReading, (req, res) => {
-  if (!FID_RE.test(req.params.fid)) return res.status(400).json({ error: 'Arquivo inválido' });
+  if (!FID_RE.test(req.params.fid)) return res.status(400).json({ error: 'Invalid file' });
   const r = db.prepare('SELECT chapter, frac, ts FROM reading_pos WHERE user_id = ? AND fid = ?').get(req.user.id, req.params.fid);
   res.json(r ? { chapter: Number(r.chapter), frac: Number(r.frac), ts: Number(r.ts) } : {});
 });
 app.put('/api/reading/:fid', auth, limitReading, (req, res) => {
   const { chapter, frac, ts } = req.body ?? {};
-  if (!FID_RE.test(req.params.fid)) return res.status(400).json({ error: 'Arquivo inválido' });
-  if (!Number.isInteger(chapter) || chapter < 0 || chapter > 100000 || typeof frac !== 'number' || !(frac >= 0 && frac <= 1)) return res.status(400).json({ error: 'Posição inválida' });
+  if (!FID_RE.test(req.params.fid)) return res.status(400).json({ error: 'Invalid file' });
+  if (!Number.isInteger(chapter) || chapter < 0 || chapter > 100000 || typeof frac !== 'number' || !(frac >= 0 && frac <= 1)) return res.status(400).json({ error: 'Invalid position' });
   const when = Number.isFinite(ts) ? Math.min(Math.floor(ts), Date.now() + 60_000) : Date.now();
   db.prepare('INSERT INTO reading_pos (user_id, fid, chapter, frac, ts) VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, fid) DO UPDATE SET chapter = excluded.chapter, frac = excluded.frac, ts = excluded.ts WHERE excluded.ts >= reading_pos.ts')
     .run(req.user.id, req.params.fid, chapter, frac, when);
@@ -2052,13 +2052,13 @@ function signJwt(payload) {
   return `${data}.${crypto.createHmac('sha256', CLAUDE_JWT_SECRET).update(data).digest('base64url')}`;
 }
 app.post('/api/claude/token', auth, rateLimit({ windowMs: MIN, max: 60, key: (req) => req.user.id }), (req, res) => {
-  if (CLAUDE_JWT_SECRET.length < 32) return res.status(503).json({ error: 'Claude indisponível' });
+  if (CLAUDE_JWT_SECRET.length < 32) return res.status(503).json({ error: 'Claude unavailable' });
   const { email, email_verified_at: verified } = req.user;
-  if (req.user.guest || !email || !verified) return res.status(403).json({ error: 'Sem e-mail confirmado' });
+  if (req.user.guest || !email || !verified) return res.status(403).json({ error: 'No confirmed email' });
   const iat = Math.floor(Date.now() / 1000);
   // token da pesquisa nas notas (Tars): só para membros do servidor, que vai dentro do token (claim notes_server) e define quais notas o MCP enxerga
   const sid = req.body?.server;
-  if (sid !== undefined && (typeof sid !== 'string' || !UUID_RE.test(sid) || !q.isMember.get(sid, req.user.id))) return res.status(403).json({ error: 'Servidor inválido' });
+  if (sid !== undefined && (typeof sid !== 'string' || !UUID_RE.test(sid) || !q.isMember.get(sid, req.user.id))) return res.status(403).json({ error: 'Invalid server' });
   const ttl = sid ? 3500 : CLAUDE_JWT_TTL; // o pedido pode demorar e o MCP usa este mesmo token
   res.json({ token: signJwt({ iss: 'anonymous-messenger', aud: 'claude-interceptor', sub: req.user.login, email, email_verified: true, iat, exp: iat + ttl, ...(sid && { notes_server: sid }) }), exp: iat + ttl });
 });
@@ -2073,10 +2073,10 @@ app.get('/api/claude/queue', auth, limitClaudeQueue, (req, res) => {
 });
 app.put('/api/claude/queue', auth, limitClaudeQueue, (req, res) => {
   const items = req.body?.items;
-  if (!Array.isArray(items) || items.length > 100) return res.status(400).json({ error: 'Fila inválida' });
+  if (!Array.isArray(items) || items.length > 100) return res.status(400).json({ error: 'Invalid queue' });
   const clean = [];
   for (const it of items) {
-    if (!it || typeof it.id !== 'string' || it.id.length > 64 || typeof it.text !== 'string' || it.text.length > 100_000) return res.status(400).json({ error: 'Fila inválida' });
+    if (!it || typeof it.id !== 'string' || it.id.length > 64 || typeof it.text !== 'string' || it.text.length > 100_000) return res.status(400).json({ error: 'Invalid queue' });
     clean.push({ id: it.id, text: it.text });
   }
   db.prepare('INSERT INTO claude_queue (user_id, items, paused, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET items = excluded.items, paused = excluded.paused, updated_at = excluded.updated_at')
@@ -2128,7 +2128,7 @@ function chessDropBetween(a, b) { // amizade desfeita ou bloqueio: as partidas s
 }
 function chessGame(req, res) {
   const row = UUID_RE.test(req.params.id) ? q.chessById.get(req.params.id) : null;
-  if (!row || (row.white_id !== req.user.id && row.black_id !== req.user.id)) { res.status(404).json({ error: 'Partida não encontrada' }); return null; }
+  if (!row || (row.white_id !== req.user.id && row.black_id !== req.user.id)) { res.status(404).json({ error: 'Game not found' }); return null; }
   return row;
 }
 const chessErr = (res, code, error) => res.status(code).json({ error });
@@ -2138,10 +2138,10 @@ app.get('/api/chess/games', auth, (req, res) => res.json(q.chessOfUser.all(req.u
 app.post('/api/chess/invite/:login', auth, limitChess, (req, res) => {
   const friend = otherUser(req, res);
   if (!friend) return;
-  if (!q.areFriends.get(req.user.id, friend.id)) return chessErr(res, 403, 'Só dá para convidar amigos');
-  if (q.chessOpenBetween.get(req.user.id, friend.id, friend.id, req.user.id)) return chessErr(res, 409, 'Já existe uma partida em andamento com essa pessoa');
+  if (!q.areFriends.get(req.user.id, friend.id)) return chessErr(res, 403, 'You can only invite friends');
+  if (q.chessOpenBetween.get(req.user.id, friend.id, friend.id, req.user.id)) return chessErr(res, 409, 'There is already a game in progress with that person');
   if (q.chessCountOpen.get(req.user.id, req.user.id).n >= MAX_OPEN_GAMES || q.chessCountOpen.get(friend.id, friend.id).n >= MAX_OPEN_GAMES) {
-    return chessErr(res, 400, 'Partidas em aberto demais');
+    return chessErr(res, 400, 'Too many open games');
   }
   const game = req.body?.game ?? 'chess';
   if (!GAMES.includes(game)) return chessErr(res, 400, 'Jogo desconhecido');
@@ -2157,8 +2157,8 @@ for (const [action, who, status] of [['accept', 'invitee', 'active'], ['decline'
   app.post(`/api/chess/games/:id/${action}`, auth, limitChess, (req, res) => {
     const row = chessGame(req, res);
     if (!row) return;
-    if (row.status !== 'invited') return chessErr(res, 409, 'O convite não está mais aberto');
-    if ((row.inviter_id === req.user.id) !== (who === 'inviter')) return chessErr(res, 403, who === 'inviter' ? 'Só quem convidou pode cancelar' : 'Só quem foi convidado pode responder');
+    if (row.status !== 'invited') return chessErr(res, 409, 'The invitation is no longer open');
+    if ((row.inviter_id === req.user.id) !== (who === 'inviter')) return chessErr(res, 403, who === 'inviter' ? 'Only the person who invited can cancel' : 'Only the invited person can reply');
     q.chessSetStatus.run(status, Date.now(), row.id);
     res.json(chessEmit(row.id));
   });
@@ -2167,11 +2167,11 @@ for (const [action, who, status] of [['accept', 'invitee', 'active'], ['decline'
 app.post('/api/chess/games/:id/move', auth, limitChess, (req, res) => {
   const row = chessGame(req, res);
   if (!row) return;
-  if (row.status !== 'active') return chessErr(res, 409, 'A partida não está em andamento');
-  if (REALTIME.has(row.game)) return chessErr(res, 400, 'Este jogo não usa jogadas');
+  if (row.status !== 'active') return chessErr(res, 409, 'The game is not in progress');
+  if (REALTIME.has(row.game)) return chessErr(res, 400, 'This game does not use moves');
   if (row.game === 'checkers') {
     const g = ck.replay(row.moves);
-    if ((g.state.turn === 'w' ? row.white_id : row.black_id) !== req.user.id) return chessErr(res, 409, 'Não é a sua vez');
+    if ((g.state.turn === 'w' ? row.white_id : row.black_id) !== req.user.id) return chessErr(res, 409, 'It is not your turn');
     const text = req.body?.move, m = ck.validMoveText(text) ? ck.findMove(g.state, text) : null;
     if (!m) return chessErr(res, 400, 'Jogada ilegal');
     const moves = row.moves ? `${row.moves} ${text}` : text, g2 = ck.replay(moves), end = ck.outcome(g2.state, g2.keys), now = Date.now();
@@ -2180,7 +2180,7 @@ app.post('/api/chess/games/:id/move', auth, limitChess, (req, res) => {
     return res.json(chessEmit(row.id));
   }
   const g = replay(row.moves);
-  if ((g.state.turn === 'w' ? row.white_id : row.black_id) !== req.user.id) return chessErr(res, 409, 'Não é a sua vez');
+  if ((g.state.turn === 'w' ? row.white_id : row.black_id) !== req.user.id) return chessErr(res, 409, 'It is not your turn');
   const m = findMove(g.state, req.body?.move);
   if (!m) return chessErr(res, 400, 'Jogada ilegal');
   const uci = req.body.move, moves = row.moves ? `${row.moves} ${uci}` : uci, g2 = replay(moves), end = outcome(g2.state, g2.keys), now = Date.now();
@@ -2192,7 +2192,7 @@ app.post('/api/chess/games/:id/move', auth, limitChess, (req, res) => {
 app.post('/api/chess/games/:id/resign', auth, limitChess, (req, res) => {
   const row = chessGame(req, res);
   if (!row) return;
-  if (row.status !== 'active') return chessErr(res, 409, 'A partida não está em andamento');
+  if (row.status !== 'active') return chessErr(res, 409, 'The game is not in progress');
   // luta: o fim da partida (nocaute) é informado por quem a viu terminar; qualquer um dos dois pode apontar quem perdeu
   let loser = req.user.id, reason = 'resign';
   if (REALTIME.has(row.game) && req.body?.ko) { // tetris: o primeiro a lotar o tabuleiro perde ('topout')
@@ -2207,18 +2207,18 @@ app.post('/api/chess/games/:id/resign', auth, limitChess, (req, res) => {
 app.post('/api/chess/games/:id/draw', auth, limitChess, (req, res) => {
   const row = chessGame(req, res);
   if (!row) return;
-  if (row.status !== 'active') return chessErr(res, 409, 'A partida não está em andamento');
+  if (row.status !== 'active') return chessErr(res, 409, 'The game is not in progress');
   const action = req.body?.action, theirs = row.draw_offer && row.draw_offer !== req.user.id, now = Date.now();
   if (action === 'offer' && !theirs) {
-    if (row.draw_offer === req.user.id) return chessErr(res, 409, 'Você já propôs empate');
+    if (row.draw_offer === req.user.id) return chessErr(res, 409, 'You already proposed a draw');
     q.chessSetDrawOffer.run(req.user.id, now, row.id);
   } else if (action === 'accept' || (action === 'offer' && theirs)) { // propor quando o outro já propôs = aceitar
-    if (!theirs) return chessErr(res, 409, 'Não há proposta de empate');
+    if (!theirs) return chessErr(res, 409, 'There is no draw proposal');
     q.chessFinish.run(row.moves, '1/2-1/2', 'agreement', now, row.id);
   } else if (action === 'decline') {
-    if (!theirs) return chessErr(res, 409, 'Não há proposta de empate');
+    if (!theirs) return chessErr(res, 409, 'There is no draw proposal');
     q.chessSetDrawOffer.run(null, now, row.id);
-  } else return chessErr(res, 400, 'Ação inválida');
+  } else return chessErr(res, 400, 'Invalid action');
   res.json(chessEmit(row.id));
 });
 
@@ -2229,7 +2229,7 @@ const limitGifs = rateLimit({ windowMs: MIN, max: 600, key: (req) => req.user.id
 const gifUser = (id) => crypto.createHash('sha256').update(`${id}:${VAPID_PUBLIC}`).digest('hex').slice(0, 16);
 
 app.get('/api/gifs', auth, limitGifs, ah(async (req, res) => {
-  if (!KLIPY_KEY) return res.status(503).json({ error: 'GIFs indisponíveis' });
+  if (!KLIPY_KEY) return res.status(503).json({ error: 'GIFs unavailable' });
   const query = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
   const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), 50);
   const url = new URL(`https://api.klipy.com/api/v1/${KLIPY_KEY}/gifs/${query ? 'search' : 'trending'}`);
@@ -2244,7 +2244,7 @@ app.get('/api/gifs', auth, limitGifs, ah(async (req, res) => {
     json = await r.json();
   } catch (err) {
     console.error(err.message);
-    return res.status(502).json({ error: 'Não foi possível buscar GIFs' });
+    return res.status(502).json({ error: 'Could not search GIFs' });
   }
   // Os GIFs podem ter dezenas de MB; manda o maior tamanho que cabe no limite de uma mensagem.
   const items = (json.data?.data ?? []).flatMap((i) => {
@@ -2259,12 +2259,12 @@ app.get('/api/gifs', auth, limitGifs, ah(async (req, res) => {
 
 app.get('/api/gifs/media', auth, limitGifs, ah(async (req, res) => {
   let u;
-  try { u = new URL(req.query.u); } catch { return res.status(400).json({ error: 'URL inválida' }); }
-  if (u.protocol !== 'https:' || u.hostname !== 'static.klipy.com') return res.status(400).json({ error: 'URL inválida' });
+  try { u = new URL(req.query.u); } catch { return res.status(400).json({ error: 'Invalid URL' }); }
+  if (u.protocol !== 'https:' || u.hostname !== 'static.klipy.com') return res.status(400).json({ error: 'Invalid URL' });
   try {
     const r = await fetch(u, { signal: AbortSignal.timeout(15_000), redirect: 'error' });
     const type = r.headers.get('content-type')?.split(';')[0];
-    if (!r.ok || !['image/gif', 'image/webp'].includes(type)) throw new Error('mídia inválida');
+    if (!r.ok || !['image/gif', 'image/webp'].includes(type)) throw new Error('invalid media');
     if (Number(r.headers.get('content-length')) > MAX_GIF_BYTES) return res.status(413).json({ error: 'GIF grande demais' });
     const buf = Buffer.from(await r.arrayBuffer());
     if (buf.length > MAX_GIF_BYTES) return res.status(413).json({ error: 'GIF grande demais' });
@@ -2272,7 +2272,7 @@ app.get('/api/gifs/media', auth, limitGifs, ah(async (req, res) => {
     res.send(buf);
   } catch (err) {
     console.error(err.message);
-    res.status(502).json({ error: 'Não foi possível baixar o GIF' });
+    res.status(502).json({ error: 'Could not download the GIF' });
   }
 }));
 
@@ -2286,7 +2286,7 @@ app.post('/api/call/:friend', auth, limitCall, (req, res) => {
   if (!friend) return;
   const { type, data } = req.body ?? {};
   if (!CALL_SIGNALS.has(type) || (data !== undefined && JSON.stringify(data).length > MAX_SIGNAL)) {
-    return res.status(400).json({ error: 'Sinal inválido' });
+    return res.status(400).json({ error: 'Invalid signal' });
   }
   push(friend.login, { type: 'call', from: req.user.login, signal: { type, data } });
   if (type === 'invite') pushNotify(friend.id, { type: 'call', from: req.user.login }, { ttl: 30, urgency: 'high' });
@@ -2304,12 +2304,12 @@ app.post('/api/live', auth, limitCall, (req, res) => {
   const okStr = (v, n) => typeof v === 'string' && v.length > 0 && v.length <= n;
   if (!LIVE_SIGNALS.has(type) || !okStr(id, 64) || !okStr(to, 100) || (vid !== undefined && !okStr(vid, 64))
       || (sid !== undefined && !okStr(sid, 64)) || (data !== undefined && JSON.stringify(data).length > MAX_SIGNAL)) {
-    return res.status(400).json({ error: 'Sinal inválido' });
+    return res.status(400).json({ error: 'Invalid signal' });
   }
   const target = q.userByLogin.get(to);
-  if (!target || target.id === req.user.id) return res.status(404).json({ error: 'Pessoa não encontrada' });
+  if (!target || target.id === req.user.id) return res.status(404).json({ error: 'Person not found' });
   const allowed = sid !== undefined ? q.isMember.get(sid, req.user.id) && q.isMember.get(sid, target.id) : q.areFriends.get(req.user.id, target.id);
-  if (!allowed) return res.status(403).json({ error: 'Sem permissão' });
+  if (!allowed) return res.status(403).json({ error: 'No permission' });
   push(target.login, { type: 'live', from: req.user.login, ...(sid !== undefined && { server: sid }), signal: { type, id, ...(vid && { vid }), ...(data !== undefined && { data }) } });
   res.json({});
 });
@@ -2325,7 +2325,7 @@ app.post('/api/p2p/:friend', auth, limitCall, (req, res) => {
   const okStr = (v, n) => typeof v === 'string' && v.length > 0 && v.length <= n;
   if (!P2P_SIGNALS.has(type) || !okStr(id, 64) || !okStr(dev, 64) || (to !== undefined && !okStr(to, 64))
       || (data !== undefined && JSON.stringify(data).length > MAX_SIGNAL)) {
-    return res.status(400).json({ error: 'Sinal inválido' });
+    return res.status(400).json({ error: 'Invalid signal' });
   }
   push(friend.login, { type: 'p2p', from: req.user.login, signal: { type, id, dev, ...(to && { to }), ...(data !== undefined && { data }) } });
   res.json({});
@@ -2349,7 +2349,7 @@ app.post('/api/push/subscribe', auth, limitRead, (req, res) => {
     typeof keys?.p256dh !== 'string' || keys.p256dh.length > 200 ||
     typeof keys?.auth !== 'string' || keys.auth.length > 100
   ) {
-    return res.status(400).json({ error: `Inscrição inválida${host ? ` (${host})` : ''}` });
+    return res.status(400).json({ error: `Invalid subscription${host ? ` (${host})` : ''}` });
   }
   if (q.countPushSubs.get(req.user.id).n >= MAX_PUSH_SUBS) q.dropOldestPushSub.run(req.user.id);
   q.upsertPushSub.run(endpoint, req.user.id, keys.p256dh, keys.auth);
@@ -2362,10 +2362,10 @@ app.post('/api/push/unsubscribe', auth, limitRead, (req, res) => {
 });
 
 app.use((err, req, res, next) => {
-  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'JSON inválido' });
-  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Requisição grande demais' });
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Request too large' });
   console.error(err);
-  res.status(500).json({ error: 'Erro interno' });
+  res.status(500).json({ error: 'Internal error' });
 });
 
 // ---------- mascote sincronizado ----------

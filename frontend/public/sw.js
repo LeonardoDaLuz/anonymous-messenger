@@ -1,6 +1,6 @@
 // Cache só do "casco" do app, para ele abrir como app instalado.
 // Nada de /api nem /ws passa por aqui: mensagens e chaves nunca são cacheadas.
-const CACHE = 'shell-v10';
+const CACHE = 'shell-v11';
 const SHARE_CACHE = 'share-inbox'; // o que chegou pelo menu Compartilhar, até a página buscar
 const APP_BASE = new URL('./', self.location.href).pathname;
 
@@ -97,10 +97,10 @@ function decryptingStream(res, d) {
 async function serveDownload(id) {
   const d = downloads.get(id);
   downloads.delete(id);
-  if (!d) return new Response('Download expirado', { status: 404 });
+  if (!d) return new Response('Download expired', { status: 404 });
   const res = await fetch(d.url, { credentials: 'same-origin' });
-  if (!res.ok || !res.body) return new Response('Arquivo indisponível', { status: res.status || 502 });
-  const name = String(d.name || 'arquivo').replace(/[\u0000-\u001f\u007f/\\"]/g, '_');
+  if (!res.ok || !res.body) return new Response('File unavailable', { status: res.status || 502 });
+  const name = String(d.name || 'file').replace(/[\u0000-\u001f\u007f/\\"]/g, '_');
   return new Response(decryptingStream(res, d), {
     headers: {
       'Content-Type': 'application/octet-stream',
@@ -170,12 +170,12 @@ async function previewOfPush(p) {
     if (text.startsWith('{"k":"reply"')) {
       try { const o = JSON.parse(text); if (o.k === 'reply' && typeof o.b === 'string') text = o.b; } catch {}
     }
-    if (text === '{"k":"nudge"}') return '📳 Chamou sua atenção';
-    if (text.startsWith('{"k":"live"')) return '🔴 Transmissão de tela ao vivo';
-    if (text.startsWith('{"k":"loc"')) return '📍 Localização';
-    if (text.startsWith('{"k":"audio"')) return '🎤 Áudio';
-    if (text.startsWith('{"k":"file"')) return /"m":"video\//.test(text) ? '🎬 Vídeo' : /"m":"image\//.test(text) ? '📷 Imagem' : '📎 Arquivo';
-    if (/^data:image\//.test(text)) return '📷 Imagem';
+    if (text === '{"k":"nudge"}') return '📳 Got your attention';
+    if (text.startsWith('{"k":"live"')) return '🔴 Live screen broadcast';
+    if (text.startsWith('{"k":"loc"')) return '📍 Location';
+    if (text.startsWith('{"k":"audio"')) return '🎤 Audio';
+    if (text.startsWith('{"k":"file"')) return /"m":"video\//.test(text) ? '🎬 Video' : /"m":"image\//.test(text) ? '📷 Image' : '📎 File';
+    if (/^data:image\//.test(text)) return '📷 Image';
     return text.length > 300 ? `${text.slice(0, 300)}…` : text;
   } catch {
     return null;
@@ -188,22 +188,22 @@ self.addEventListener('push', (e) => {
     // com o app aberto e em foco o próprio app já mostra a mensagem
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     if (wins.some((w) => w.focused)) return;
-    const from = p.from || 'Alguém';
+    const from = p.from || 'Someone';
     const text = {
-      message: ['Nova mensagem 🔒', p.server ? `msg:\u0001${p.server}:${p.channel || 'main'}` : `msg:${from}:${p.channel || 'main'}`],
-      call: ['está ligando 📞', `call:${from}`],
-      request: ['quer ser seu amigo', `req:${from}`],
-      chess: [p.game === 'fight' ? 'te desafiou para uma luta' : p.game === 'tetris' ? 'te desafiou para uma partida de Tetris' : p.game === 'checkers' ? 'te convidou para uma partida de damas' : 'te convidou para uma partida de xadrez', `chess:${from}`],
-    }[p.type] || ['Nova atividade', 'misc'];
+      message: ['New message 🔒', p.server ? `msg:\u0001${p.server}:${p.channel || 'main'}` : `msg:${from}:${p.channel || 'main'}`],
+      call: ['is calling 📞', `call:${from}`],
+      request: ['wants to be your friend', `req:${from}`],
+      chess: [p.game === 'fight' ? 'challenged you to a fight' : p.game === 'tetris' ? 'challenged you to a Tetris match' : p.game === 'checkers' ? 'invited you to a game of checkers' : 'invited you to a game of chess', `chess:${from}`],
+    }[p.type] || ['New activity', 'misc'];
     const preview = p.type === 'message' ? await previewOfPush(p) : null;
-    await self.registration.showNotification(p.server ? `${p.serverName || 'Servidor'} · ${from}` : from, {
+    await self.registration.showNotification(p.server ? `${p.serverName || 'Server'} · ${from}` : from, {
       body: preview ? (p.server ? `${from}: ${preview}` : preview) : text[0],
       tag: text[1],
       renotify: true,
       icon: `${APP_BASE}icon-192.png`,
       badge: `${APP_BASE}badge-96.png`,
       requireInteraction: p.type === 'call',
-      ...(preview === '📳 Chamou sua atenção' && { vibrate: [200, 100, 200, 100, 200, 100, 300] }),
+      ...(preview === '📳 Got your attention' && { vibrate: [200, 100, 200, 100, 200, 100, 300] }),
       data: { from: p.from, channel: p.channel, server: p.server },
     });
   })());

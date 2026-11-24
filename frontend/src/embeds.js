@@ -96,9 +96,9 @@ function appLinkLabel(href) {
   try { sid = decodeURIComponent(m[1]); route = decodeURIComponent(m[2]); } catch { return null; }
   const [kind, id, card] = route.split(':');
   const name = (x) => appTitles.get(`${sid}|${x}`);
-  if (kind === 'note') return `📄 ${name(id) ?? 'Nota'}`;
-  if (kind === 'board' && card) return `🗂 ${name(card) ?? 'Cartão'}${name(id) ? ` · ${name(id)}` : ''}`;
-  if (kind === 'board') return `📋 ${name(id) ?? 'Quadro'}`;
+  if (kind === 'note') return `📄 ${name(id) ?? 'Note'}`;
+  if (kind === 'board' && card) return `🗂 ${name(card) ?? 'Card'}${name(id) ? ` · ${name(id)}` : ''}`;
+  if (kind === 'board') return `📋 ${name(id) ?? 'Board'}`;
   return null;
 }
 

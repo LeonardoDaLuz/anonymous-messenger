@@ -173,7 +173,7 @@ export function convertPages(pages, { outline = [], metaTitle = '', name = '' } 
   const totalChars = lines.reduce((n, l) => n + l.chars, 0);
   const imageCount = pages.reduce((n, p) => n + p.elements.filter((e) => e.kind === 'img').length, 0);
   if (totalChars < Math.max(40, numPages * 25)) {
-    throw new Error(imageCount ? 'Este PDF parece escaneado (são só imagens, sem texto). O leitor não faz OCR; baixe o arquivo original.' : 'Este PDF não tem texto legível para converter. Baixe o arquivo original.');
+    throw new Error(imageCount ? 'This PDF looks scanned (images only, no text). The reader does not do OCR; download the original file.' : 'This PDF has no readable text to convert. Download the original file.');
   }
 
   // tamanho do corpo e espaçamento normal entre linhas
@@ -269,7 +269,7 @@ export function convertPages(pages, { outline = [], metaTitle = '', name = '' } 
     const k = sizes.indexOf(Math.round(h.size * 2) / 2);
     h.level = h.bodyBold || k < 0 ? Math.min(4, maxSized + 1) : Math.min(k + 1, 3);
   }
-  if (!blocks.length) throw new Error('Não encontrei texto neste PDF');
+  if (!blocks.length) throw new Error('No text found in this PDF');
 
   // ----- capítulos
   const heading = (b) => `${b.text}`;
@@ -296,7 +296,7 @@ export function convertPages(pages, { outline = [], metaTitle = '', name = '' } 
     const per = numPages <= 14 ? numPages : 12;
     for (let s = 0; s < numPages; s += per) {
       const at = blocks.findIndex((b) => b.page >= s);
-      if (at >= 0) splits.push({ at, title: per >= numPages ? (metaTitle || name.replace(/\.pdf$/i, '') || 'Documento') : `Páginas ${s + 1}–${Math.min(numPages, s + per)}` });
+      if (at >= 0) splits.push({ at, title: per >= numPages ? (metaTitle || name.replace(/\.pdf$/i, '') || 'Document') : `Pages ${s + 1}–${Math.min(numPages, s + per)}` });
     }
   }
   const starts = splits.map((s) => s.at);
@@ -304,9 +304,9 @@ export function convertPages(pages, { outline = [], metaTitle = '', name = '' } 
     const pre = blocks.slice(0, starts[0]);
     const preChars = pre.reduce((n, b) => n + (b.text?.length || 0), 0);
     if (preChars < 250 && !pre.some((b) => b.type === 'img')) splits[0].at = 0; // pouca coisa (capa, título): junta ao primeiro capítulo
-    else splits.unshift({ at: 0, title: metaTitle || 'Início' });
+    else splits.unshift({ at: 0, title: metaTitle || 'Start' });
   }
-  let chapters = splits.map((s, i) => ({ title: s.title.replace(/\s+/g, ' ').trim() || `Parte ${i + 1}`, from: s.at, to: i + 1 < splits.length ? splits[i + 1].at : blocks.length }));
+  let chapters = splits.map((s, i) => ({ title: s.title.replace(/\s+/g, ' ').trim() || `Part ${i + 1}`, from: s.at, to: i + 1 < splits.length ? splits[i + 1].at : blocks.length }));
   // capítulo que é só um título (ex.: nome do livro numa coleção, logo antes do "Prefácio"): junta ao seguinte, com os dois nomes
   const merged = [];
   for (let i = 0; i < chapters.length; i++) {
@@ -401,7 +401,7 @@ export async function openPdf(blob, name = '', onProgress = () => {}, lib = null
   const data = new Uint8Array(await blob.arrayBuffer());
   // isEvalSupported:false (o CSP do app não permite eval); sem fontes embutidas na página (só queremos o texto)
   const pdf = await pdfjs.getDocument({ data, isEvalSupported: false, disableFontFace: true, useSystemFonts: false, ...(opts.docOptions || {}) }).promise.catch((e) => {
-    throw new Error(e?.name === 'PasswordException' ? 'Este PDF tem senha; o leitor não consegue abri-lo.' : 'Não foi possível abrir este PDF');
+    throw new Error(e?.name === 'PasswordException' ? 'This PDF is password-protected; the reader cannot open it.' : 'Could not open this PDF');
   });
   const OPS = pdfjs.OPS;
   const pages = [];

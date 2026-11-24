@@ -30,7 +30,7 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
   // migração única: notas que estavam em <dados>/notes passam para a pasta nova (a antiga fica como notes.migrated)
   const OLD = path.join(dataDir, 'notes');
   if (path.resolve(OLD) !== path.resolve(ROOT) && fs.existsSync(OLD) && fs.readdirSync(OLD).length && !fs.readdirSync(ROOT).length) {
-    try { fs.cpSync(OLD, ROOT, { recursive: true }); fs.renameSync(OLD, `${OLD}.migrated`); console.log(`notas: migradas de ${OLD} para ${ROOT}`); } catch (err) { console.error('notas: falha na migração', err.message); }
+    try { fs.cpSync(OLD, ROOT, { recursive: true }); fs.renameSync(OLD, `${OLD}.migrated`); console.log(`notes: migrated from ${OLD} to ${ROOT}`); } catch (err) { console.error('notes: migration failed', err.message); }
   }
   db.exec('CREATE TABLE IF NOT EXISTS doc_locks (server_id TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (server_id, id))');
   const lockedQ = db.prepare('SELECT 1 FROM doc_locks WHERE server_id = ? AND id = ?');
@@ -60,7 +60,7 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
   const HASH_RE = / [0-9a-f]{32}$/i;
   const keyOf = (n) => n.replace(HASH_RE, '');
   const hashOf = (n) => HASH_RE.exec(n)?.[0] ?? '';
-  const collator = (a, b) => a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' });
+  const collator = (a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
   // id (caminho relativo sem .md) -> partes válidas ou null
   function parts(id) {
     if (typeof id !== 'string' || !id || id.length > 900) return null;
@@ -135,8 +135,8 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
     } catch {}
   }
   const emitDocs = (req, extra = {}) => req.ctx.emit({ type: 'docs', from: req.user.login, ...extra });
-  const noDoc = (res) => res.status(404).json({ error: 'Nota não encontrada' });
-  const readOnly = (res) => res.status(423).json({ error: 'Nota travada (só leitura)' });
+  const noDoc = (res) => res.status(404).json({ error: 'Note not found' });
+  const readOnly = (res) => res.status(423).json({ error: 'Note locked (read-only)' });
   const isLocked = (sid, id) => !!lockedQ.get(sid, id);
   const anyLockedUnder = (sid, id) => lockedUnder.all(sid, id, `${likeEsc(id)}/%`).length > 0;
 
@@ -162,19 +162,19 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
   both('post', '', limit, (req, res) => {
     const sid = req.ctx.server.id, parent = req.body?.parent ?? null;
     const pps = parent === null ? [] : parts(parent);
-    const base = cleanName(req.body?.title) || 'Sem título';
-    if (!pps || (parent !== null && pps.length >= MAX_DEPTH)) return res.status(400).json({ error: 'Pasta inválida' });
-    if (pps.length === 0 && base.toLowerCase() === ASSETS) return res.status(400).json({ error: 'Esse nome é reservado' });
-    if (walk(sid).length >= MAX_DOCS) return res.status(400).json({ error: `Limite de ${MAX_DOCS} notas por servidor` });
+    const base = cleanName(req.body?.title) || 'Untitled';
+    if (!pps || (parent !== null && pps.length >= MAX_DEPTH)) return res.status(400).json({ error: 'Invalid folder' });
+    if (pps.length === 0 && base.toLowerCase() === ASSETS) return res.status(400).json({ error: 'That name is reserved' });
+    if (walk(sid).length >= MAX_DOCS) return res.status(400).json({ error: `Limit of ${MAX_DOCS} notes per server` });
     const pdir = parent === null ? [] : childDirSegs(sid, pps), dir = dirOf(sid, pdir);
-    if (!inside(sid, dir) && pdir.length) return res.status(400).json({ error: 'Pasta inválida' });
+    if (!inside(sid, dir) && pdir.length) return res.status(400).json({ error: 'Invalid folder' });
     let name = base;
     for (let n = 2; fs.existsSync(path.join(dir, `${name}.md`)) || fs.existsSync(path.join(dir, name)); n++) name = `${base} ${n}`.slice(0, MAX_NAME + 6);
     const md = typeof req.body?.md === 'string' ? req.body.md.slice(0, MAX_DOC_BYTES) : '';
     try {
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, `${name}.md`), md, { flag: 'wx' });
-    } catch { return res.status(500).json({ error: 'Não foi possível criar a nota' }); }
+    } catch { return res.status(500).json({ error: 'Could not create the note' }); }
     const id = [...pdir, name].join('/');
     emitDocs(req, { id });
     res.json({ id, title: name });
@@ -182,7 +182,7 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
 
   both('put', '/file', limit, (req, res) => {
     const sid = req.ctx.server.id, id = req.body?.id, ps = parts(id), md = req.body?.md;
-    if (!ps || typeof md !== 'string' || Buffer.byteLength(md) > MAX_DOC_BYTES) return res.status(400).json({ error: 'Nota inválida (ou grande demais)' });
+    if (!ps || typeof md !== 'string' || Buffer.byteLength(md) > MAX_DOC_BYTES) return res.status(400).json({ error: 'Invalid note (or too large)' });
     const f = fileOf(sid, ps);
     if (!inside(sid, f) || !plain(f) || !fs.existsSync(f)) return noDoc(res);
     if (isLocked(sid, id)) return readOnly(res);
@@ -190,7 +190,7 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
     try {
       const tmp = `${f}.${crypto.randomBytes(4).toString('hex')}.tmp`;
       fs.writeFileSync(tmp, md); fs.renameSync(tmp, f); // grava inteiro ou nada
-    } catch { return res.status(500).json({ error: 'Não foi possível salvar' }); }
+    } catch { return res.status(500).json({ error: 'Could not save' }); }
     const ts = Date.now();
     emitDocs(req, { id });
     res.json({ ts });
@@ -206,20 +206,20 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
     let pdir;
     if (req.body?.parent === undefined) pdir = ps.slice(0, -1);
     else if (req.body.parent === null) pdir = [];
-    else { const pp = parts(req.body.parent); if (!pp || req.body.parent === id) return res.status(400).json({ error: 'Nome ou destino inválido' }); pdir = childDirSegs(sid, pp); }
+    else { const pp = parts(req.body.parent); if (!pp || req.body.parent === id) return res.status(400).json({ error: 'Invalid name or destination' }); pdir = childDirSegs(sid, pp); }
     const T = req.body?.title === undefined ? null : cleanName(req.body.title);
-    if ((req.body?.title !== undefined && !T) || pdir.length >= MAX_DEPTH) return res.status(400).json({ error: 'Nome ou destino inválido' });
+    if ((req.body?.title !== undefined && !T) || pdir.length >= MAX_DEPTH) return res.status(400).json({ error: 'Invalid name or destination' });
     const noteName = T ? `${T}${hashOf(ps.at(-1))}` : ps.at(-1), dirName = T ? `${T}${hashOf(srcSeg.at(-1))}` : srcSeg.at(-1);
-    if (!validName(noteName) || !validName(dirName)) return res.status(400).json({ error: 'Nome inválido' });
+    if (!validName(noteName) || !validName(dirName)) return res.status(400).json({ error: 'Invalid name' });
     const toNote = [...pdir, noteName], toDir = [...pdir, dirName], toId = (hasF ? toNote : toDir).join('/');
     const dstF = fileOf(sid, toNote), dstD = dirOf(sid, toDir);
     if (toId === id && (!hasD || dstD === srcD)) return res.json({ id });
     const rel = path.relative(srcD, path.dirname(dstD));
-    if (hasD && !rel.startsWith('..') && !path.isAbsolute(rel)) return res.status(400).json({ error: 'Não dá para colocar uma nota dentro dela mesma' });
-    if ((hasF ? toNote : toDir).length === 1 && (hasF ? noteName : dirName).toLowerCase() === ASSETS) return res.status(400).json({ error: 'Esse nome é reservado' });
+    if (hasD && !rel.startsWith('..') && !path.isAbsolute(rel)) return res.status(400).json({ error: 'You cannot put a note inside itself' });
+    if ((hasF ? toNote : toDir).length === 1 && (hasF ? noteName : dirName).toLowerCase() === ASSETS) return res.status(400).json({ error: 'That name is reserved' });
     if (isLocked(sid, id) || anyLockedUnder(sid, id) || (hasD && anyLockedUnder(sid, srcSeg.join('/')))) return readOnly(res);
     // a nota vai com a pasta dos filhos (se tiver); o destino não pode ter nada com esse nome
-    if ((hasF && dstF !== srcF && fs.existsSync(dstF)) || ((hasD || hasF) && dstD !== srcD && fs.existsSync(dstD))) return res.status(409).json({ error: 'Já existe uma nota com esse nome' });
+    if ((hasF && dstF !== srcF && fs.existsSync(dstF)) || ((hasD || hasF) && dstD !== srcD && fs.existsSync(dstD))) return res.status(409).json({ error: 'A note with that name already exists' });
     try {
       fs.mkdirSync(path.dirname(dstF), { recursive: true });
       let moved = false;
@@ -227,7 +227,7 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
       if (hasD && dstD !== srcD) {
         try { fs.renameSync(srcD, dstD); } catch (err) { if (moved) fs.renameSync(dstF, srcF); throw err; }
       }
-    } catch { return res.status(500).json({ error: 'Não foi possível mover' }); }
+    } catch { return res.status(500).json({ error: 'Could not move' }); }
     renameLocks(sid, id, toId);
     if (hasD && hasF && srcSeg.join('/') !== id) renameLocks(sid, srcSeg.join('/'), toDir.join('/'));
     // limpa pastas vazias que ficaram para trás
@@ -242,13 +242,13 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
     const f = fileOf(sid, ps), dseg = fs.existsSync(f) ? childDirSegs(sid, ps) : ps, d = dirOf(sid, dseg);
     if (!fs.existsSync(f) && !fs.existsSync(d)) return noDoc(res);
     if (!plain(f) || !plain(d)) return noDoc(res);
-    if (isLocked(sid, id) || anyLockedUnder(sid, id) || anyLockedUnder(sid, dseg.join('/'))) return res.status(423).json({ error: 'Esta nota (ou uma dentro dela) está travada; destrave antes de apagar' });
+    if (isLocked(sid, id) || anyLockedUnder(sid, id) || anyLockedUnder(sid, dseg.join('/'))) return res.status(423).json({ error: 'This note (or one inside it) is locked; unlock before deleting' });
     if (req.viaTars) snapshot(sid, ps);
     try {
       fs.rmSync(f, { force: true });
       fs.rmSync(d, { recursive: true, force: true });
       for (let p = path.dirname(f); inside(sid, p); p = path.dirname(p)) { try { fs.rmdirSync(p); } catch { break; } }
-    } catch { return res.status(500).json({ error: 'Não foi possível apagar' }); }
+    } catch { return res.status(500).json({ error: 'Could not delete' }); }
     dropLocksUnder.run(sid, id, `${likeEsc(id)}/%`);
     if (dseg.join('/') !== id) dropLocksUnder.run(sid, dseg.join('/'), `${likeEsc(dseg.join('/'))}/%`);
     emitDocs(req, { id, deleted: true });
@@ -274,7 +274,7 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
     if (!ps || !fs.existsSync(fileOf(sid, ps))) return noDoc(res);
     if (isLocked(sid, id)) return readOnly(res);
     const len = Number(req.headers['content-length']);
-    if (!Number.isFinite(len) || len <= 0 || len > MAX_ASSET_BYTES) return res.status(413).json({ error: `Arquivo grande demais (máx. ${MAX_ASSET_BYTES / 1024 / 1024} MB)` });
+    if (!Number.isFinite(len) || len <= 0 || len > MAX_ASSET_BYTES) return res.status(413).json({ error: `File too large (max ${MAX_ASSET_BYTES / 1024 / 1024} MB)` });
     // o anexo fica na pasta que tem o mesmo nome da nota (ela vira a pasta dos filhos também)
     const dseg = childDirSegs(sid, ps), dir = dirOf(sid, dseg), orig = String(req.query.name ?? '');
     const ext = (/\.([A-Za-z0-9]{1,8})$/.exec(orig)?.[1] ?? '').toLowerCase();
@@ -286,10 +286,10 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
     const out = path.join(dir, file), ws = fs.createWriteStream(out, { flags: 'wx' });
     let size = 0, failed = false;
     const fail = (code, msg) => { if (failed) return; failed = true; ws.destroy(); fs.rm(out, { force: true }, () => {}); if (!res.headersSent) res.status(code).json({ error: msg }); };
-    req.on('data', (c) => { size += c.length; if (size > MAX_ASSET_BYTES) { req.unpipe(ws); fail(413, 'Arquivo grande demais'); } });
+    req.on('data', (c) => { size += c.length; if (size > MAX_ASSET_BYTES) { req.unpipe(ws); fail(413, 'File too large'); } });
     req.on('aborted', () => fail(400, 'Envio interrompido'));
     req.on('error', () => fail(400, 'Envio interrompido'));
-    ws.on('error', () => fail(500, 'Não foi possível salvar o arquivo'));
+    ws.on('error', () => fail(500, 'Could not save the file'));
     ws.on('finish', () => { if (!failed) { emitDocs(req, { id }); res.json({ file, url: `${dseg.at(-1)}/${file}`, size }); } });
     req.pipe(ws);
   });
@@ -370,17 +370,17 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
         }
       }
     };
-    try { rec(base, '', 0); } catch { return res.status(413).json({ error: 'Notas grandes demais para um zip' }); }
+    try { rec(base, '', 0); } catch { return res.status(413).json({ error: 'Notes too large for a zip' }); }
     let zip;
-    try { zip = Buffer.from(zipSync(files)); } catch { return res.status(500).json({ error: 'Não foi possível montar o zip' }); }
+    try { zip = Buffer.from(zipSync(files)); } catch { return res.status(500).json({ error: 'Could not build the zip' }); }
     res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="notas-${new Date().toISOString().slice(0, 10)}.zip"`, 'Content-Length': zip.length, 'X-Content-Type-Options': 'nosniff' });
     res.end(zip);
   });
 
   // sobe um zip: apaga TODAS as notas do servidor e recria com a mesma estrutura de pastas (só dono/admins)
-  app.post('/api/servers/:sid/docs/zip', auth, serverCtx, (req, res, next) => (req.ctx.canManage ? next() : res.status(403).json({ error: 'Só o dono ou admins podem substituir as notas' })), limitUp, express.raw({ type: () => true, limit: MAX_ZIP_BYTES }), (req, res) => {
+  app.post('/api/servers/:sid/docs/zip', auth, serverCtx, (req, res, next) => (req.ctx.canManage ? next() : res.status(403).json({ error: 'Only the owner or admins can replace the notes' })), limitUp, express.raw({ type: () => true, limit: MAX_ZIP_BYTES }), (req, res) => {
     const sid = req.ctx.server.id;
-    if (!Buffer.isBuffer(req.body) || req.body.length < 22) return res.status(400).json({ error: 'Zip inválido' });
+    if (!Buffer.isBuffer(req.body) || req.body.length < 22) return res.status(400).json({ error: 'Invalid zip' });
     let entries;
     try {
       let total = 0;
@@ -392,31 +392,31 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
           return true;
         },
       });
-    } catch { return res.status(400).json({ error: 'Zip inválido ou grande demais' }); }
+    } catch { return res.status(400).json({ error: 'Invalid or too large zip' }); }
     const plan = [];
     for (const [name, data] of Object.entries(entries)) {
       const segs = name.split('/');
-      if (name.includes('\\') || name.startsWith('/') || segs.some((x) => x === '..' || x === '.' || x === '')) return res.status(400).json({ error: `Caminho inválido no zip: ${name.slice(0, 80)}` });
+      if (name.includes('\\') || name.startsWith('/') || segs.some((x) => x === '..' || x === '.' || x === '')) return res.status(400).json({ error: `Invalid path in the zip: ${name.slice(0, 80)}` });
       if (segs.some((x) => x.startsWith('.') || x === '__MACOSX')) continue; // lixo do macOS etc.
       if (segs.length === 2 && segs[0].toLowerCase() === ASSETS) { // anexo
-        if (!safeFile(segs[1])) return res.status(400).json({ error: `Anexo com nome inválido: ${name.slice(0, 80)}` });
+        if (!safeFile(segs[1])) return res.status(400).json({ error: `Attachment with an invalid name: ${name.slice(0, 80)}` });
         plan.push([[ASSETS, segs[1]], data]);
         continue;
       }
       if (!/\.md$/i.test(name)) { // arquivo solto: só dentro de pasta (a pasta de uma nota), com nome seguro
         for (let k = 0; k < segs.length - 1; k++) segs[k] = segs[k].trim(); // mesmas pastas que as notas (sem espaço sobrando)
         if (segs.length < 2 || segs.length > MAX_DEPTH + 1 || segs.slice(0, -1).some((x) => !validName(x)) || !FILE_RE.test(segs.at(-1))) continue;
-        if (data.length > MAX_ASSET_BYTES) return res.status(400).json({ error: `Arquivo grande demais: ${name.slice(0, 80)}` });
+        if (data.length > MAX_ASSET_BYTES) return res.status(400).json({ error: `File too large: ${name.slice(0, 80)}` });
         plan.push([segs, data, true]);
         continue;
       }
       const ps = [...segs.slice(0, -1), segs.at(-1).replace(/\.md$/i, '')].map((x) => x.trim()); // "nome .md" vira "nome" (sem espaço sobrando)
-      if (ps.length > MAX_DEPTH || ps.some((x) => !validName(x)) || ps[0].toLowerCase() === ASSETS) return res.status(400).json({ error: `Nome ou pasta inválida no zip: ${name.slice(0, 80)}` });
-      if (data.length > MAX_DOC_BYTES) return res.status(400).json({ error: `Nota grande demais: ${name.slice(0, 80)}` });
+      if (ps.length > MAX_DEPTH || ps.some((x) => !validName(x)) || ps[0].toLowerCase() === ASSETS) return res.status(400).json({ error: `Invalid name or folder in the zip: ${name.slice(0, 80)}` });
+      if (data.length > MAX_DOC_BYTES) return res.status(400).json({ error: `Note too large: ${name.slice(0, 80)}` });
       plan.push([ps, data]);
     }
-    if (!plan.some(([ps, , raw]) => !raw && ps[0] !== ASSETS)) return res.status(400).json({ error: 'O zip não tem nenhum arquivo .md' });
-    if (plan.length > MAX_DOCS * 4) return res.status(400).json({ error: 'Arquivos demais no zip' });
+    if (!plan.some(([ps, , raw]) => !raw && ps[0] !== ASSETS)) return res.status(400).json({ error: 'The zip has no .md file' });
+    if (plan.length > MAX_DOCS * 4) return res.status(400).json({ error: 'Too many files in the zip' });
     const base = serverDir(sid), fresh = `${base}.new-${crypto.randomBytes(3).toString('hex')}`, old = `${base}.old-${crypto.randomBytes(3).toString('hex')}`;
     const seen = new Set();
     try {
@@ -436,7 +436,7 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
       fs.rmSync(old, { recursive: true, force: true });
     } catch {
       fs.rmSync(fresh, { recursive: true, force: true });
-      return res.status(500).json({ error: 'Não foi possível importar o zip (nada foi apagado)' });
+      return res.status(500).json({ error: 'Could not import the zip (nothing was deleted)' });
     }
     db.prepare('DELETE FROM doc_locks WHERE server_id = ?').run(sid);
     emitDocs(req, { reset: true });

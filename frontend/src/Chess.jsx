@@ -47,8 +47,8 @@ export const chessWith = (games, login) => games.find((g) => isOpen(g) && (g.whi
 
 // ---------- jogos disponíveis (o xadrez e as damas usam as mesmas partidas, convites e janela) ----------
 export const GAMES = [
-  { id: 'chess', name: 'Xadrez' },
-  { id: 'checkers', name: 'Damas' },
+  { id: 'chess', name: 'Chess' },
+  { id: 'checkers', name: 'Checkers' },
   { id: 'fight', name: 'Luta' },
   { id: 'tetris', name: 'Tetris' },
 ];
@@ -102,9 +102,9 @@ function material(board) {
 }
 
 const REASON = {
-  checkmate: 'Xeque-mate', stalemate: 'Afogamento (empate)', resign: 'Desistência', agreement: 'Empate por acordo',
-  repetition: 'Empate por repetição de posição', fifty: 'Empate pela regra dos 50 lances', insufficient: 'Empate por material insuficiente',
-  ko: 'Nocaute', topout: 'Tabuleiro lotado', nomoves: 'Sem peças ou sem jogadas', twenty: 'Empate: 20 lances só com damas, sem captura',
+  checkmate: 'Checkmate', stalemate: 'Stalemate (draw)', resign: 'Resignation', agreement: 'Draw by agreement',
+  repetition: 'Draw by repetition', fifty: 'Draw by the 50-move rule', insufficient: 'Draw by insufficient material',
+  ko: 'Knockout', topout: 'Board full', nomoves: 'No pieces or no moves', twenty: 'Draw: 20 moves with only queens, no captures',
 };
 
 // Damas: o servidor manda o tabuleiro em 64 letras (fileira 8 primeiro; w/b peça, W/B dama) e a lista de jogadas
@@ -217,10 +217,10 @@ function Board({ game, me, busy, onMove }) {
       {promo && (
         <div className="chess-promo" onClick={() => setPromo(null)}>
           <div onClick={(e) => e.stopPropagation()}>
-            <b>Promover para</b>
+            <b>Promote to</b>
             <div>
               {['q', 'r', 'b', 'n'].map((t) => (
-                <button type="button" key={t} className={`piece ${myColor}`} title={{ q: 'Dama', r: 'Torre', b: 'Bispo', n: 'Cavalo' }[t]} onClick={() => { const m = promo; setPromo(null); setSel(null); onMove(m.from + m.to + t); }}>{glyph(t)}</button>
+                <button type="button" key={t} className={`piece ${myColor}`} title={{ q: 'Queen', r: 'Rook', b: 'Bishop', n: 'Knight' }[t]} onClick={() => { const m = promo; setPromo(null); setSel(null); onMove(m.from + m.to + t); }}>{glyph(t)}</button>
               ))}
             </div>
           </div>
@@ -265,15 +265,15 @@ function BoardGameWindow({ game, me, onClose }) {
     setBusy(true); setError('');
     try { chessStore.merge(await fn()); } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
-  const resign = () => window.confirm(`Desistir da partida contra ${peer}?`) && run(() => api.chessAnswer(game.id, 'resign'));
+  const resign = () => window.confirm(`Forfeit the match against ${peer}?`) && run(() => api.chessAnswer(game.id, 'resign'));
 
   // quem fica em cima é o adversário; a vantagem de material aparece junto de quem está na frente
   const myScore = iAmWhite ? mat.score : -mat.score;
   const result = (() => {
     if (game.status !== 'finished') return null;
     const draw = game.result === '1/2-1/2', iWon = (game.result === '1-0') === iAmWhite;
-    const head = draw ? 'Empate' : iWon ? 'Você venceu! 🎉' : `${peer} venceu`;
-    const why = game.reason === 'resign' ? (iWon ? `${peer} desistiu` : 'Você desistiu') : REASON[game.reason] ?? '';
+    const head = draw ? 'Draw' : iWon ? 'You won! 🎉' : `${peer} won`;
+    const why = game.reason === 'resign' ? (iWon ? `${peer} forfeited` : 'You forfeited') : REASON[game.reason] ?? '';
     return { head, why, cls: draw ? 'draw' : iWon ? 'won' : 'lost' };
   })();
   const pairs = [];
@@ -284,7 +284,7 @@ function BoardGameWindow({ game, me, onClose }) {
       <div className="chess-box">
         <header>
           <strong><span className="glyph"><GameIcon id={gm.id} /></span> {gm.name} · {me} × {peer}</strong>
-          <button type="button" className="link note-close" title="Fechar (a partida continua)" onClick={onClose}>✕</button>
+          <button type="button" className="link note-close" title="Close (the match goes on)" onClick={onClose}>✕</button>
         </header>
         <div className="chess-body">
           <div className="chess-main">
@@ -292,7 +292,7 @@ function BoardGameWindow({ game, me, onClose }) {
               {isCk ? <span className="chess-captured"><i className={`ck-disc ${iAmWhite ? 'b' : 'w'}`} /><small>{left[iAmWhite ? 'b' : 'w']} peças</small></span> : <Captured pieces={mat.lost[iAmWhite ? 'w' : 'b']} color={iAmWhite ? 'w' : 'b'} diff={-myScore} />}
             </div>
             {isCk && game.board ? <CheckersBoard game={game} me={me} busy={busy} onMove={(m) => run(() => api.chessMove(game.id, m))} />
-              : game.fen ? <Board game={game} me={me} busy={busy} onMove={(m) => run(() => api.chessMove(game.id, m))} /> : <div className="chess-board empty">Aguardando…</div>}
+              : game.fen ? <Board game={game} me={me} busy={busy} onMove={(m) => run(() => api.chessMove(game.id, m))} /> : <div className="chess-board empty">Waiting…</div>}
             <div className="chess-player"><span><i className={`dot ${iAmWhite ? 'w' : 'b'}`} />{me} (você)</span>
               {isCk ? <span className="chess-captured"><i className={`ck-disc ${iAmWhite ? 'w' : 'b'}`} /><small>{left[iAmWhite ? 'w' : 'b']} peças</small></span> : <Captured pieces={mat.lost[iAmWhite ? 'b' : 'w']} color={iAmWhite ? 'b' : 'w'} diff={myScore} />}
             </div>
@@ -302,12 +302,12 @@ function BoardGameWindow({ game, me, onClose }) {
               <div className={`chess-result ${result.cls}`}><b>{result.head}</b><span>{result.why}</span></div>
             ) : (
               <div className={`chess-turn${myTurn ? ' mine' : ''}`}>
-                {game.status === 'invited' ? 'Aguardando resposta ao convite…' : myTurn ? 'Sua vez' : `Vez de ${peer}`}
-                {active && game.check && <b> · Xeque!</b>}
+                {game.status === 'invited' ? 'Waiting for the invitation reply…' : myTurn ? 'Your turn' : `${peer}'s turn`}
+                {active && game.check && <b> · Check!</b>}
               </div>
             )}
             <div className="chess-moves" ref={listRef}>
-              {pairs.length === 0 && <small>Nenhum lance ainda. {iAmWhite ? 'Você joga de brancas.' : 'Você joga de pretas.'}</small>}
+              {pairs.length === 0 && <small>No moves yet. {iAmWhite ? 'You play white.' : 'You play black.'}</small>}
               {pairs.map(([a, b], i) => (
                 <div key={i}><span className="n">{i + 1}.</span><span className={i * 2 === game.moves.length - 1 ? 'cur' : ''}>{a}</span><span className={i * 2 + 1 === game.moves.length - 1 ? 'cur' : ''}>{b ?? ''}</span></div>
               ))}
@@ -318,16 +318,16 @@ function BoardGameWindow({ game, me, onClose }) {
                 {game.drawOffer && game.drawOffer !== me ? (
                   <>
                     <span>{peer} propõe empate</span>
-                    <button type="button" disabled={busy} onClick={() => run(() => api.chessDraw(game.id, 'accept'))}>Aceitar</button>
-                    <button type="button" className="secondary" disabled={busy} onClick={() => run(() => api.chessDraw(game.id, 'decline'))}>Recusar</button>
+                    <button type="button" disabled={busy} onClick={() => run(() => api.chessDraw(game.id, 'accept'))}>Accept</button>
+                    <button type="button" className="secondary" disabled={busy} onClick={() => run(() => api.chessDraw(game.id, 'decline'))}>Decline</button>
                   </>
                 ) : (
-                  <button type="button" className="secondary" disabled={busy || game.drawOffer === me} onClick={() => run(() => api.chessDraw(game.id, 'offer'))}>{game.drawOffer === me ? 'Empate proposto…' : 'Propor empate'}</button>
+                  <button type="button" className="secondary" disabled={busy || game.drawOffer === me} onClick={() => run(() => api.chessDraw(game.id, 'offer'))}>{game.drawOffer === me ? 'Draw offered…' : 'Offer a draw'}</button>
                 )}
-                <button type="button" className="secondary danger" disabled={busy} onClick={resign}>Desistir</button>
+                <button type="button" className="secondary danger" disabled={busy} onClick={resign}>Forfeit</button>
               </div>
             )}
-            {!active && <button type="button" onClick={onClose}>Fechar</button>}
+            {!active && <button type="button" onClick={onClose}>Close</button>}
           </aside>
         </div>
       </div>
@@ -344,15 +344,15 @@ export function GameInviteButton({ friend, onError }) {
   return (
     <div className="more-menu">
       <button
-        type="button" className={`link chess-btn${cur ? ' on' : ''}`} aria-label="Jogos"
-        title={cur ? (cur.status === 'active' ? `Abrir a partida de ${curGame.name.toLowerCase()}` : `Convite de ${curGame.name.toLowerCase()} enviado`) : 'Convidar para um jogo'}
+        type="button" className={`link chess-btn${cur ? ' on' : ''}`} aria-label="Games"
+        title={cur ? (cur.status === 'active' ? `Open the ${curGame.name.toLowerCase()} match` : `${curGame.name.toLowerCase()} invitation sent`) : 'Invite to a game'}
         onClick={() => (cur ? invite(cur.game) : setMenu((o) => !o))}
       ><JoystickIcon /></button>
       {menu && (
         <>
           <div className="more-backdrop" onClick={() => setMenu(false)} />
           <div className="more-list" onClick={() => setMenu(false)}>
-            {GAMES.map((g) => <button type="button" key={g.id} title={`Convida para uma partida de ${g.name.toLowerCase()} online`} onClick={() => invite(g.id)}><GameIcon id={g.id} /> Convidar para {g.name.toLowerCase()}</button>)}
+            {GAMES.map((g) => <button type="button" key={g.id} title={`Invite to an online ${g.name.toLowerCase()} match`} onClick={() => invite(g.id)}><GameIcon id={g.id} /> Convidar para {g.name.toLowerCase()}</button>)}
           </div>
         </>
       )}
@@ -381,31 +381,31 @@ export function ChessLayer({ me }) {
           <div key={g.id} className="chess-card invite">
             <span><GameIcon id={gameOf(g).id} /> <b>{peerOf(g, me)}</b> te convidou para uma partida de {gameOf(g).name.toLowerCase()}</span>
             <div>
-              <button type="button" onClick={() => act(async () => { const r = await api.chessAnswer(g.id, 'accept'); chessStore.open(g.id); return r; })}>Aceitar</button>
-              <button type="button" className="secondary" onClick={() => act(() => api.chessAnswer(g.id, 'decline'))}>Recusar</button>
+              <button type="button" onClick={() => act(async () => { const r = await api.chessAnswer(g.id, 'accept'); chessStore.open(g.id); return r; })}>Accept</button>
+              <button type="button" className="secondary" onClick={() => act(() => api.chessAnswer(g.id, 'decline'))}>Decline</button>
             </div>
           </div>
         ))}
         {outgoing.map((g) => (
           <div key={g.id} className="chess-card">
-            <span><GameIcon id={gameOf(g).id} /> Convite de {gameOf(g).name.toLowerCase()} enviado para <b>{peerOf(g, me)}</b>… aguardando</span>
-            <button type="button" className="secondary" onClick={() => act(() => api.chessAnswer(g.id, 'cancel'))}>Cancelar</button>
+            <span><GameIcon id={gameOf(g).id} /> {gameOf(g).name} invitation sent to <b>{peerOf(g, me)}</b>… waiting</span>
+            <button type="button" className="secondary" onClick={() => act(() => api.chessAnswer(g.id, 'cancel'))}>Cancel</button>
           </div>
         ))}
         {playing.map((g) => {
           const mine = g.turn === (g.white === me ? 'w' : 'b');
           return (
             <button type="button" key={g.id} className={`chess-card chip${mine ? ' mine' : ''}`} onClick={() => chessStore.open(g.id)}>
-              <GameIcon id={gameOf(g).id} /> {peerOf(g, me)} · {g.game === 'fight' || g.game === 'tetris' ? 'partida em andamento' : mine ? 'sua vez!' : 'aguardando o lance'}
+              <GameIcon id={gameOf(g).id} /> {peerOf(g, me)} · {g.game === 'fight' || g.game === 'tetris' ? 'match in progress' : mine ? 'your turn!' : 'waiting for the move'}
             </button>
           );
         })}
         {notices.map((g) => (
           <div key={g.id} className="chess-card">
             <button type="button" className="link" onClick={() => { chessStore.dismiss(g.id); chessStore.open(g.id); }}>
-              <GameIcon id={gameOf(g).id} /> {g.status === 'declined' ?`${peerOf(g, me)} recusou o convite` : `Partida com ${peerOf(g, me)} terminou · ver resultado`}
+              <GameIcon id={gameOf(g).id} /> {g.status === 'declined' ?`${peerOf(g, me)} declined the invitation` : `Match with ${peerOf(g, me)} ended · see result`}
             </button>
-            <button type="button" className="link" title="Dispensar" onClick={() => chessStore.dismiss(g.id)}>✕</button>
+            <button type="button" className="link" title="Dismiss" onClick={() => chessStore.dismiss(g.id)}>✕</button>
           </div>
         ))}
       </div>

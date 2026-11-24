@@ -15,11 +15,11 @@ export async function enablePush() {
 // Devolve '' se o push está ativo, ou o motivo de não estar (o aviso com o app fechado depende dele).
 export async function syncPush() {
   pushActive = false;
-  if (!('Notification' in window)) return 'Este navegador não suporta notificações.';
+  if (!('Notification' in window)) return 'This browser does not support notifications.';
   if (!supported) {
     return /iPhone|iPad/.test(navigator.userAgent)
-      ? 'No iPhone/iPad, instale o app na Tela de Início para receber avisos com ele fechado.'
-      : 'Este navegador não suporta avisos com o app fechado.';
+      ? 'On iPhone/iPad, install the app on the Home Screen to receive alerts while it is closed.'
+      : 'This browser does not support alerts while the app is closed.';
   }
   if (Notification.permission !== 'granted') return '';
   try {
@@ -37,7 +37,7 @@ export async function syncPush() {
     pushActive = true;
     return '';
   } catch (err) {
-    return `Não foi possível ativar avisos com o app fechado (${err?.message || err?.name || 'erro'}).`;
+    return `Could not enable alerts while the app is closed (${err?.message || err?.name || 'error'}).`;
   }
 }
 

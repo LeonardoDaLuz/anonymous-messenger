@@ -18,28 +18,28 @@ export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.no
 const emptyBlock = (type = 'text', extra = {}) => ({ id: newId(), type, text: '', ...extra });
 export const noteRoute = (id) => `note:${id}`;
 export const noteIdOf = (ch) => (typeof ch === 'string' && ch.startsWith('note:') ? ch.slice(5) : null);
-const UNTITLED = 'Sem título';
+const UNTITLED = 'Untitled';
 const fmtSize = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 const TYPES = [
-  { type: 'text', label: 'Texto', icon: '¶', hint: 'Parágrafo comum' },
-  { type: 'h1', label: 'Título 1', icon: 'H1', hint: '#' },
-  { type: 'h2', label: 'Título 2', icon: 'H2', hint: '##' },
-  { type: 'h3', label: 'Título 3', icon: 'H3', hint: '###' },
-  { type: 'h4', label: 'Título 4', icon: 'H4', hint: '####' },
-  { type: 'h5', label: 'Título 5', icon: 'H5', hint: '#####' },
-  { type: 'bullet', label: 'Lista', icon: '•', hint: '-' },
-  { type: 'number', label: 'Lista numerada', icon: '1.', hint: '1.' },
-  { type: 'todo', label: 'Tarefa', icon: '☐', hint: '[]' },
-  { type: 'quote', label: 'Citação', icon: '❝', hint: '>' },
-  { type: 'callout', label: 'Destaque', icon: '💡', hint: '!' },
-  { type: 'code', label: 'Código', icon: '</>', hint: '```' },
-  { type: 'table', label: 'Tabela', icon: '▦', hint: 'ou cole uma' },
-  { type: 'divider', label: 'Divisor', icon: '—', hint: '---' },
-  { type: 'image', label: 'Imagem', icon: '🖼', hint: 'ou cole um print' },
-  { type: 'video', label: 'Vídeo', icon: '🎬', hint: 'ou cole/arraste' },
-  { type: 'file', label: 'Arquivo', icon: '📎', hint: 'ou cole/arraste' },
-  { type: 'page', label: 'Página', icon: '📄', hint: 'Nota dentro desta' },
+  { type: 'text', label: 'Text', icon: '¶', hint: 'Plain paragraph' },
+  { type: 'h1', label: 'Heading 1', icon: 'H1', hint: '#' },
+  { type: 'h2', label: 'Heading 2', icon: 'H2', hint: '##' },
+  { type: 'h3', label: 'Heading 3', icon: 'H3', hint: '###' },
+  { type: 'h4', label: 'Heading 4', icon: 'H4', hint: '####' },
+  { type: 'h5', label: 'Heading 5', icon: 'H5', hint: '#####' },
+  { type: 'bullet', label: 'List', icon: '•', hint: '-' },
+  { type: 'number', label: 'Numbered list', icon: '1.', hint: '1.' },
+  { type: 'todo', label: 'Task', icon: '☐', hint: '[]' },
+  { type: 'quote', label: 'Quote', icon: '❝', hint: '>' },
+  { type: 'callout', label: 'Callout', icon: '💡', hint: '!' },
+  { type: 'code', label: 'Code', icon: '</>', hint: '```' },
+  { type: 'table', label: 'Table', icon: '▦', hint: 'or paste one' },
+  { type: 'divider', label: 'Divider', icon: '—', hint: '---' },
+  { type: 'image', label: 'Image', icon: '🖼', hint: 'or paste a screenshot' },
+  { type: 'video', label: 'Video', icon: '🎬', hint: 'or paste/drag' },
+  { type: 'file', label: 'File', icon: '📎', hint: 'or paste/drag' },
+  { type: 'page', label: 'Page', icon: '📄', hint: 'Note inside this one' },
 ];
 const TYPE_SET = new Set(TYPES.map((t) => t.type));
 const HEADINGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5']);
@@ -128,7 +128,7 @@ export function useNotes(sid, secret, ev) {
   return [notes, reload, setNotes];
 }
 
-export const titleOf = (n) => (n?.noKey ? '🔒 Chave diferente' : n?.title || UNTITLED);
+export const titleOf = (n) => (n?.noKey ? '🔒 Different key' : n?.title || UNTITLED);
 export const childrenOf = (notes, parent) => (notes ?? []).filter((n) => (n.parent ?? null) === parent).sort((a, b) => a.pos - b.pos);
 const isInside = (notes, id, ancestor) => { // id está dentro de ancestor (ou é ele)?
   const by = new Map((notes ?? []).map((n) => [n.id, n]));
@@ -212,9 +212,9 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError, vie
             {kids.length ? (isOpen ? '▾' : '▸') : '·'}
           </button>
           <span className="note-title">{n.folder ? '📁' : '📄'} {titleOf(n)}</span>
-          {viewers[n.id]?.length > 0 && <span className="note-viewers-dot" title={`Vendo agora: ${viewers[n.id].join(', ')}`}>👁 {viewers[n.id].length}</span>}
-          {n.locked && <span className="note-lock" title="Travada (só leitura)">🔒</span>}
-          <button type="button" className="note-add" title="Nova nota dentro desta" onClick={(e) => { e.stopPropagation(); toggle(n.id, true); onCreate(n.id); }}>+</button>
+          {viewers[n.id]?.length > 0 && <span className="note-viewers-dot" title={`Viewing now: ${viewers[n.id].join(', ')}`}>👁 {viewers[n.id].length}</span>}
+          {n.locked && <span className="note-lock" title="Locked (read-only)">🔒</span>}
+          <button type="button" className="note-add" title="New note inside this one" onClick={(e) => { e.stopPropagation(); toggle(n.id, true); onCreate(n.id); }}>+</button>
         </div>
         {isOpen && kids.length > 0 && <ul>{render(n.id, depth + 1)}</ul>}
       </li>
@@ -228,8 +228,8 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError, vie
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setHint(null); }}
       onDrop={(e) => drop(e, null)}
     >
-      {pages === null ? <p className="hint">Carregando…</p> : pages.length === 0 ? <p className="hint">Nenhuma nota ainda.</p> : <ul>{render(null, 0)}</ul>}
-      {pages?.length > 0 && <p className="notes-root-hint">Solte aqui para mover para a raiz</p>}
+      {pages === null ? <p className="hint">Loading…</p> : pages.length === 0 ? <p className="hint">No notes yet.</p> : <ul>{render(null, 0)}</ul>}
+      {pages?.length > 0 && <p className="notes-root-hint">Drop here to move to the root</p>}
     </div>
   );
 }
@@ -252,7 +252,7 @@ export function NotesSearch({ sid, onOpen }) {
   }, [q, sid]);
   return (
     <div className="notes-search">
-      <input type="search" value={q} placeholder="Pesquisar nas notas…" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setQ(''); }} />
+      <input type="search" value={q} placeholder="Search the notes…" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setQ(''); }} />
       {res && (
         <ul className="notes-search-res">
           {res.length === 0 && !busy && <li className="hint">Nada encontrado.</li>}
@@ -293,39 +293,39 @@ function NoteMedia({ sid, secret, b, onZoom }) {
   const auto = b.type === 'image' || (b.type === 'video' && b.size <= PLAY_LIMIT);
   const load = () => { setErr(''); mediaUrl(sid, secret, b).then(setUrl, (e) => setErr(e.message)); };
   useEffect(() => { if (auto && b.fid && !b.pending) load(); }, [b.fid, b.pending, secret]); // só depois que terminou de subir
-  if (b.pending) return <div className="nb-media nb-file-card">⏳ Enviando {b.name}… {b.progress ?? 0}%</div>;
-  if (err) return <div className="nb-media nb-file-card">⚠️ {err} <button type="button" className="link" onClick={load}>tentar de novo</button></div>;
+  if (b.pending) return <div className="nb-media nb-file-card">⏳ Uploading {b.name}… {b.progress ?? 0}%</div>;
+  if (err) return <div className="nb-media nb-file-card">⚠️ {err} <button type="button" className="link" onClick={load}>try again</button></div>;
   if (b.type === 'image') {
     return url
       ? <img className="nb-media" src={url} alt={b.name} onClick={() => onZoom(url)} />
-      : <div className="nb-media nb-placeholder" style={b.w && b.h ? { aspectRatio: `${b.w} / ${b.h}`, width: Math.min(b.w, 720) } : undefined}>Carregando imagem…</div>;
+      : <div className="nb-media nb-placeholder" style={b.w && b.h ? { aspectRatio: `${b.w} / ${b.h}`, width: Math.min(b.w, 720) } : undefined}>Loading image…</div>;
   }
   const download = async () => {
     try {
       const u = url ?? await mediaUrl(sid, secret, b);
-      const a = document.createElement('a'); a.href = u; a.download = b.name || 'arquivo'; document.body.appendChild(a); a.click(); a.remove();
+      const a = document.createElement('a'); a.href = u; a.download = b.name || 'file'; document.body.appendChild(a); a.click(); a.remove();
     } catch (e) { setErr(e.message); }
   };
   if (b.type === 'video' && auto) {
     return url
-      ? <div className="nb-video"><video className="nb-media" src={url} controls playsInline preload="metadata" /><button type="button" className="link" onClick={download}>⬇ Baixar vídeo</button></div>
-      : <div className="nb-media nb-placeholder">Carregando vídeo…</div>;
+      ? <div className="nb-video"><video className="nb-media" src={url} controls playsInline preload="metadata" /><button type="button" className="link" onClick={download}>⬇ Download video</button></div>
+      : <div className="nb-media nb-placeholder">Loading video…</div>;
   }
   return (
     <div className="nb-media nb-file-card">
-      <span>{b.type === 'video' ? '🎬' : '📎'} {b.name || 'arquivo'} · {fmtSize(b.size)}</span>
-      <button type="button" className="secondary" onClick={download}>⬇ Baixar</button>
+      <span>{b.type === 'video' ? '🎬' : '📎'} {b.name || 'file'} · {fmtSize(b.size)}</span>
+      <button type="button" className="secondary" onClick={download}>⬇ Download</button>
     </div>
   );
 }
 
 // anexo de uma nota .md: arquivo em assets/ servido pelo backend
 function DocMedia({ sid, noteId, b, onZoom }) {
-  if (b.pending) return <div className="nb-media nb-file-card">⏳ Enviando {b.name}… {b.progress ?? 0}%</div>;
+  if (b.pending) return <div className="nb-media nb-file-card">⏳ Uploading {b.name}… {b.progress ?? 0}%</div>;
   const url = api.docAssetUrl(sid, noteId, b.src);
   if (b.type === 'image') return <img className="nb-media" src={url} alt={b.name} loading="lazy" onClick={() => onZoom(url)} />;
-  if (b.type === 'video') return <div className="nb-video"><video className="nb-media" src={url} controls playsInline preload="metadata" /><a className="link" href={url} download={b.name}>⬇ Baixar vídeo</a></div>;
-  return <div className="nb-media nb-file-card"><span>📎 {b.name || 'arquivo'}{b.size ? ` · ${fmtSize(b.size)}` : ''}</span><a className="secondary" href={url} download={b.name}>⬇ Baixar</a></div>;
+  if (b.type === 'video') return <div className="nb-video"><video className="nb-media" src={url} controls playsInline preload="metadata" /><a className="link" href={url} download={b.name}>⬇ Download video</a></div>;
+  return <div className="nb-media nb-file-card"><span>📎 {b.name || 'file'}{b.size ? ` · ${fmtSize(b.size)}` : ''}</span><a className="secondary" href={url} download={b.name}>⬇ Download</a></div>;
 }
 
 // ---------- tabela ----------
@@ -347,7 +347,7 @@ function NoteTable({ b, ro, onChange, onRemove }) {
                     {ro || (cur !== `${r}:${c}` && hasInline(cell)) ? (
                       <div className="nb-cell-view" tabIndex={ro ? undefined : 0} onFocus={() => !ro && setCur(`${r}:${c}`)} onMouseDown={(e) => { if (ro || e.target.closest('a')) return; e.preventDefault(); setCur(`${r}:${c}`); }}><InlineMd text={cell} /></div>
                     ) : (
-                      <AutoText value={cell} autoFocus={cur === `${r}:${c}` && hasInline(cell)} onFocus={() => setCur(`${r}:${c}`)} onBlur={() => setCur((x) => (x === `${r}:${c}` ? null : x))} placeholder={r === 0 ? `Coluna ${c + 1}` : ''} onChange={(e) => set(r, c, e.target.value)}
+                      <AutoText value={cell} autoFocus={cur === `${r}:${c}` && hasInline(cell)} onFocus={() => setCur(`${r}:${c}`)} onBlur={() => setCur((x) => (x === `${r}:${c}` ? null : x))} placeholder={r === 0 ? `Column ${c + 1}` : ''} onChange={(e) => set(r, c, e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' && !e.shiftKey) { // Enter desce para a linha de baixo (cria uma no fim)
                             e.preventDefault();
@@ -367,10 +367,10 @@ function NoteTable({ b, ro, onChange, onRemove }) {
       {!ro && (
         <div className="nb-table-tools">
           <button type="button" className="link" onClick={() => onChange([...rows, Array(cols).fill('')])}>+ linha</button>
-          <button type="button" className="link" onClick={() => onChange(rows.map((row) => [...row, '']))}>+ coluna</button>
+          <button type="button" className="link" onClick={() => onChange(rows.map((row) => [...row, '']))}>+ column</button>
           <button type="button" className="link" disabled={rows.length < 2} onClick={() => onChange(rows.slice(0, -1))}>− linha</button>
-          <button type="button" className="link" disabled={cols < 2} onClick={() => onChange(rows.map((row) => row.slice(0, -1)))}>− coluna</button>
-          <button type="button" className="link danger" onClick={onRemove}>apagar tabela</button>
+          <button type="button" className="link" disabled={cols < 2} onClick={() => onChange(rows.map((row) => row.slice(0, -1)))}>− column</button>
+          <button type="button" className="link danger" onClick={onRemove}>delete table</button>
         </div>
       )}
     </div>
@@ -378,7 +378,7 @@ function NoteTable({ b, ro, onChange, onRemove }) {
 }
 
 // ---------- página da nota (editor de blocos) ----------
-const UNTITLED_RE = /^Sem título( \d+)?$/;
+const UNTITLED_RE = /^(Untitled|Sem título)( \d+)?$/;
 const cleanTitle = (t) => t.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').replace(/\.md$/i, '').trim().slice(0, 100).trim();
 
 export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Avatar, onOpen, onCreate, onDeleted, onRenamed, onBack, kind = 'note', route }) {
@@ -437,7 +437,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
       setState('ready');
       if (first && !t && !n.locked) wantTitle.current = true; // nota nova: já começa no título (focado depois do render)
     } catch (err) {
-      setState(/não encontrada/i.test(err.message) ? 'missing' : 'error');
+      setState(/not found/i.test(err.message) ? 'missing' : 'error');
     }
   }, [sid, noteId, secret, isDoc]);
   useEffect(() => { load(true); }, [load]);
@@ -462,22 +462,22 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
     const { title: t, blocks: bs } = latest.current;
     const b = bs.filter((x) => !x.pending).map(({ progress, ...x }) => x);
     const todos = b.filter((x) => x.type === 'todo'); // progresso do checklist (aparece no cartão do quadro)
-    setSaving('Salvando…');
+    setSaving('Saving…');
     try {
       if (isDoc) {
         const r = await api.saveDoc(sid, noteId, rawMd.current ?? blocksToMd(b, noteId, titleFor));
         setMeta({ by: me, ts: r.ts });
-        setSaving(dirty.current ? 'Salvando…' : 'Salvo');
+        setSaving(dirty.current ? 'Saving…' : 'Saved');
         return;
       }
       const head = await encryptText(JSON.stringify({ t, ...(todos.length && { ck: [todos.filter((x) => x.checked).length, todos.length] }) }), secret, salt, salt);
       const body = await encryptText(JSON.stringify({ v: 1, t, b }), secret, salt, salt);
       const r = await api.saveNote(sid, noteId, head, body);
       setMeta({ by: me, ts: r.ts });
-      setSaving(dirty.current ? 'Salvando…' : 'Salvo');
+      setSaving(dirty.current ? 'Saving…' : 'Saved');
     } catch (err) {
-      if (!/travada/i.test(err.message)) dirty.current = true;
-      setSaving(`Não salvou: ${err.message}`);
+      if (!/locked/i.test(err.message)) dirty.current = true;
+      setSaving(`Not saved: ${err.message}`);
     }
   };
 
@@ -488,17 +488,17 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
     await flush();
     const clean = cleanTitle(latest.current.title);
     if (!clean && UNTITLED_RE.test(fileTitle.current)) return;
-    const want = clean || 'Sem título';
+    const want = clean || 'Untitled';
     if (want === fileTitle.current) return;
     try {
       const r = await api.moveDoc(sid, noteId, { title: want });
       fileTitle.current = want;
       const bs = latest.current.blocks.filter((x) => !x.pending).map((x) => (x.type === 'page' && x.ref?.startsWith(`${noteId}/`) ? { ...x, ref: r.id + x.ref.slice(noteId.length) } : r.dirFrom && x.src?.startsWith(`${r.dirFrom}/`) ? { ...x, src: `${r.dirTo}/${x.src.slice(r.dirFrom.length + 1)}` } : x)); // filhas e anexos mudaram de caminho
       await api.saveDoc(sid, r.id, blocksToMd(bs, r.id, titleFor)).catch(() => {});
-      if (!silent) { setTitle(want === 'Sem título' ? '' : want); onRenamed?.(noteId, r.id); }
-    } catch (err) { setSaving(`Não renomeou: ${err.message}`); }
+      if (!silent) { setTitle(want === 'Untitled' ? '' : want); onRenamed?.(noteId, r.id); }
+    } catch (err) { setSaving(`Not renamed: ${err.message}`); }
   }, [sid, noteId, flush, isDoc]);
-  const touch = () => { dirty.current = true; setSaving('Editando…'); clearTimeout(timer.current); timer.current = setTimeout(flush, 800); };
+  const touch = () => { dirty.current = true; setSaving('Editing…'); clearTimeout(timer.current); timer.current = setTimeout(flush, 800); };
   useEffect(() => () => { flush(); commitTitle(true); }, [flush, commitTitle]); // saiu da nota: grava o que faltou
   useEffect(() => {
     const before = () => { if (dirty.current) flush(); };
@@ -548,7 +548,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
     const made = [];
     for (const file of files) {
       const type = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : 'file';
-      const name = file.name && file.name !== 'image.png' ? file.name : `${type === 'image' ? 'print' : 'arquivo'}-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}${type === 'image' ? `.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}` : ''}`;
+      const name = file.name && file.name !== 'image.png' ? file.name : `${type === 'image' ? 'print' : 'file'}-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}${type === 'image' ? `.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}` : ''}`;
       made.push([emptyBlock(type, { mime: file.type || 'application/octet-stream', size: file.size, name, pending: true, progress: 0 }), file]);
     }
     if (at) placeAt(at, made.map(([nb]) => nb)); else update((bs) => [...bs, ...made.map(([nb]) => nb)]);
@@ -559,20 +559,20 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
         touch();
       } catch (err) {
         setBlocks((bs) => bs.filter((x) => x.id !== nb.id));
-        setSaving(`Falha ao enviar ${nb.name}: ${err.message}`);
+        setSaving(`Failed to upload ${nb.name}: ${err.message}`);
       }
     }
   };
   const attach = async (files, at) => {
     if (ro || source !== null || !files.length) return;
-    if (sid === 'personal') { setSaving('Anexos não estão disponíveis na Todo List pessoal'); return; }
+    if (sid === 'personal') { setSaving('Attachments are not available in the personal Todo List'); return; }
     if (isDoc) return attachDoc(files, at);
     const salt2 = `server:${sid}`, key = await deriveKey(secret, salt2, salt2), conv = convApi({ server: sid });
     const made = [];
     for (const file of files) {
       const type = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : 'file';
       const fid = crypto.randomUUID();
-      const name = file.name && file.name !== 'image.png' ? file.name : `${type === 'image' ? 'print' : 'arquivo'}-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}${type === 'image' ? `.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}` : ''}`;
+      const name = file.name && file.name !== 'image.png' ? file.name : `${type === 'image' ? 'print' : 'file'}-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}${type === 'image' ? `.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}` : ''}`;
       const nb = emptyBlock(type, { fid, mime: file.type || 'application/octet-stream', size: file.size, name, ...(type === 'image' ? await imageSize(file) : {}), pending: true, progress: 0 });
       made.push([nb, file]);
     }
@@ -586,7 +586,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
         touch();
       } catch (err) {
         setBlocks((bs) => bs.filter((x) => x.id !== nb.id));
-        setSaving(`Falha ao enviar ${nb.name}: ${err.message}`);
+        setSaving(`Failed to upload ${nb.name}: ${err.message}`);
       }
     }
   };
@@ -787,11 +787,11 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
   const [mdCopied, setMdCopied] = useState(false);
   const copyMd = async () => { // copia o markdown (fonte) da nota como está agora no editor
     const md = rawMd.current ?? blocksToMd(latest.current.blocks.filter((x) => !x.pending), noteId, titleFor);
-    if (await copyText(md)) { setMdCopied(true); setTimeout(() => setMdCopied(false), 1800); } else setSaving('Não foi possível copiar');
+    if (await copyText(md)) { setMdCopied(true); setTimeout(() => setMdCopied(false), 1800); } else setSaving('Could not copy');
   };
   const del = async () => {
     const count = (notes ?? []).filter((n) => n.id !== noteId && isInside(notes, n.id, noteId)).length;
-    if (!window.confirm(`Apagar "${title || UNTITLED}"${count ? ` e ${count} nota(s) dentro dela` : ''}? Não dá para desfazer.`)) return;
+    if (!window.confirm(`Delete "${title || UNTITLED}"${count ? ` and ${count} note(s) inside it` : ''}? This cannot be undone.`)) return;
     try {
       clearTimeout(timer.current); dirty.current = false;
       if (isDoc) await api.deleteDoc(sid, noteId); else await api.deleteNote(sid, noteId);
@@ -803,36 +803,36 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
       if (!locked) await flush(); // grava o que faltou antes de travar
       const r = isDoc ? await api.lockDoc(sid, noteId, !locked) : await api.lockNote(sid, noteId, !locked);
       setLocked(r.locked); setEditing(null); setSlash(null);
-      setSaving(r.locked ? 'Travada: só leitura' : 'Destravada');
+      setSaving(r.locked ? 'Locked: read-only' : 'Unlocked');
     } catch (err) { setSaving(err.message); }
   };
 
   let num = 0;
   const header = (
     <header>
-      {isCard ? <button type="button" className="link note-close" title="Fechar" onClick={onBack}>✕</button> : <button type="button" className="link back" onClick={onBack}>←</button>}
+      {isCard ? <button type="button" className="link note-close" title="Close" onClick={onBack}>✕</button> : <button type="button" className="link back" onClick={onBack}>←</button>}
       <strong className="note-crumbs">
         <span>
           {crumbs.map((c) => <span key={c.id}>{c.folder ? titleOf(c) : <button type="button" className="link" onClick={() => onOpen(c.id)}>{titleOf(c)}</button>} / </span>)}
           {locked && '🔒 '}{title || UNTITLED}
         </span>
-        <small>{saving || (meta?.by ? `Editado por ${meta.by} · ${new Date(meta.ts).toLocaleString()}` : meta?.ts ? `Editado · ${new Date(meta.ts).toLocaleString()}` : '')}</small>
+        <small>{saving || (meta?.by ? `Edited by ${meta.by} · ${new Date(meta.ts).toLocaleString('en-US')}` : meta?.ts ? `Edited · ${new Date(meta.ts).toLocaleString('en-US')}` : '')}</small>
       </strong>
       {viewers.length > 0 && (
-        <div className="note-viewers" title={`Vendo agora: ${viewers.map((l) => (l === me ? `${l} (você)` : l)).join(', ')}`}>
+        <div className="note-viewers" title={`Viewing now: ${viewers.map((l) => (l === me ? `${l} (you)` : l)).join(', ')}`}>
           {viewers.slice(0, 6).map((l) => <span key={l} className={`note-viewer${l === me ? ' me' : ''}`}>{Avatar ? <Avatar login={l} size={26} /> : l[0]}</span>)}
           {viewers.length > 6 && <span className="note-viewer more">+{viewers.length - 6}</span>}
         </div>
       )}
       {state === 'ready' && (
         <>
-          <button type="button" className="secondary" title="Copiar o link desta página (colado no chat, abre direto aqui)" onClick={share}>{copied ? '✓ Copiado' : '🔗 Link'}</button>
-          {isDoc && <button type="button" className={`secondary${source !== null ? ' on' : ''}`} title={source !== null ? 'Voltar para o editor de blocos' : 'Editar direto em markdown (.md)'} onClick={toggleSource}>{source !== null ? '🧱 Blocos' : '📝 Fonte'}</button>}
-          {isDoc && <button type="button" className="secondary" title="Copiar o código-fonte (.md) desta nota" onClick={copyMd}>{mdCopied ? '✓ Copiado' : '📋 .md'}</button>}
-          <button type="button" className={`secondary note-lock-btn${locked ? ' on' : ''}`} title={locked ? 'Destravar para editar' : 'Travar: ninguém edita até destravar'} onClick={toggleLock}>
-            {locked ? '🔒 Travada' : '🔓 Travar'}
+          <button type="button" className="secondary" title="Copy this page link (pasted in the chat, it opens right here)" onClick={share}>{copied ? '✓ Copied' : '🔗 Link'}</button>
+          {isDoc && <button type="button" className={`secondary${source !== null ? ' on' : ''}`} title={source !== null ? 'Back to the block editor' : 'Edit directly in markdown (.md)'} onClick={toggleSource}>{source !== null ? '🧱 Blocks' : '📝 Source'}</button>}
+          {isDoc && <button type="button" className="secondary" title="Copy the source (.md) of this note" onClick={copyMd}>{mdCopied ? '✓ Copied' : '📋 .md'}</button>}
+          <button type="button" className={`secondary note-lock-btn${locked ? ' on' : ''}`} title={locked ? 'Unlock to edit' : 'Lock: nobody edits until it is unlocked'} onClick={toggleLock}>
+            {locked ? '🔒 Locked' : '🔓 Lock'}
           </button>
-          <button type="button" className="secondary danger" disabled={locked} onClick={del}>Apagar</button>
+          <button type="button" className="secondary danger" disabled={locked} onClick={del}>Delete</button>
         </>
       )}
     </header>
@@ -843,7 +843,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
       <section className="chat note-page">
         {header}
         <div className="note-scroll"><p className="note-empty">
-          {state === 'loading' ? 'Carregando…' : state === 'missing' ? 'Esta nota não existe mais.' : state === 'nokey' ? '🔒 Não foi possível abrir: a chave do servidor está diferente da usada nesta nota.' : 'Não foi possível abrir a nota.'}
+          {state === 'loading' ? 'Loading…' : state === 'missing' ? 'This note no longer exists.' : state === 'nokey' ? '🔒 Could not open: the server key is different from the one used in this note.' : 'Could not open the note.'}
         </p></div>
       </section>
     );
@@ -861,7 +861,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
         onDrop={(e) => { if (dragBlock.current !== null || !e.dataTransfer.files.length) return; e.preventDefault(); setFileDrop(false); attach([...e.dataTransfer.files], null); }}
       >
         <div className="note-doc">
-          {ro && <p className="note-ro-banner">🔒 Nota travada: só leitura. Clique em “Travada” no topo para editar.</p>}
+          {ro && <p className="note-ro-banner">🔒 Note locked: read-only. Click “Locked” at the top to edit.</p>}
           <AutoText
             inputRef={titleRef}
             className="note-title-input"
@@ -881,7 +881,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
               }
             }}
           />
-          {source !== null && <AutoText className="note-source" value={source} readOnly={ro} spellCheck={false} placeholder="Markdown da nota…" onChange={(e) => editSource(e.target.value)} />}
+          {source !== null && <AutoText className="note-source" value={source} readOnly={ro} spellCheck={false} placeholder="Note markdown…" onChange={(e) => editSource(e.target.value)} />}
           {source === null && <div className="note-blocks" onDragOver={(e) => dragBlock.current !== null && e.preventDefault()} onDrop={blockDrop}>
             {blocks.map((b, i) => {
               num = b.type === 'number' ? (blocks[i - 1]?.type === 'number' && (blocks[i - 1].indent ?? 0) === (b.indent ?? 0) ? num + 1 : 1) : 0;
@@ -898,9 +898,9 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
                 >
                   {!ro && (
                     <div className="nb-gutter">
-                      <button type="button" tabIndex={-1} title="Novo bloco abaixo (digite / para escolher o tipo)" onClick={() => insertAfter(b.id, emptyBlock(), 0)}>+</button>
+                      <button type="button" tabIndex={-1} title="New block below (type / to choose the type)" onClick={() => insertAfter(b.id, emptyBlock(), 0)}>+</button>
                       <span
-                        className="nb-handle" title="Arraste para mover" draggable
+                        className="nb-handle" title="Drag to move" draggable
                         onDragStart={(e) => { dragBlock.current = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', b.text); e.dataTransfer.setDragImage(e.currentTarget.parentElement.parentElement, 0, 0); }}
                         onDragEnd={() => { dragBlock.current = null; setDragOver(null); }}
                       >⋮⋮</span>
@@ -914,21 +914,21 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
                     <hr data-block={b.id} tabIndex={0} onKeyDown={delKey} />
                   ) : b.type === 'page' ? (
                     <button type="button" data-block={b.id} className="nb-pagelink" onClick={() => page && onOpen(page.id)} onKeyDown={delKey}>
-                      📄 {page ? titleOf(page) : 'Nota apagada'}
+                      📄 {page ? titleOf(page) : 'Note deleted'}
                     </button>
                   ) : b.type === 'table' ? (
                     <div data-table={b.id} className="nb-grow"><NoteTable b={b} ro={ro} onChange={(rows) => patch(b.id, { rows })} onRemove={() => remove(b.id)} /></div>
                   ) : MEDIA.has(b.type) ? (
                     <div data-block={b.id} tabIndex={0} className="nb-grow nb-media-wrap" onKeyDown={delKey}>
                       {isDoc ? <DocMedia sid={sid} noteId={noteId} b={b} onZoom={setZoom} /> : <NoteMedia sid={sid} secret={secret} b={b} onZoom={setZoom} />}
-                      {!ro && !b.pending && <button type="button" className="nb-media-del" title="Remover" onClick={() => remove(b.id)}>✕</button>}
+                      {!ro && !b.pending && <button type="button" className="nb-media-del" title="Remove" onClick={() => remove(b.id)}>✕</button>}
                     </div>
                   ) : showRaw ? (
                     <AutoText
                       data-block={b.id}
                       className="nb-text"
                       value={b.text}
-                      placeholder={editing === b.id ? (b.type === 'text' ? 'Digite / para comandos · Ctrl+B negrito' : label) : HEADINGS.has(b.type) ? label : ''}
+                      placeholder={editing === b.id ? (b.type === 'text' ? 'Type / for commands · Ctrl+B bold' : label) : HEADINGS.has(b.type) ? label : ''}
                       spellCheck={b.type !== 'code'}
                       onFocus={() => setEditing(b.id)}
                       onBlur={() => { setEditing((x) => (x === b.id ? null : x)); setTimeout(() => setSlash((sl) => (sl?.id === b.id ? null : sl)), 150); }}
@@ -958,11 +958,11 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
           </div>}
           {source === null && subpages.length > 0 && (
             <div className="note-sub">
-              <h4>Notas dentro desta</h4>
+              <h4>Notes inside this one</h4>
               {subpages.map((n) => <button type="button" key={n.id} className="nb-pagelink" onClick={() => onOpen(n.id)}>📄 {titleOf(n)}</button>)}
             </div>
           )}
-          {source === null && !ro && !isCard && <button type="button" className="link note-new-sub" onClick={() => addPage(null)}>+ Nova nota dentro desta</button>}
+          {source === null && !ro && !isCard && <button type="button" className="link note-new-sub" onClick={() => addPage(null)}>+ New note inside this one</button>}
         </div>
       </div>
       {zoom && <div className="lightbox" onClick={() => setZoom(null)}><img src={zoom} alt="" /></div>}

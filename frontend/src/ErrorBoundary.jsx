@@ -35,14 +35,14 @@ export default class ErrorBoundary extends Component {
     const text = `${shown?.stack || shown?.message || String(shown)}${error && this.state.info ? `\n\n${this.state.info}` : ''}`;
     return (
       <div style={box}>
-        <b>{error ? 'O app quebrou' : 'Erro não tratado'}</b>
+        <b>{error ? 'The app crashed' : 'Unhandled error'}</b>
         {'\n\n'}
         {text}
         {'\n\n'}
         {this.props.global === false
-          ? <button onClick={() => this.setState({ error: null, info: null })}>Tentar de novo</button>
-          : <button onClick={() => location.reload()}>Recarregar</button>}
-        {!error && <button onClick={() => this.setState({ late: null })}>Ignorar</button>}
+          ? <button onClick={() => this.setState({ error: null, info: null })}>Try again</button>
+          : <button onClick={() => location.reload()}>Reload</button>}
+        {!error && <button onClick={() => this.setState({ late: null })}>Dismiss</button>}
       </div>
     );
   }
