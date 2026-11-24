@@ -168,17 +168,12 @@ function SendStatus({ item }) {
       </small>
     );
   }
-  return <SendingLate since={item.createdAt} />;
+  return <SendingLate />;
 }
 // "Enviando…" só aparece se o envio passar de 3 segundos (antes disso a mensagem some do estado pendente sem piscar aviso)
-function SendingLate({ since = Date.now() }) {
-  const left = () => 3000 - (Date.now() - since);
-  const [on, setOn] = useState(() => left() <= 0);
-  useEffect(() => {
-    if (on) return undefined;
-    const t = setTimeout(() => setOn(true), Math.max(0, left()));
-    return () => clearTimeout(t);
-  }, [on]);
+function SendingLate() {
+  const [on, setOn] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setOn(true), 3000); return () => clearTimeout(t); }, []);
   return on ? <small className="send-status sending" role="status"><i className="reproc-spinner" /> Enviando…</small> : null;
 }
 
@@ -1271,8 +1266,7 @@ function Chat({
   const conv = convApi(server ? { server: server.id } : { friend });
   const queueSend = (data) => outbox.enqueue({ target: server ? { server: server.id } : { friend }, channel, data });
   const [saltA, saltB] = server ? [`server:${server.id}`, `server:${server.id}`] : [me, friend];
-  const sentPlain = useRef(new Map()); // texto que EU acabei de cifrar: a mensagem pendente já aparece legível, sem o "…" da decifragem
-  const encrypt = async (text) => { const d = await encryptText(text, secret, saltA, saltB); sentPlain.current.set(d, text); return d; };
+  const encrypt = (text) => encryptText(text, secret, saltA, saltB);
 
   useEffect(() => {
     let cancelled = false;
@@ -1920,10 +1914,9 @@ function Chat({
 
   const show = (m) => {
     if (!secret) return <em className="locked">🔒 {m.data.slice(0, 40)}…</em>;
-    const known = plain[m.id] === undefined && m.pending ? sentPlain.current.get(m.data) : plain[m.id];
-    if (known === undefined) return '…';
-    if (known == null) return <em className="locked">🔒 chave incorreta</em>;
-    const p = messageOf(known).body;
+    if (plain[m.id] === undefined) return '…';
+    if (plain[m.id] == null) return <em className="locked">🔒 chave incorreta</em>;
+    const p = messageOf(plain[m.id]).body;
     const media = mediaOf(p);
     if (media?.kind === 'live') return <LiveBlock media={media} m={m} me={me} server={server?.id} />;
     if (media?.kind === 'location') return <LocationCard media={media} />;
