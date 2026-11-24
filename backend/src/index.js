@@ -1335,6 +1335,20 @@ function serverCtx(req, res, next) {
   next();
 }
 
+// Todo List pessoal: o mesmo quadro/cartão do servidor, mas numa área só da conta (sid "personal" na URL). Só as rotas de notas aceitam isso.
+function noteCtx(req, res, next) {
+  if (req.params.sid !== 'personal') return serverCtx(req, res, next);
+  req.ctx = {
+    conv: `personal:${req.user.id}`,
+    friend: null,
+    server: { id: `personal:${req.user.id}`, owner_id: req.user.id },
+    isOwner: true,
+    canManage: true,
+    emit(event) { push(req.user.login, { ...event, server: 'personal' }); },
+  };
+  next();
+}
+
 // só o dono de verdade (apagar o servidor, definir admins)
 const strictOwner = (req, res, next) => (req.ctx.isOwner ? next() : res.status(403).json({ error: 'Só o dono do servidor pode fazer isso' }));
 const ownerOnly = (req, res, next) => {
@@ -1884,15 +1898,15 @@ function noteParentOk(sid, parent, kind = 'note') {
   return !!p && (kind === 'card' ? p.kind === 'board' : p.kind === 'note');
 }
 
-app.get('/api/servers/:sid/notes', auth, serverCtx, (req, res) => res.json(q.notesOf.all(req.ctx.server.id)));
+app.get('/api/servers/:sid/notes', auth, noteCtx, (req, res) => res.json(q.notesOf.all(req.ctx.server.id)));
 
-app.get('/api/servers/:sid/notes/:id', auth, serverCtx, (req, res) => {
+app.get('/api/servers/:sid/notes/:id', auth, noteCtx, (req, res) => {
   const note = q.noteById.get(req.params.id, req.ctx.server.id);
   if (!note) return res.status(404).json({ error: 'Nota não encontrada' });
   res.json(note);
 });
 
-app.post('/api/servers/:sid/notes', auth, serverCtx, limitNotes, (req, res) => {
+app.post('/api/servers/:sid/notes', auth, noteCtx, limitNotes, (req, res) => {
   const sid = req.ctx.server.id, parent = req.body?.parent ?? null, kind = req.body?.kind ?? 'note';
   const col = kind === 'card' ? req.body?.col : null;
   const head = noteStr(req.body?.head, MAX_NOTE_HEAD), body = noteStr(req.body?.body, MAX_NOTE_BODY);
@@ -1906,7 +1920,7 @@ app.post('/api/servers/:sid/notes', auth, serverCtx, limitNotes, (req, res) => {
   res.json({ id, parent, pos, kind, col, ts: now });
 });
 
-app.put('/api/servers/:sid/notes/:id', auth, serverCtx, limitNotes, (req, res) => {
+app.put('/api/servers/:sid/notes/:id', auth, noteCtx, limitNotes, (req, res) => {
   const sid = req.ctx.server.id;
   // sem body: troca só o head (ex.: renomear colunas do quadro)
   const head = noteStr(req.body?.head, MAX_NOTE_HEAD), body = req.body?.body === undefined ? undefined : noteStr(req.body?.body, MAX_NOTE_BODY);
@@ -1922,7 +1936,7 @@ app.put('/api/servers/:sid/notes/:id', auth, serverCtx, limitNotes, (req, res) =
 });
 
 // mover: novo pai (null = raiz) e posição entre as irmãs. Não deixa colocar uma nota dentro dela mesma ou de uma filha.
-app.patch('/api/servers/:sid/notes/:id', auth, serverCtx, limitNotes, (req, res) => {
+app.patch('/api/servers/:sid/notes/:id', auth, noteCtx, limitNotes, (req, res) => {
   const sid = req.ctx.server.id, id = req.params.id, parent = req.body?.parent ?? null, pos = req.body?.pos;
   const cur = q.noteParent.get(id, sid);
   if (!cur) return res.status(404).json({ error: 'Nota não encontrada' });
@@ -1968,7 +1982,7 @@ function setNoteView(user, ws, m) {
 app.get('/api/servers/:sid/note-viewers', auth, serverCtx, (req, res) => res.json(noteViewersOf(req.ctx.server.id)));
 
 // cadeado: qualquer membro trava (só leitura, ninguém salva nem apaga) ou destrava
-app.post('/api/servers/:sid/notes/:id/lock', auth, serverCtx, limitNotes, (req, res) => {
+app.post('/api/servers/:sid/notes/:id/lock', auth, noteCtx, limitNotes, (req, res) => {
   const sid = req.ctx.server.id, locked = req.body?.locked ? 1 : 0, now = Date.now();
   if (!q.lockNote.run(locked, req.user.id, now, req.params.id, sid).changes) return res.status(404).json({ error: 'Nota não encontrada' });
   req.ctx.emit({ type: 'notes', id: req.params.id, from: req.user.login });
@@ -1977,7 +1991,7 @@ app.post('/api/servers/:sid/notes/:id/lock', auth, serverCtx, limitNotes, (req, 
 
 // prints e vídeos da nota: sobem cifrados pela rota de arquivos do servidor e aqui ficam presos à nota
 // (não somem como envio pendente nem ao limpar um canal; saem junto quando a nota é apagada)
-app.post('/api/servers/:sid/notes/:id/files', auth, serverCtx, limitNotes, (req, res) => {
+app.post('/api/servers/:sid/notes/:id/files', auth, noteCtx, limitNotes, (req, res) => {
   const sid = req.ctx.server.id, fid = req.body?.fid;
   const note = q.noteParent.get(req.params.id, sid);
   if (!note) return res.status(404).json({ error: 'Nota não encontrada' });
@@ -1988,7 +2002,7 @@ app.post('/api/servers/:sid/notes/:id/files', auth, serverCtx, limitNotes, (req,
   res.json({});
 });
 
-app.delete('/api/servers/:sid/notes/:id', auth, serverCtx, limitNotes, (req, res) => {
+app.delete('/api/servers/:sid/notes/:id', auth, noteCtx, limitNotes, (req, res) => {
   const sid = req.ctx.server.id;
   const note = q.noteParent.get(req.params.id, sid);
   if (!note) return res.status(404).json({ error: 'Nota não encontrada' });
@@ -2047,26 +2061,6 @@ app.post('/api/claude/token', auth, rateLimit({ windowMs: MIN, max: 60, key: (re
   if (sid !== undefined && (typeof sid !== 'string' || !UUID_RE.test(sid) || !q.isMember.get(sid, req.user.id))) return res.status(403).json({ error: 'Servidor inválido' });
   const ttl = sid ? 3500 : CLAUDE_JWT_TTL; // o pedido pode demorar e o MCP usa este mesmo token
   res.json({ token: signJwt({ iss: 'anonymous-messenger', aud: 'claude-interceptor', sub: req.user.login, email, email_verified: true, iat, exp: iat + ttl, ...(sid && { notes_server: sid }) }), exp: iat + ttl });
-});
-
-// Todo List pessoal (lateral, abaixo dos amigos): uma lista por conta, sincronizada entre aparelhos.
-db.exec('CREATE TABLE IF NOT EXISTS personal_todos (user_id INTEGER PRIMARY KEY, items TEXT NOT NULL, updated_at INTEGER NOT NULL)');
-const limitTodos = rateLimit({ windowMs: MIN, max: 240, key: (req) => req.user.id });
-app.get('/api/todos', auth, limitTodos, (req, res) => {
-  const row = db.prepare('SELECT items FROM personal_todos WHERE user_id = ?').get(req.user.id);
-  let items = []; try { items = JSON.parse(row?.items ?? '[]'); } catch {}
-  res.json({ items });
-});
-app.put('/api/todos', auth, limitTodos, (req, res) => {
-  const items = req.body?.items;
-  if (!Array.isArray(items) || items.length > 500) return res.status(400).json({ error: 'Lista inválida (máx. 500 tarefas)' });
-  const clean = [];
-  for (const it of items) {
-    if (!it || typeof it.id !== 'string' || it.id.length > 64 || typeof it.text !== 'string' || it.text.length > 1000) return res.status(400).json({ error: 'Lista inválida' });
-    clean.push({ id: it.id, text: it.text, done: !!it.done });
-  }
-  db.prepare('INSERT INTO personal_todos (user_id, items, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET items = excluded.items, updated_at = excluded.updated_at').run(req.user.id, JSON.stringify(clean), Date.now());
-  res.json({});
 });
 
 // Fila de pedidos do chat com o Claude (Anon Builder): fica guardada aqui para sobreviver a fechar a janela/trocar de aparelho.

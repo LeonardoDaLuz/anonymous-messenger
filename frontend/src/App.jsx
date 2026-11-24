@@ -34,12 +34,11 @@ import { net, useNet } from './net.js';
 import { hasHevc, assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob, gifAvatarOk } from './avatar.js';
 import { typeIn } from './typewriter.js';
-import { PersonalTodo } from './Todo.jsx';
 import { NotesSearch, NotesTree, NotePage, copyText, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
 import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, TARS_ROUTE, TarsChat, claudeStore, tarsStoreFor, tarsAvailable, useClaude } from './Claude.jsx';
 import { fightBus } from './Fight.jsx';
 import { ChessLayer, GameInviteButton, GameIcon, GAMES, chessStore, chessWith, useChess } from './Chess.jsx';
-import { BoardsList, BoardPage, boardOf, boardRoute, DEFAULT_COLS } from './Board.jsx';
+import { BoardsList, BoardPage, boardOf, boardRoute, DEFAULT_COLS, TODO_KEY } from './Board.jsx';
 import { transcribingStore, trackTranscription } from './transcribe.js';
 import { useP2P, P2PPanel } from './p2p.jsx';
 
@@ -2665,7 +2664,7 @@ function Messenger({ me, guest, onLogout }) {
   const viewingSent = useRef(null);
   const sendViewing = useCallback(() => {
     const a = activeRef.current;
-    const t = a && a !== CLAUDE_KEY && !isServerKey(a) && a !== me && document.hasFocus() && document.visibilityState === 'visible' && !idleRef.current ? a : null;
+    const t = a && a !== CLAUDE_KEY && a !== TODO_KEY && !isServerKey(a) && a !== me && document.hasFocus() && document.visibilityState === 'visible' && !idleRef.current ? a : null;
     if (viewingSent.current === t) return;
     viewingSent.current = t;
     const ws = wsRef.current;
@@ -2791,7 +2790,7 @@ function Messenger({ me, guest, onLogout }) {
       setServerView((v) => (v && !sv.some((s) => s.id === v) ? null : v));
       setActive((a) => (isServerKey(a) && !sv.some((s) => serverKey(s.id) === a) ? null : a));
     }
-    setActive((a) => (a && a !== CLAUDE_KEY && !isServerKey(a) && !f.includes(a) ? null : a)); // a conversa com o Claude não é de um amigo da lista
+    setActive((a) => (a && a !== CLAUDE_KEY && a !== TODO_KEY && !isServerKey(a) && !f.includes(a) ? null : a)); // a conversa com o Claude não é de um amigo da lista
   }, [guest]);
 
   useEffect(() => {
@@ -3048,7 +3047,7 @@ function Messenger({ me, guest, onLogout }) {
     window.addEventListener('popstate', onHash);
     return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('popstate', onHash); };
   }, []);
-  useEffect(() => { if (active && active !== CLAUDE_KEY) loadChannels(active).catch(() => {}); }, [active, loadChannels]);
+  useEffect(() => { if (active && active !== CLAUDE_KEY && active !== TODO_KEY) loadChannels(active).catch(() => {}); }, [active, loadChannels]);
   useEffect(() => { if (viewKey) loadChannels(viewKey).catch(() => {}); }, [viewKey, loadChannels]);
 
   useEffect(() => { refresh().catch(() => {}); }, [refresh]);
@@ -3223,6 +3222,20 @@ function Messenger({ me, guest, onLogout }) {
   const notesSid = view?.id ?? activeServer?.id ?? null;
   const notesSecret = notesSid ? secrets[serverKey(notesSid)] || DEFAULT_SECRET : '';
   const [notes, reloadNotes, setNotes] = useNotes(notesSid, notesSecret, notesEv);
+  // Todo List pessoal: quadros e cartões só da conta, cifrados com a chave de "Minhas notas"
+  const personalSecret = secrets[me] || DEFAULT_SECRET;
+  const [pNotes, reloadPNotes, setPNotes] = useNotes('personal', personalSecret, notesEv);
+  const todoBoard = active === TODO_KEY ? boardOf(channelOf[TODO_KEY]) : null;
+  const openTodoRoute = (route) => { setChannelOf((c) => ({ ...c, [TODO_KEY]: route })); openChat(TODO_KEY, route); };
+  const [todoFolded, setTodoFolded] = useState(() => localStorage.getItem('todo-folded') === '1');
+  const toggleTodoFold = () => setTodoFolded((f) => { try { localStorage.setItem('todo-folded', f ? '0' : '1'); } catch {} return !f; });
+  const newPersonalBoard = async () => {
+    try {
+      const r = await createNote('personal', personalSecret, null, 'Novo quadro', { kind: 'board', headExtra: { cols: DEFAULT_COLS() } });
+      await reloadPNotes();
+      openTodoRoute(boardRoute(r.id));
+    } catch (err) { say(err.message, true); }
+  };
   const activeNote = activeServer ? noteIdOf(activeChannel) : null;
   const activeNoteRef = useRef(null);
   activeNoteRef.current = activeNote;
@@ -3661,7 +3674,11 @@ function Messenger({ me, guest, onLogout }) {
             </li>
           ))}
         </ul>
-        <PersonalTodo />
+        <h3 className="side-title">
+          <button type="button" className="side-fold" aria-expanded={!todoFolded} title={todoFolded ? 'Mostrar o Todo List' : 'Recolher o Todo List'} onClick={toggleTodoFold}>{todoFolded ? '▸' : '▾'} Todo List</button>
+          <button type="button" className="link" title="Novo quadro" onClick={newPersonalBoard}><PlusIcon /></button>
+        </h3>
+        {!todoFolded && <BoardsList notes={pNotes} activeId={todoBoard?.board ?? null} onOpen={(id) => openTodoRoute(boardRoute(id))} viewers={{}} />}
         {blocked.length > 0 && (
           <details className="blocked">
             <summary>Bloqueados ({blocked.length})</summary>
@@ -3676,7 +3693,29 @@ function Messenger({ me, guest, onLogout }) {
           </>
         )}
       </aside>
-      {active === CLAUDE_KEY ? (
+      {active === TODO_KEY ? (
+        todoBoard ? (
+          <ErrorBoundary global={false} key={`todo/${todoBoard.board}`}>
+            <BoardPage
+              key={`${todoBoard.board}|${personalSecret}`}
+              sid="personal"
+              boardId={todoBoard.board}
+              cardId={todoBoard.card}
+              secret={personalSecret}
+              me={me}
+              notes={pNotes}
+              setNotes={setPNotes}
+              ev={notesEv}
+              viewersByNote={{}}
+              Avatar={Avatar}
+              onOpenCard={(card) => openTodoRoute(boardRoute(todoBoard.board, card))}
+              onDeleted={() => { reloadPNotes().catch(() => {}); setActive(null); }}
+              onBack={() => setActive(null)}
+              onError={(m) => say(m, true)}
+            />
+          </ErrorBoundary>
+        ) : <section className="chat empty"><p>Escolha um quadro na Todo List ou crie um novo.</p></section>
+      ) : active === CLAUDE_KEY ? (
         claude.allowed ? <ClaudeChat onBack={() => setActive(null)} speak={!!behaviors[CLAUDE_KEY]?.speak} onSpeak={(v) => setBehavior(CLAUDE_KEY, { speak: v })} /> : <section className="chat empty">{claude.ready ? 'Você não tem acesso ao Claude' : 'Conectando ao Claude…'}</section>
       ) : activeServer && activeChannel === TARS_ROUTE && tarsOk ? (
         <ErrorBoundary global={false} key={`${active}/tars`}>

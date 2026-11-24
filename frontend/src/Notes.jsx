@@ -565,6 +565,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
   };
   const attach = async (files, at) => {
     if (ro || source !== null || !files.length) return;
+    if (sid === 'personal') { setSaving('Anexos não estão disponíveis na Todo List pessoal'); return; }
     if (isDoc) return attachDoc(files, at);
     const salt2 = `server:${sid}`, key = await deriveKey(secret, salt2, salt2), conv = convApi({ server: sid });
     const made = [];

@@ -7,6 +7,7 @@ import { NotePage, copyText, createNote, newId, shareUrl, titleOf } from './Note
 // Todo List do servidor, no estilo do Trello: quadros com colunas e cartões. O quadro é uma "nota" do tipo board
 // (título e colunas no head cifrado); cada cartão é uma nota do tipo card dentro dele (coluna e ordem ficam no
 // servidor, título e conteúdo cifrados). Abrir o cartão mostra o mesmo editor de blocos das notas.
+export const TODO_KEY = '@todo'; // a Todo List pessoal (lateral, abaixo dos amigos) é um "servidor" só da conta: sid "personal"
 export const boardRoute = (id, card) => `board:${id}${card ? `:${card}` : ''}`;
 export const boardOf = (ch) => {
   const m = typeof ch === 'string' && /^board:([^:]+)(?::(.+))?$/.exec(ch);
@@ -155,7 +156,7 @@ export function BoardPage({ sid, boardId, cardId, secret, me, notes, setNotes, e
             {viewers.slice(0, 6).map((l) => <span key={l} className={`note-viewer${l === me ? ' me' : ''}`}>{Avatar ? <Avatar login={l} size={26} /> : l[0]}</span>)}
           </div>
         )}
-        <button type="button" className="secondary" title="Copiar o link deste quadro" onClick={share}>{copied ? '✓ Copiado' : '🔗 Link'}</button>
+        {sid !== 'personal' && <button type="button" className="secondary" title="Copiar o link deste quadro" onClick={share}>{copied ? '✓ Copiado' : '🔗 Link'}</button>}
         <button type="button" className="secondary danger" onClick={delBoard}>Apagar</button>
       </header>
       <div className="board-scroll" onDragOver={(e) => drag.current?.kind === 'col' && e.preventDefault()} onDrop={colDropped}>
