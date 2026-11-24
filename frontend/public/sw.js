@@ -1,6 +1,6 @@
 // Cache só do "casco" do app, para ele abrir como app instalado.
 // Nada de /api nem /ws passa por aqui: mensagens e chaves nunca são cacheadas.
-const CACHE = 'shell-v10';
+const CACHE = 'shell-v11';
 const SHARE_CACHE = 'share-inbox'; // o que chegou pelo menu Compartilhar, até a página buscar
 const APP_BASE = new URL('./', self.location.href).pathname;
 
