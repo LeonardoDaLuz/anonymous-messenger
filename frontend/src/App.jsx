@@ -34,6 +34,7 @@ import { net, useNet } from './net.js';
 import { hasHevc, assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob, gifAvatarOk } from './avatar.js';
 import { typeIn } from './typewriter.js';
+import { startClockSync } from './clock.js';
 import { NotesSearch, NotesTree, NotePage, copyText, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
 import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, TARS_ROUTE, TarsChat, claudeStore, tarsStoreFor, tarsAvailable, useClaude } from './Claude.jsx';
 import { fightBus } from './Fight.jsx';
@@ -2514,6 +2515,7 @@ function Messenger({ me, guest, onLogout }) {
   const [online, setOnline] = useState(() => new Set());
   const [idle, setIdle] = useState(() => new Set()); // online mas parado (ausente)
   const wsRef = useRef(null);
+  useEffect(() => { startClockSync(); }, []); // mantém o relógio alinhado ao do servidor (horário das mensagens)
   useEffect(() => { outbox.start(me); return () => outbox.stop(); }, [me]); // retoma os envios que ficaram pendentes
   useEffect(() => () => readerStore.close(), []); // ao sair da conta o leitor não pode ficar aberto para o próximo login
   const [mobileLogins, setMobileLogins] = useState(() => new Set()); // amigos online só no celular

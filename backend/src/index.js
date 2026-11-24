@@ -958,6 +958,7 @@ app.post('/api/logout', (req, res) => {
   res.json({});
 });
 
+app.get('/api/time', rateLimit({ windowMs: MIN, max: 240, key: (req) => req.ip }), (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ now: Date.now() }); }); // relógio do servidor, para o navegador se alinhar
 app.get('/api/me', auth, (req, res) => res.json({ login: req.user.login, guest: !!req.user.guest, now: Date.now() })); // `now`: o navegador acerta o relógio dele por este
 
 // ---------- convite de conversa (usuário provisório, sem cadastro) ----------
