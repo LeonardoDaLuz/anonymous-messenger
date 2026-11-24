@@ -3236,6 +3236,15 @@ function Messenger({ me, guest, onLogout }) {
       openRoute(boardRoute(r.id));
     } catch (err) { say(err.message, true); }
   };
+  // seções da lateral do servidor que podem ser recolhidas (lembra por servidor)
+  const [folded, setFolded] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem('side-folded') || '[]')); } catch { return new Set(); } });
+  const isFolded = (k) => folded.has(`${view?.id}:${k}`);
+  const toggleFold = (k) => setFolded((cur) => {
+    const next = new Set(cur), key = `${view?.id}:${k}`;
+    if (next.has(key)) next.delete(key); else next.add(key);
+    try { localStorage.setItem('side-folded', JSON.stringify([...next])); } catch {}
+    return next;
+  });
   const zipPicker = useRef(null);
   const importZip = async (e) => {
     const f = e.target.files?.[0];
@@ -3553,7 +3562,7 @@ function Messenger({ me, guest, onLogout }) {
               )}
             </ul>
             <h3 className="side-title">
-              Notas
+              <button type="button" className="side-fold" aria-expanded={!isFolded('notes')} title={isFolded('notes') ? 'Mostrar as notas' : 'Recolher as notas'} onClick={() => toggleFold('notes')}>{isFolded('notes') ? '▸' : '▾'} Notas</button>
               <span className="side-actions">
                 <a className="link" title="Baixar todas as notas (.zip)" href={api.docsZipUrl(view.id)} download>⬇</a>
                 {canManageServer && <button type="button" className="link" title="Subir um .zip de notas (apaga todas as atuais)" onClick={() => zipPicker.current?.click()}>⬆</button>}
@@ -3561,13 +3570,17 @@ function Messenger({ me, guest, onLogout }) {
               </span>
               <input ref={zipPicker} type="file" accept=".zip,application/zip" hidden onChange={importZip} />
             </h3>
+            {!isFolded('notes') && (
+              <>
             <NotesSearch key={`s${view.id}`} sid={view.id} onOpen={openNote} />
             <NotesTree key={view.id} sid={view.id} notes={notes} activeId={active === viewKey ? noteIdOf(activeChannel) : null} onOpen={openNote} onCreate={(parent) => newNote(parent)} onError={(m) => say(m, true)} viewers={viewersByNote} />
+              </>
+            )}
             <h3 className="side-title">
-              Todo List
+              <button type="button" className="side-fold" aria-expanded={!isFolded('todo')} title={isFolded('todo') ? 'Mostrar o Todo List' : 'Recolher o Todo List'} onClick={() => toggleFold('todo')}>{isFolded('todo') ? '▸' : '▾'} Todo List</button>
               <button type="button" className="link" title="Novo quadro" onClick={newBoard}><PlusIcon /></button>
             </h3>
-            <BoardsList notes={notes} activeId={active === viewKey ? boardOf(activeChannel)?.board : null} onOpen={(id) => openRoute(boardRoute(id))} viewers={viewersByNote} />
+            {!isFolded('todo') && <BoardsList notes={notes} activeId={active === viewKey ? boardOf(activeChannel)?.board : null} onOpen={(id) => openRoute(boardRoute(id))} viewers={viewersByNote} />}
             <h3 className="side-title">Membros — {members.length}</h3>
             <ul>
               {members.map((m) => (

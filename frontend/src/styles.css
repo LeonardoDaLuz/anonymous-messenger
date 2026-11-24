@@ -1020,3 +1020,5 @@ small.status.busy { color: #e5484d; }
 .note-source { width: 100%; box-sizing: border-box; min-height: 60vh; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.5; padding: 10px; white-space: pre-wrap; resize: none; tab-size: 2; }
 .server-id { margin: 2px 8px 6px; font-size: 11px; opacity: .75; overflow-wrap: anywhere; }
 .server-id code { font-size: 11px; }
+.side-title button.side-fold { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; text-align: left; }
+.side-title button.side-fold:hover { opacity: .8; }
