@@ -1339,7 +1339,7 @@ function Chat({
     let changed = false;
     for (const m of msgs) {
       if (m.id in cur.map) continue;
-      cur.map[m.id] = await decryptText(m.data, secret, saltA, saltB);
+      cur.map[m.id] = sentPlain.current.has(m.data) ? sentPlain.current.get(m.data) : await decryptText(m.data, secret, saltA, saltB);
       changed = true;
     }
     if (changed && cache.current === cur) setPlain({ ...cur.map });
@@ -1545,7 +1545,10 @@ function Chat({
 
   const react = guard((id, emoji) => conv.react(id, emoji));
 
-  const partsOf = (m) => (typeof plain[m.id] === 'string' ? messageOf(plain[m.id]) : null); // { reply, body } ou null (sem chave)
+  // texto claro da mensagem; as que EU acabei de cifrar já são conhecidas (a pendente e a confirmada pelo servidor têm o mesmo conteúdo cifrado):
+  // assim o balão nasce pronto e não passa um quadro com "…" quando a pendente vira a mensagem de verdade
+  const plainOf = (m) => (plain[m.id] !== undefined ? plain[m.id] : sentPlain.current.get(m.data));
+  const partsOf = (m) => (typeof plainOf(m) === 'string' ? messageOf(plainOf(m)) : null); // { reply, body } ou null (sem chave)
   const canEdit = (m) => m.from === me && !!partsOf(m) && !mediaOf(partsOf(m).body);
   const canDelete = (m) => m.from === me || !server || canManage;
 
@@ -1920,7 +1923,7 @@ function Chat({
 
   const show = (m) => {
     if (!secret) return <em className="locked">🔒 {m.data.slice(0, 40)}…</em>;
-    const known = plain[m.id] === undefined && m.pending ? sentPlain.current.get(m.data) : plain[m.id];
+    const known = plainOf(m);
     if (known === undefined) return '…';
     if (known == null) return <em className="locked">🔒 chave incorreta</em>;
     const p = messageOf(known).body;
@@ -2199,7 +2202,7 @@ function Chat({
                     </div>
                   </div>
                 ) : (
-                  <div className="msg-body" data-type={typeIds.current.has(m.id) && plain[m.id] != null && !mediaOf(messageOf(plain[m.id]).body) ? '1' : undefined}>
+                  <div className="msg-body" data-type={typeIds.current.has(m.id) && plainOf(m) != null && !mediaOf(messageOf(plainOf(m)).body) ? '1' : undefined}>
                     {show(m)}
                     {m.edited && <small className="edited" title={stamp(m.edited)}>(editado)</small>}
                     {m.from === me && !server && (
