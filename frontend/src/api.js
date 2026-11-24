@@ -194,6 +194,8 @@ export const api = {
   linkNoteFile: (sid, id, fid) => request('POST', `/servers/${enc(sid)}/notes/${enc(id)}/files`, { fid }),
   readingGet: (fid) => request('GET', `/reading/${enc(fid)}`), // ponto de leitura do EPUB: { chapter, frac, ts } ou {}
   readingPut: (fid, pos, keepalive = false) => fetch(`${basePath}/api/reading/${enc(fid)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pos), keepalive }).then((r) => { if (!r.ok) throw new Error('Não foi possível salvar o ponto de leitura'); }),
+  todos: () => request('GET', '/todos'), // Todo List pessoal
+  saveTodos: (items) => request('PUT', '/todos', { items }),
   claudeQueue: () => request('GET', '/claude/queue'), // fila de pedidos do chat do Claude (guardada no servidor)
   saveClaudeQueue: (items, paused) => request('PUT', '/claude/queue', { items, paused }),
   claudeToken: (server) => request('POST', '/claude/token', server ? { server } : undefined), // JWT de 10 min para falar com o claude-interceptor

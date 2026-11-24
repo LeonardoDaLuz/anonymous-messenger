@@ -34,6 +34,7 @@ import { net, useNet } from './net.js';
 import { hasHevc, assertMediaFile, audioMessage, fileMime, fileType, hasPreview, isVideoMime, playMime, cryptoAvailable, decryptText, deriveKey, encryptText, fetchDecryptedBlob, gifToDataUrl, imageToDataUrl, makeThumb, mediaOf, messageOf, forwardBody, previewOf, decryptStream, uploadFile, withReply } from './crypto.js';
 import { avatarBlob, gifAvatarOk } from './avatar.js';
 import { typeIn } from './typewriter.js';
+import { PersonalTodo } from './Todo.jsx';
 import { NotesSearch, NotesTree, NotePage, copyText, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
 import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, TARS_ROUTE, TarsChat, claudeStore, tarsStoreFor, tarsAvailable, useClaude } from './Claude.jsx';
 import { fightBus } from './Fight.jsx';
@@ -168,7 +169,13 @@ function SendStatus({ item }) {
       </small>
     );
   }
-  return <small className="send-status sending" role="status"><i className="reproc-spinner" /> Enviando…</small>;
+  return <SendingLate />;
+}
+// "Enviando…" só aparece se o envio passar de 3 segundos (antes disso a mensagem some do estado pendente sem piscar aviso)
+function SendingLate() {
+  const [on, setOn] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setOn(true), 3000); return () => clearTimeout(t); }, []);
+  return on ? <small className="send-status sending" role="status"><i className="reproc-spinner" /> Enviando…</small> : null;
 }
 
 // Confirmação do que foi colado (Ctrl+V): mostra a imagem/vídeo antes de enviar. Enter envia, Esc cancela.
@@ -3654,6 +3661,7 @@ function Messenger({ me, guest, onLogout }) {
             </li>
           ))}
         </ul>
+        <PersonalTodo />
         {blocked.length > 0 && (
           <details className="blocked">
             <summary>Bloqueados ({blocked.length})</summary>

@@ -2049,6 +2049,26 @@ app.post('/api/claude/token', auth, rateLimit({ windowMs: MIN, max: 60, key: (re
   res.json({ token: signJwt({ iss: 'anonymous-messenger', aud: 'claude-interceptor', sub: req.user.login, email, email_verified: true, iat, exp: iat + ttl, ...(sid && { notes_server: sid }) }), exp: iat + ttl });
 });
 
+// Todo List pessoal (lateral, abaixo dos amigos): uma lista por conta, sincronizada entre aparelhos.
+db.exec('CREATE TABLE IF NOT EXISTS personal_todos (user_id INTEGER PRIMARY KEY, items TEXT NOT NULL, updated_at INTEGER NOT NULL)');
+const limitTodos = rateLimit({ windowMs: MIN, max: 240, key: (req) => req.user.id });
+app.get('/api/todos', auth, limitTodos, (req, res) => {
+  const row = db.prepare('SELECT items FROM personal_todos WHERE user_id = ?').get(req.user.id);
+  let items = []; try { items = JSON.parse(row?.items ?? '[]'); } catch {}
+  res.json({ items });
+});
+app.put('/api/todos', auth, limitTodos, (req, res) => {
+  const items = req.body?.items;
+  if (!Array.isArray(items) || items.length > 500) return res.status(400).json({ error: 'Lista inválida (máx. 500 tarefas)' });
+  const clean = [];
+  for (const it of items) {
+    if (!it || typeof it.id !== 'string' || it.id.length > 64 || typeof it.text !== 'string' || it.text.length > 1000) return res.status(400).json({ error: 'Lista inválida' });
+    clean.push({ id: it.id, text: it.text, done: !!it.done });
+  }
+  db.prepare('INSERT INTO personal_todos (user_id, items, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET items = excluded.items, updated_at = excluded.updated_at').run(req.user.id, JSON.stringify(clean), Date.now());
+  res.json({});
+});
+
 // Fila de pedidos do chat com o Claude (Anon Builder): fica guardada aqui para sobreviver a fechar a janela/trocar de aparelho.
 db.exec('CREATE TABLE IF NOT EXISTS claude_queue (user_id INTEGER PRIMARY KEY, items TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)');
 const limitClaudeQueue = rateLimit({ windowMs: MIN, max: 240, key: (req) => req.user.id });
