@@ -168,13 +168,7 @@ function SendStatus({ item }) {
       </small>
     );
   }
-  return <SendingLate />;
-}
-// "Enviando…" só aparece se o envio passar de 3 segundos (antes disso a mensagem some do estado pendente sem piscar aviso)
-function SendingLate() {
-  const [on, setOn] = useState(false);
-  useEffect(() => { const t = setTimeout(() => setOn(true), 3000); return () => clearTimeout(t); }, []);
-  return on ? <small className="send-status sending" role="status"><i className="reproc-spinner" /> Enviando…</small> : null;
+  return null; // enviando normalmente: nada a mostrar (só os avisos de espera e de falha aparecem)
 }
 
 // Confirmação do que foi colado (Ctrl+V): mostra a imagem/vídeo antes de enviar. Enter envia, Esc cancela.
