@@ -1,6 +1,6 @@
 // Cache só do "casco" do app, para ele abrir como app instalado.
 // Nada de /api nem /ws passa por aqui: mensagens e chaves nunca são cacheadas.
-const CACHE = 'shell-v11';
+const CACHE = 'shell-v12';
 const SHARE_CACHE = 'share-inbox'; // o que chegou pelo menu Compartilhar, até a página buscar
 const APP_BASE = new URL('./', self.location.href).pathname;
 
@@ -184,6 +184,17 @@ async function previewOfPush(p) {
 self.addEventListener('push', (e) => {
   let p = {};
   try { p = e.data.json(); } catch {}
+  // "lido em outro aparelho": fecha a notificação desta conversa aqui também
+  if (p.type === 'dismiss' && typeof p.tag === 'string') {
+    e.waitUntil((async () => {
+      const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const visible = wins.some((w) => w.visibilityState === 'visible');
+      // todo push precisa mostrar algo se o app não está visível: substitui a notificação (mesma tag) em silêncio e fecha em seguida
+      if (!visible) await self.registration.showNotification('Anonymous Messenger', { tag: p.tag, silent: true, renotify: false, icon: `${APP_BASE}icon-192.png`, badge: `${APP_BASE}badge-96.png` });
+      for (const n of await self.registration.getNotifications({ tag: p.tag })) n.close();
+    })());
+    return;
+  }
   e.waitUntil((async () => {
     // com o app aberto e em foco o próprio app já mostra a mensagem
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

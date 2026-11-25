@@ -661,7 +661,19 @@ function push(login, event) {
 
 // Web Push: avisa os aparelhos do usuário mesmo com o app fechado. O servidor não lê as mensagens
 // (são cifradas), então o aviso só diz quem escreveu; o service worker decide se mostra.
+// Notificações já enviadas por conversa (mesma "tag" que o service worker usa): quando a pessoa lê num aparelho, os outros fecham a deles.
+const pushedTags = new Map(); // "userId|tag" -> horário
+const msgTag = (p) => (p.server ? `msg:\u0001${p.server}:${p.channel || 'main'}` : `msg:${p.from}:${p.channel || 'main'}`);
+function dismissPush(userId, tag) {
+  const k = `${userId}|${tag}`;
+  if (!pushedTags.delete(k)) return; // nada foi notificado desde a última leitura
+  pushNotify(userId, { type: 'dismiss', tag }, { ttl: 120, urgency: 'high' });
+}
 function pushNotify(userId, payload, { ttl = 86400, urgency = 'normal' } = {}) {
+  if (payload.type === 'message') {
+    pushedTags.set(`${userId}|${msgTag(payload)}`, Date.now());
+    if (pushedTags.size > 5000) for (const [k, t] of pushedTags) { if (Date.now() - t > 24 * 3600_000) pushedTags.delete(k); }
+  }
   const body = JSON.stringify(payload);
   for (const s of q.pushSubsOf.all(userId)) {
     webpush
@@ -1544,6 +1556,7 @@ for (const [base, scope] of MESSAGE_SCOPES) {
     const seq = Math.min(asked, q.maxSeq.get(conv, channel).n ?? 0);
     if (seq > (q.readOf.get(conv, channel, req.user.id)?.seq ?? 0)) {
       q.upsertRead.run(conv, channel, req.user.id, seq);
+      dismissPush(req.user.id, msgTag(friend ? { from: friend.login, channel } : { server: req.ctx.server.id, channel })); // fecha a notificação nos outros aparelhos
       if (friend && friend.id !== req.user.id) push(friend.login, { type: 'read', with: req.user.login, channel, seq });
     }
     res.json({});
