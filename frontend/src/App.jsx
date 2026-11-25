@@ -115,6 +115,39 @@ function ForwardDialog({ friends, servers, me, labels, onCancel, onSend }) {
   );
 }
 
+// Opções do servidor (engrenagem ao lado do nome)
+function ServerSettingsDialog({ server, isOwner, onTemp, onCopyId, onClose }) {
+  useEffect(() => {
+    const key = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+  return (
+    <div className="share-overlay" onClick={onClose}>
+      <div className="share-box server-settings-box" role="dialog" aria-label="Server settings" onClick={(e) => e.stopPropagation()}>
+        <h3>Server settings · {server.name}</h3>
+        <div className="opt-group">
+          <label className="opt">
+            <input type="checkbox" checked={!!server.tempNotes} disabled={!isOwner} onChange={(e) => onTemp(e.target.checked)} />
+            <span>Temporary notes</span>
+          </label>
+          <small className="hint">
+            Notes are kept inside the backend container instead of the persistent volume, so they are lost whenever that container is rebuilt.
+            {!isOwner && ' Only the server owner can change this.'}
+          </small>
+        </div>
+        <div className="opt-group">
+          <span>Server ID</span>
+          <small className="hint"><code>{server.id}</code> <button type="button" className="link" onClick={onCopyId}>copy</button></small>
+        </div>
+        <div className="paste-actions">
+          <button type="button" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Escolha dos amigos que entram no servidor (sem precisar do e-mail deles)
 function AddMembersDialog({ friends, labels, members, onAdd, onCancel }) {
   const [q, setQ] = useState('');
@@ -3376,6 +3409,7 @@ function Messenger({ me, guest, onLogout }) {
   };
 
   const [addingMembers, setAddingMembers] = useState(false);
+  const [serverSettingsOpen, setServerSettingsOpen] = useState(false);
   const addMembers = async (logins) => {
     const failed = [];
     for (const login of logins) {
@@ -3492,6 +3526,18 @@ function Messenger({ me, guest, onLogout }) {
           }}
         />
       )}
+      {serverSettingsOpen && view && (
+        <ServerSettingsDialog
+          server={view}
+          isOwner={isOwner}
+          onTemp={async (on) => {
+            if (!window.confirm(on ? 'Make this server notes temporary? They will move into the backend container and be LOST whenever it is rebuilt.' : 'Move this server notes back to the persistent volume?')) return;
+            try { await api.setTempNotes(view.id, on); await refresh(); await reloadNotes(); say(on ? 'Notes are now temporary' : 'Notes are now persistent'); } catch (err) { say(err.message, true); }
+          }}
+          onCopyId={async () => { if (await copyText(view.id)) say('ID copied'); }}
+          onClose={() => setServerSettingsOpen(false)}
+        />
+      )}
       {addingMembers && view && (
         <AddMembersDialog friends={friends} labels={invLabels} members={members} onAdd={addMembers} onCancel={() => setAddingMembers(false)} />
       )}
@@ -3583,27 +3629,16 @@ function Messenger({ me, guest, onLogout }) {
                 <span className="server-icon" style={{ background: view.color }}><ServerGlyph s={view} /></span>
               )}
               <strong>{view.name}</strong>
+              {canManageServer && (
+                <button type="button" className="link settings-btn" title="Server settings" aria-label="Server settings" onClick={() => setServerSettingsOpen(true)}>
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" />
+                  </svg>
+                </button>
+              )}
               {canManageServer && view.iconV && <button type="button" className="link" title="Remove the icon photo" aria-label="Remove the icon photo" onClick={removeServerIcon}><Icon name="close" /></button>}
             </div>
-            {isOwner && (
-              <label className="temp-notes" title="Temporary notes are stored inside the backend container instead of the persistent volume. They are lost whenever that container is rebuilt.">
-                <input
-                  type="checkbox"
-                  checked={!!view.tempNotes}
-                  onChange={async (e) => {
-                    const on = e.target.checked;
-                    if (!window.confirm(on ? 'Make this server notes temporary? They will move into the backend container and be LOST whenever it is rebuilt.' : 'Move this server notes back to the persistent volume?')) return;
-                    try { await api.setTempNotes(view.id, on); await reloadNotes(); say(on ? 'Notes are now temporary' : 'Notes are now persistent'); } catch (err) { say(err.message, true); }
-                  }}
-                />{' '}Temporary notes
-              </label>
-            )}
-            {canManageServer && (
-              <p className="server-id" title="Server identifier">
-                ID: <code>{view.id}</code>{' '}
-                <button type="button" className="link" onClick={async () => { if (await copyText(view.id)) say('ID copiado'); }}>copy</button>
-              </p>
-            )}
             {info.text && <p className={info.error ? 'error' : 'ok'}>{info.text}</p>}
             <h3 className="side-title">
               Canais

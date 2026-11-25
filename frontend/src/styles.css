@@ -1038,3 +1038,8 @@ small.status.busy { color: #e5484d; }
 @media (hover: none) { .todo-list .todo-del { opacity: .6; } }
 .temp-notes { display: flex; align-items: center; gap: 6px; margin: 2px 8px 6px; font-size: 12px; opacity: .85; cursor: pointer; }
 .temp-notes input { margin: 0; padding: 0; }
+.server-settings-box { max-width: 420px; display: flex; flex-direction: column; gap: 12px; }
+.server-settings-box .opt-group { display: flex; flex-direction: column; gap: 4px; }
+.server-settings-box .opt { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.server-settings-box code { overflow-wrap: anywhere; font-size: 11px; }
+.server-head .settings-btn { margin-left: auto; }
