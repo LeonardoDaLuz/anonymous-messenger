@@ -874,6 +874,7 @@ function VoiceMessage({ media, pending }) {
   // clicar numa palavra leva o áudio ao começo dela (e toca, se estiver pausado)
   const seekTo = (i) => {
     const a = audio.current;
+    if (!a || !segRefs.current[i]) return;
     if (!lines.current) measure();
     const l = lines.current.find((x) => x.idx.includes(i));
     let t = words[i].start;
@@ -888,10 +889,15 @@ function VoiceMessage({ media, pending }) {
   useEffect(() => {
     if (!on || !media.segments) return;
     let raf;
-    const tick = () => { paintSegs(audio.current.currentTime); raf = requestAnimationFrame(tick); };
+    const tick = () => { const a = audio.current; if (!a) return; paintSegs(a.currentTime); raf = requestAnimationFrame(tick); }; // a mensagem pode ter sido apagada (elemento removido)
     tick();
     return () => cancelAnimationFrame(raf);
   }, [on, words, paintSegs]);
+  // mensagem apagada enquanto toca: para o áudio e solta a vez de tocar
+  useEffect(() => {
+    const a = audio.current;
+    return () => { try { a?.pause(); releaseManual(a); } catch {} };
+  }, []);
   const applySpeed = (a, v) => { if (a) { a.playbackRate = v; a.preservesPitch = true; } };
   const cycleSpeed = () => {
     const v = AUDIO_SPEEDS[(AUDIO_SPEEDS.indexOf(speed) + 1) % AUDIO_SPEEDS.length];
@@ -909,10 +915,12 @@ function VoiceMessage({ media, pending }) {
   const playNext = () => {
     setOn(false);
     // segue com o próximo áudio da mesma pessoa; só quando acabarem os dela passa para o de outra
+    const cur = audio.current;
+    if (!cur) return; // a mensagem foi apagada
     const all = [...document.querySelectorAll('.voice audio')];
     const author = (el) => el.closest('.msg')?.dataset.from;
-    const rest = all.slice(all.indexOf(audio.current) + 1);
-    const next = rest.find((el) => author(el) === author(audio.current)) || rest[0];
+    const rest = all.slice(all.indexOf(cur) + 1);
+    const next = rest.find((el) => author(el) === author(cur)) || rest[0];
     if (!next || quiet.on) return;
     next.playbackRate = next.closest('.voice')?.dataset.sound ? 1 : loadSpeed();
     next.preservesPitch = true;
@@ -921,6 +929,7 @@ function VoiceMessage({ media, pending }) {
   };
   const toggle = () => {
     const a = audio.current;
+    if (!a) return;
     if (!a.paused) return a.pause();
     if (quiet.on) return; // gravando: nada toca
     claimManual(a); // só um áudio por vez: para o que estiver tocando
@@ -951,9 +960,9 @@ function VoiceMessage({ media, pending }) {
         ref={audio}
         src={media.src}
         preload="metadata"
-        onPlay={() => { setOn(true); claimManual(audio.current); }}
-        onPause={() => { setOn(false); releaseManual(audio.current); }}
-        onEnded={() => { paintSegs(Infinity); playNext(); releaseManual(audio.current); }}
+        onPlay={(e) => { setOn(true); claimManual(e.currentTarget); }}
+        onPause={(e) => { setOn(false); releaseManual(e.currentTarget); }}
+        onEnded={(e) => { const el = e.currentTarget; paintSegs(Infinity); playNext(); releaseManual(el); }}
         onLoadedMetadata={(e) => {
           const d = e.target.duration; // gravações do navegador podem não informar (Infinity)
           if (!media.duration && Number.isFinite(d)) setDuration(Math.round(d));
