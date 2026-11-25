@@ -59,6 +59,7 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
   // notas temporárias: ficam dentro do sistema de arquivos do container do backend (somem se ele for recriado), em vez do volume
   const TEMP_ROOT = process.env.NOTES_TEMP_DIR || '/tmp/anon-temp-notes';
   fs.mkdirSync(TEMP_ROOT, { recursive: true });
+  try { spawn('rg', ['--version']).stdout.once('data', (d) => console.log(`notes: ${String(d).split('\n')[0]}; temp folder ${TEMP_ROOT}`)); } catch (e) { console.error('notes: ripgrep not available', e.message); }
   const serverDir = (sid) => path.join(isTemp(sid) ? TEMP_ROOT : ROOT, sid);
   // exportações do Notion: "Nome <32 hex>.md" e pasta "Nome <32 hex>". O hash fica no arquivo, mas não conta para o nome/hierarquia nem aparece na tela.
   const HASH_RE = / [0-9a-f]{32}$/i;
@@ -368,7 +369,7 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
       child.on('close', (code) => { clearTimeout(timer); resolve({ o, e, code, killed }); });
       child.on('error', (err) => { clearTimeout(timer); resolve({ o: '', e: err.message, code: 2, killed }); });
     });
-    if (out.code === 2 && !out.o) return res.status(400).json({ error: out.e.trim().split('\n')[0] || 'Search error' });
+    if (out.code === 2 && !out.o) { console.error(`[tars] grep failed: ${out.e.trim().slice(0, 200)}`); return res.status(400).json({ error: out.e.trim().split('\n')[0] || 'Search error' }); }
     const lines = out.o.split('\n').filter(Boolean).map((l) => (l.startsWith('./') ? l.slice(2) : l));
     const lim = int(a.head_limit, 200, 1, 2000);
     let text = lines.slice(0, lim).join('\n') + (lines.length > lim ? `\n… (${lines.length - lim} more lines; use head_limit or refine)` : '');

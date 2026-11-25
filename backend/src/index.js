@@ -1860,6 +1860,11 @@ app.delete('/api/servers/:sid', auth, serverCtx, strictOwner, (req, res) => {
 
 // ---------- notas do servidor ----------
 // Páginas de texto = arquivos .md (docs.js). A tabela `notes` ficou só para quadros e cartões (Todo List), cifrados.
+// diagnóstico do Tars: uma linha de log por chamada do MCP das notas (método, rota, status)
+app.use('/api/tars', (req, res, next) => {
+  res.on('finish', () => console.log(`[tars] ${req.method} ${req.originalUrl.split('?')[0]} -> ${res.statusCode}${req.viaTars ? '' : ' (sem auth)'}`));
+  next();
+});
 // JWT do Tars (claim notes_server = UM servidor): deixa o MCP das notas criar/editar/mover/apagar em nome da pessoa, só nesse servidor
 function verifyClaudeJwt(token) {
   if (CLAUDE_JWT_SECRET.length < 32) return null;
