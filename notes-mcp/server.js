@@ -284,7 +284,11 @@ async function handle(msg) {
   if (method === 'tools/list') return ok({ tools: TOOLS });
   if (method === 'tools/call') {
     // sem pasta no volume: o servidor pode usar notas temporárias (ficam no container do backend); então a leitura passa pelo backend
-    if (['grep', 'read', 'list'].includes(params?.name) && !fs.existsSync(ROOT_OF())) {
+    let useBackend = false;
+    if (['grep', 'read', 'list'].includes(params?.name)) {
+      try { useBackend = !!(await backend('GET', '/mode')).temp; } catch { useBackend = false; } // servidor com notas temporárias: o volume não tem os arquivos
+    }
+    if (['grep', 'read', 'list'].includes(params?.name) && (useBackend || !fs.existsSync(ROOT_OF()))) {
       try { return ok({ content: [{ type: 'text', text: await viaBackend(params.name, params.arguments ?? {}) }] }); } catch (err) { return ok({ isError: true, content: [{ type: 'text', text: `Erro: ${err.message}` }] }); }
     }
     if (!['create_note', 'tree'].includes(params?.name) && !fs.existsSync(ROOT_OF())) return ok({ content: [{ type: 'text', text: 'This server has no notes yet.' }] });

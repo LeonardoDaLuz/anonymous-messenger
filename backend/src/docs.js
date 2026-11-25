@@ -376,6 +376,9 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
     res.json({ text: (text || 'No results.') + (out.killed ? '\n(search interrupted by time)' : '') });
   });
 
+  // onde as notas deste servidor ficam: o notes-mcp usa isto para saber se lê o volume ou pergunta ao backend
+  both('get', '/mode', (req, res) => res.json({ temp: !!isTemp(req.ctx.server.id) }));
+
   both('get', '/search', limit, (req, res) => {
     const sid = req.ctx.server.id, raw = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
     if (raw.length < 2) return res.json([]);
