@@ -115,6 +115,41 @@ function ForwardDialog({ friends, servers, me, labels, onCancel, onSend }) {
   );
 }
 
+// Escolha dos amigos que entram no servidor (sem precisar do e-mail deles)
+function AddMembersDialog({ friends, labels, members, onAdd, onCancel }) {
+  const [q, setQ] = useState('');
+  const [picked, setPicked] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const items = friends.filter((f) => !members.includes(f)).map((f) => ({ key: f, name: labels[f] ? `${labels[f]} · ${f}` : f })).filter((i) => i.name.toLowerCase().includes(q.trim().toLowerCase()));
+  const toggle = (k) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
+  useEffect(() => {
+    const key = (e) => { if (e.key === 'Escape' && !busy) onCancel(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [busy]);
+  const go = async () => { setBusy(true); await onAdd(picked); setBusy(false); };
+  return (
+    <div className="share-overlay" onClick={() => !busy && onCancel()}>
+      <div className="share-box forward-box" role="dialog" aria-label="Add members" onClick={(e) => e.stopPropagation()}>
+        <h3>Add friends to the server</h3>
+        <input type="search" autoFocus placeholder="Search friends" value={q} onChange={(e) => setQ(e.target.value)} disabled={busy} />
+        <ul className="forward-list">
+          {items.map((i) => (
+            <li key={i.key} onClick={() => !busy && toggle(i.key)}>
+              <label><input type="checkbox" checked={picked.includes(i.key)} readOnly disabled={busy} /> <span>{i.name}</span></label>
+            </li>
+          ))}
+          {!items.length && <li className="share-what">{friends.some((f) => !members.includes(f)) ? 'Nothing found' : 'All your friends are already on this server'}</li>}
+        </ul>
+        <div className="paste-actions">
+          <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Cancel</button>
+          <button type="button" onClick={go} disabled={!picked.length || busy}>{busy ? 'Adding…' : `Add${picked.length ? ` (${picked.length})` : ''}`}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Níveis de reconhecimento do Whisper (escolhidos por conversa): mais preciso = mais lento (a transcrição roda em CPU).
 const WHISPER_LEVELS = [
   { id: 'normal', name: 'Fast (default)', info: 'The fastest; good for clear audio.' },
@@ -2496,7 +2531,6 @@ function Messenger({ me, guest, onLogout }) {
   const [servers, setServers] = useState([]);
   const [serverInfo, setServerInfo] = useState(null); // detalhes (membros) do servidor aberto
   const [creating, setCreating] = useState(false);
-  const [newMember, setNewMember] = useState('');
   const [newFriend, setNewFriend] = useState('');
   const [info, setInfo] = useState({ text: '', error: false });
   const [incoming, setIncoming] = useState(null);
@@ -3341,18 +3375,16 @@ function Messenger({ me, guest, onLogout }) {
     }
   };
 
-  const addMember = async (e) => {
-    e.preventDefault();
-    const email = newMember.trim();
-    if (!email) return;
-    try {
-      await api.addServerMember(view.id, email);
-      say('Friend added to the server');
-      setNewMember('');
-      await refresh();
-    } catch (err) {
-      say(err.message, true);
+  const [addingMembers, setAddingMembers] = useState(false);
+  const addMembers = async (logins) => {
+    const failed = [];
+    for (const login of logins) {
+      try { await api.addServerMemberByLogin(view.id, login); } catch (err) { failed.push(`${login} (${err.message})`); }
     }
+    await refresh();
+    if (failed.length) say(`Could not add: ${failed.join(', ')}`, true);
+    else say(logins.length > 1 ? `${logins.length} friends added to the server` : 'Friend added to the server');
+    if (!failed.length) setAddingMembers(false);
   };
 
   const removeMember = (login) => window.confirm(`Remove ${login} from the server ${view.name}?`) && act(() => api.removeServerMember(view.id, login), `${login} removido`);
@@ -3459,6 +3491,9 @@ function Messenger({ me, guest, onLogout }) {
             else say(`Message forwarded to ${keys.length} conversation${keys.length > 1 ? 's' : ''}`);
           }}
         />
+      )}
+      {addingMembers && view && (
+        <AddMembersDialog friends={friends} labels={invLabels} members={members} onAdd={addMembers} onCancel={() => setAddingMembers(false)} />
       )}
       {regOpen && <GuestRegisterModal onClose={() => setRegOpen(false)} />}
       {creating && <CreateServer onClose={() => setCreating(false)} onCreate={createServer} />}
@@ -3624,17 +3659,7 @@ function Messenger({ me, guest, onLogout }) {
               ))}
             </ul>
             {canManageServer && (
-              <form className="add-row" onSubmit={addMember}>
-                <input
-                  type="email"
-                  inputMode="email"
-                  autoCapitalize="none"
-                  placeholder="Invite a friend (their email)"
-                  value={newMember}
-                  onChange={(e) => setNewMember(e.target.value)}
-                />
-                <button type="submit" disabled={!newMember.trim()}>Add</button>
-              </form>
+              <button type="button" className="secondary" onClick={() => setAddingMembers(true)}>＋ Add members</button>
             )}
             <button type="button" className="secondary danger" onClick={isOwner ? deleteServer : leaveServer}>
               {isOwner ? 'Delete server' : 'Leave server'}
