@@ -1036,3 +1036,5 @@ small.status.busy { color: #e5484d; }
 .todo-list .todo-del { opacity: 0; font-size: 12px; padding: 0 2px; }
 .todo-list li:hover .todo-del, .todo-list li:focus-within .todo-del { opacity: .8; }
 @media (hover: none) { .todo-list .todo-del { opacity: .6; } }
+.temp-notes { display: flex; align-items: center; gap: 6px; margin: 2px 8px 6px; font-size: 12px; opacity: .85; cursor: pointer; }
+.temp-notes input { margin: 0; padding: 0; }

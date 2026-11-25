@@ -23,7 +23,7 @@ export function cleanName(v) {
   return s && s !== '.' && s !== '..' ? s : null;
 }
 
-export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, express, dataDir, db, UUIDOK = UUID_RE }) {
+export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, express, dataDir, db, isTemp = () => false, UUIDOK = UUID_RE }) {
   // NOTES_DIR (volume próprio, que o container de pesquisa monta só para leitura); sem ele, fica dentro do volume de dados
   const ROOT = process.env.NOTES_DIR || path.join(dataDir, 'notes');
   fs.mkdirSync(ROOT, { recursive: true });
@@ -55,7 +55,10 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
     app[method](`/api/servers/:sid/docs${suffix}`, auth, serverCtx, ...handlers);
     if (tarsAuth) app[method](`/api/tars/servers/:sid/docs${suffix}`, tarsAuth, serverCtx, ...handlers);
   };
-  const serverDir = (sid) => path.join(ROOT, sid);
+  // notas temporárias: ficam dentro do sistema de arquivos do container do backend (somem se ele for recriado), em vez do volume
+  const TEMP_ROOT = process.env.NOTES_TEMP_DIR || '/tmp/anon-temp-notes';
+  fs.mkdirSync(TEMP_ROOT, { recursive: true });
+  const serverDir = (sid) => path.join(isTemp(sid) ? TEMP_ROOT : ROOT, sid);
   // exportações do Notion: "Nome <32 hex>.md" e pasta "Nome <32 hex>". O hash fica no arquivo, mas não conta para o nome/hierarquia nem aparece na tela.
   const HASH_RE = / [0-9a-f]{32}$/i;
   const keyOf = (n) => n.replace(HASH_RE, '');
@@ -429,7 +432,7 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
         fs.mkdirSync(path.dirname(f), { recursive: true });
         fs.writeFileSync(f, data);
       }
-      fs.mkdirSync(ROOT, { recursive: true });
+      fs.mkdirSync(path.dirname(base), { recursive: true });
       const had = fs.existsSync(base);
       if (had) fs.renameSync(base, old);
       try { fs.renameSync(fresh, base); } catch (err) { if (had) fs.renameSync(old, base); throw err; }
@@ -445,9 +448,24 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
 
   // apaga os arquivos de um servidor que foi apagado
   return {
+    // muda onde as notas do servidor ficam (volume <-> container) levando os arquivos junto
+    setTemp(sid, enabled) {
+      if (typeof sid !== 'string' || !UUIDOK.test(sid)) return false;
+      const from = path.join(enabled ? ROOT : TEMP_ROOT, sid), to = path.join(enabled ? TEMP_ROOT : ROOT, sid);
+      try {
+        if (fs.existsSync(from)) {
+          fs.mkdirSync(path.dirname(to), { recursive: true });
+          fs.rmSync(to, { recursive: true, force: true });
+          fs.cpSync(from, to, { recursive: true });
+          fs.rmSync(from, { recursive: true, force: true });
+        }
+        return true;
+      } catch { return false; }
+    },
     wipe(sid) {
       if (typeof sid !== 'string' || !UUIDOK.test(sid)) return;
-      try { fs.rmSync(serverDir(sid), { recursive: true, force: true }); } catch {}
+      try { fs.rmSync(path.join(TEMP_ROOT, sid), { recursive: true, force: true }); } catch {}
+      try { fs.rmSync(path.join(ROOT, sid), { recursive: true, force: true }); } catch {}
       try { db.prepare('DELETE FROM doc_locks WHERE server_id = ?').run(sid); } catch {}
     },
   };

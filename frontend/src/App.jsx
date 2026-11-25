@@ -3550,6 +3550,19 @@ function Messenger({ me, guest, onLogout }) {
               <strong>{view.name}</strong>
               {canManageServer && view.iconV && <button type="button" className="link" title="Remove the icon photo" aria-label="Remove the icon photo" onClick={removeServerIcon}><Icon name="close" /></button>}
             </div>
+            {isOwner && (
+              <label className="temp-notes" title="Temporary notes are stored inside the backend container instead of the persistent volume. They are lost whenever that container is rebuilt.">
+                <input
+                  type="checkbox"
+                  checked={!!view.tempNotes}
+                  onChange={async (e) => {
+                    const on = e.target.checked;
+                    if (!window.confirm(on ? 'Make this server notes temporary? They will move into the backend container and be LOST whenever it is rebuilt.' : 'Move this server notes back to the persistent volume?')) return;
+                    try { await api.setTempNotes(view.id, on); await reloadNotes(); say(on ? 'Notes are now temporary' : 'Notes are now persistent'); } catch (err) { say(err.message, true); }
+                  }}
+                />{' '}Temporary notes
+              </label>
+            )}
             {canManageServer && (
               <p className="server-id" title="Server identifier">
                 ID: <code>{view.id}</code>{' '}

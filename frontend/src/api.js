@@ -163,6 +163,7 @@ export const api = {
   deleteDoc: (sid, id) => request('DELETE', `/servers/${enc(sid)}/docs?id=${enc(id)}`),
   lockDoc: (sid, id, locked) => request('POST', `/servers/${enc(sid)}/docs/lock`, { id, locked }),
   searchDocs: (sid, q) => request('GET', `/servers/${enc(sid)}/docs/search?q=${enc(q)}`),
+  setTempNotes: (sid, enabled) => request('PUT', `/servers/${enc(sid)}/temp-notes`, { enabled }),
   docsZipUrl: (sid) => `${basePath}/api/servers/${enc(sid)}/docs/zip`,
   uploadDocsZip: async (sid, file) => {
     const res = await fetch(`${basePath}/api/servers/${enc(sid)}/docs/zip`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });

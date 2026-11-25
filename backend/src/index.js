@@ -180,6 +180,7 @@ if (!db.prepare('PRAGMA table_info(servers)').all().some((c) => c.name === 'icon
   db.exec('ALTER TABLE servers ADD COLUMN icon_img BLOB'); // foto do ícone do servidor (JPEG ou GIF); sem foto usa o emoji/iniciais
   db.exec('ALTER TABLE servers ADD COLUMN icon_v INTEGER'); // versão (data do envio) para o navegador renovar o cache
 }
+try { db.exec('ALTER TABLE servers ADD COLUMN temp_notes INTEGER NOT NULL DEFAULT 0'); } catch {} // notas temporárias (ficam no container do backend)
 if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'email')) {
   db.exec('ALTER TABLE users ADD COLUMN email TEXT');
   db.exec('ALTER TABLE users ADD COLUMN email_verified_at INTEGER'); // null = ainda não confirmou
@@ -488,7 +489,7 @@ const q = {
   chessPurge: db.prepare("DELETE FROM chess_games WHERE (status NOT IN ('invited', 'active') AND updated_at < ?) OR (status = 'invited' AND updated_at < ?) OR (status = 'active' AND updated_at < ?)"),
   deleteServerMembers: db.prepare('DELETE FROM server_members WHERE server_id = ?'),
   serversOf: db.prepare(
-    `SELECT s.id, s.name, s.icon, s.color, s.icon_v AS iconV, m.is_admin AS admin, o.login AS owner
+    `SELECT s.id, s.name, s.icon, s.color, s.icon_v AS iconV, s.temp_notes AS tempNotes, m.is_admin AS admin, o.login AS owner
      FROM server_members m JOIN servers s ON s.id = m.server_id JOIN users o ON o.id = s.owner_id
      WHERE m.user_id = ? ORDER BY m.rowid`
   ),
@@ -1729,7 +1730,7 @@ const MAX_SERVER_MEMBERS = 100;
 const MAX_SERVER_NAME = 32;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
 
-const serverInfo = (s) => ({ id: s.id, name: s.name, icon: s.icon, color: s.color, owner: s.owner, iconV: s.iconV ?? s.icon_v ?? null, admin: !!s.admin });
+const serverInfo = (s) => ({ id: s.id, name: s.name, icon: s.icon, color: s.color, owner: s.owner, iconV: s.iconV ?? s.icon_v ?? null, admin: !!s.admin, tempNotes: !!(s.tempNotes ?? s.temp_notes) });
 const notifyServers = (logins) => {
   for (const login of new Set(logins)) push(login, { type: 'servers' });
 };
@@ -1883,7 +1884,17 @@ function tarsAuth(req, res, next) {
   req.viaTars = true;
   next();
 }
-const docs = registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, express, dataDir: path.dirname(DB_PATH), db });
+const docs = registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, express, dataDir: path.dirname(DB_PATH), db, isTemp: (sid) => !!q.serverById.get(sid)?.temp_notes });
+// notas temporárias (só o dono): as notas do servidor passam para uma pasta dentro do container do backend e somem se ele for recriado
+app.put('/api/servers/:sid/temp-notes', auth, serverCtx, strictOwner, rateLimit({ windowMs: MIN, max: 30, key: (req) => req.user.id }), (req, res) => {
+  const enabled = !!req.body?.enabled, server = req.ctx.server;
+  if (enabled === !!server.temp_notes) return res.json({ tempNotes: enabled });
+  if (!docs.setTemp(server.id, enabled)) return res.status(500).json({ error: 'Could not move the notes' });
+  db.prepare('UPDATE servers SET temp_notes = ? WHERE id = ?').run(enabled ? 1 : 0, server.id);
+  notifyServers(q.membersOf.all(server.id).map((m) => m.login));
+  req.ctx.emit({ type: 'docs', from: req.user.login, reset: true });
+  res.json({ tempNotes: enabled });
+});
 // Qualquer membro cria, edita, move e apaga. Apagar leva junto as notas de dentro. Quem mexe avisa os outros
 // pelo WebSocket ({type:'notes', id}); a edição simultânea fica com a última gravação.
 const MAX_NOTES = 1000, MAX_NOTE_HEAD = 4096, MAX_NOTE_BODY = 4 * 1024 * 1024;
