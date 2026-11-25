@@ -196,7 +196,7 @@ async function writeTool(name, a) {
   throw new Error('ferramenta desconhecida');
 }
 
-// leitura via backend (notas temporárias): grep vira busca por palavras (sem regex), read lê a nota, list mostra a hierarquia
+// leitura via backend (notas temporárias): grep roda no backend (ripgrep), read lê a nota, list mostra a hierarquia
 async function viaBackend(name, a) {
   if (name === 'read') {
     const id = noteId(a.path), md = await getMd(id), lines = md.split('\n');
@@ -209,9 +209,9 @@ async function viaBackend(name, a) {
     const out = nodes.filter((n) => (parent === null || under(n))).map((n) => `${n.folder ? '📁 ' : ''}${n.id}${n.folder ? '/' : ''}`);
     return cap(out.join('\n') || '(empty)');
   }
-  const r = await backend('GET', `/search?q=${encodeURIComponent(String(a.pattern ?? '').slice(0, 100))}`);
-  if (a.output_mode === 'files') return cap(r.map((x) => x.id).join('\n') || 'No results.');
-  return cap(r.map((x) => `${x.id}:\n${(x.snippets ?? []).map((s) => `  ${s}`).join('\n')}`).join('\n') || 'No results.');
+  // grep completo (regex, contexto, glob...) feito pelo backend com ripgrep, igual ao do volume
+  const r = await backend('POST', '/grep', a);
+  return cap(r.text ?? 'No results.');
 }
 
 async function callTool(name, a = {}) {

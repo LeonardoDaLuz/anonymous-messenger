@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { unzipSync, zipSync } from 'fflate';
 
 const MAX_DEPTH = 8, MAX_DOCS = 3000, MAX_DOC_BYTES = 4 * 1024 * 1024, MAX_ASSET_BYTES = 200 * 1024 * 1024, MAX_NAME = 100;
@@ -329,6 +330,50 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
 
   // ---------- pesquisa no conteúdo e nos títulos (sem acento, sem diferenciar maiúsculas) ----------
   const fold = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  // regex (ripgrep) nas notas do servidor, igual ao grep do notes-mcp: serve para notas temporárias, que o MCP não enxerga no volume
+  both('post', '/grep', limit, async (req, res) => {
+    const sid = req.ctx.server.id, a = req.body ?? {}, root = serverDir(sid);
+    if (typeof a.pattern !== 'string' || !a.pattern || a.pattern.length > 500) return res.status(400).json({ error: 'Invalid pattern' });
+    if (!fs.existsSync(root)) return res.json({ text: 'No results.' });
+    const realRoot = fs.realpathSync(root);
+    let target = realRoot;
+    if (a.path) {
+      try { target = fs.realpathSync(path.resolve(realRoot, String(a.path).replace(/^\/+/, ''))); } catch { return res.status(400).json({ error: 'Path outside the notes or missing' }); }
+      if (target !== realRoot && !target.startsWith(`${realRoot}${path.sep}`)) return res.status(400).json({ error: 'Path outside the notes or missing' });
+    }
+    const int = (v, d, lo, hi) => { const n = Number.isFinite(Number(v)) ? Math.trunc(Number(v)) : d; return Math.min(hi, Math.max(lo, n)); };
+    const mode = a.output_mode ?? 'content';
+    const args = ['--no-config', '--no-follow', '--color', 'never', '--max-filesize', '5M', '--max-columns', '400', '--max-columns-preview', '-g', '!.*'];
+    if (a.ignore_case !== false) args.push('-i');
+    if (a.multiline) args.push('-U', '--multiline-dotall');
+    if (a.fixed) args.push('-F');
+    if (typeof a.glob === 'string' && a.glob && a.glob.length < 200 && !/[\0\n]/.test(a.glob) && !a.glob.includes('..')) args.push('-g', a.glob);
+    if (mode === 'files') args.push('-l'); else if (mode === 'count') args.push('-c');
+    else {
+      args.push('-n', '--no-heading', '--with-filename');
+      const c = int(a.context, 0, 0, 20), b = int(a.before, c, 0, 20), f = int(a.after, c, 0, 20);
+      if (b) args.push('-B', String(b));
+      if (f) args.push('-A', String(f));
+    }
+    args.push('-e', a.pattern, '--', path.relative(realRoot, target) || '.');
+    const MAX = 150_000;
+    const out = await new Promise((resolve) => {
+      const child = spawn('rg', args, { cwd: realRoot, stdio: ['ignore', 'pipe', 'pipe'] });
+      let o = '', e = '', killed = false;
+      const timer = setTimeout(() => { killed = true; child.kill('SIGKILL'); }, 15_000);
+      child.stdout.on('data', (d) => { if (o.length < MAX * 2) o += d; else child.kill('SIGKILL'); });
+      child.stderr.on('data', (d) => { if (e.length < 2000) e += d; });
+      child.on('close', (code) => { clearTimeout(timer); resolve({ o, e, code, killed }); });
+      child.on('error', (err) => { clearTimeout(timer); resolve({ o: '', e: err.message, code: 2, killed }); });
+    });
+    if (out.code === 2 && !out.o) return res.status(400).json({ error: out.e.trim().split('\n')[0] || 'Search error' });
+    const lines = out.o.split('\n').filter(Boolean).map((l) => (l.startsWith('./') ? l.slice(2) : l));
+    const lim = int(a.head_limit, 200, 1, 2000);
+    let text = lines.slice(0, lim).join('\n') + (lines.length > lim ? `\n… (${lines.length - lim} more lines; use head_limit or refine)` : '');
+    if (Buffer.byteLength(text) > MAX) text = `${Buffer.from(text).subarray(0, MAX).toString('utf8')}\n… (cut: refine the search)`;
+    res.json({ text: (text || 'No results.') + (out.killed ? '\n(search interrupted by time)' : '') });
+  });
+
   both('get', '/search', limit, (req, res) => {
     const sid = req.ctx.server.id, raw = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
     if (raw.length < 2) return res.json([]);
