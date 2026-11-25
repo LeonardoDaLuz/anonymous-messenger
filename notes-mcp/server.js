@@ -130,6 +130,33 @@ const TOOLS = [
   },
 ];
 
+// Instruções do servidor: notas CLAUDE.md / AGENTS.md na raiz. Valem sempre para a IA (vão no `instructions` do MCP e na ferramenta `instructions`).
+TOOLS.unshift({
+  name: 'instructions',
+  description: 'READ FIRST, at the start of every request: returns the server rules written in the CLAUDE.md / AGENTS.md notes at the root. They are mandatory: follow them in everything you do (how to answer, where to write notes, formats, tone).',
+  inputSchema: { type: 'object', properties: {} },
+});
+const INSTR_FILE = /^(claude|agents)( [0-9a-f]{32})?\.md$/i;
+async function loadInstructions() {
+  let temp = false;
+  try { temp = !!(await backend('GET', '/mode')).temp; } catch {}
+  const parts = [];
+  if (!temp && fs.existsSync(ROOT_OF())) {
+    const root = realRoot();
+    const names = fs.readdirSync(root).filter((n) => INSTR_FILE.test(n)).sort((a, b) => a.localeCompare(b));
+    for (const n of names) {
+      const p = path.join(root, n);
+      if (fs.lstatSync(p).isFile()) parts.push(`# ${n}\n${fs.readFileSync(p, 'utf8')}`);
+    }
+  } else {
+    try {
+      const nodes = await backend('GET', '');
+      for (const n of nodes.filter((x) => !x.parent && !x.folder && /^(claude|agents)$/i.test(x.title))) parts.push(`# ${n.title}.md\n${await getMd(n.id)}`);
+    } catch {}
+  }
+  return parts.join('\n\n').slice(0, 40_000);
+}
+
 const int = (v, d, lo, hi) => { const n = Number.isFinite(Number(v)) ? Math.trunc(Number(v)) : d; return Math.min(hi, Math.max(lo, n)); };
 
 // ---------- escrita: tudo passa pelo backend ----------
@@ -268,6 +295,7 @@ async function callTool(name, a = {}) {
     walk(dir, 0);
     return cap(out.join('\n') || '(vazio)') + (out.length >= 500 ? '\n… (lista cortada em 500 itens)' : '');
   }
+  if (name === 'instructions') return (await loadInstructions()) || 'There is no CLAUDE.md or AGENTS.md note at the root of this server: use the default behavior.';
   if (['tree', 'create_note', 'write_note', 'append_note', 'edit_note', 'move_note', 'delete_note'].includes(name)) return writeTool(name, a);
   throw new Error(`ferramenta desconhecida: ${name}`);
 }
@@ -278,7 +306,8 @@ async function handle(msg) {
   const ok = (result) => ({ jsonrpc: '2.0', id, result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
   if (method === 'initialize') {
-    return ok({ protocolVersion: params?.protocolVersion || '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'notas', version: '1.0.0' }, instructions: 'Pesquisa somente-leitura nas notas (.md) de um servidor do Anonymous Messenger: use grep para achar, read para ler trechos e list para ver a estrutura. Nomes de arquivo podem ter um hash do Notion no fim; ele não faz parte do título.' });
+    const ins = await loadInstructions().catch(() => '');
+    return ok({ protocolVersion: params?.protocolVersion || '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'notas', version: '1.0.0' }, instructions: 'Pesquisa somente-leitura nas notas (.md) de um servidor do Anonymous Messenger: use grep para achar, read para ler trechos e list para ver a estrutura. Nomes de arquivo podem ter um hash do Notion no fim; ele não faz parte do título.' + (ins ? `\n\nThis server has instruction notes (CLAUDE.md / AGENTS.md). They are MANDATORY: follow them in everything you do, with priority over your defaults. If the text below is cut, call the \`instructions\` tool.\n\n${ins.slice(0, 6000)}` : '') });
   }
   if (method === 'ping') return ok({});
   if (method === 'tools/list') return ok({ tools: TOOLS });
@@ -291,7 +320,7 @@ async function handle(msg) {
     if (['grep', 'read', 'list'].includes(params?.name) && (useBackend || !fs.existsSync(ROOT_OF()))) {
       try { return ok({ content: [{ type: 'text', text: await viaBackend(params.name, params.arguments ?? {}) }] }); } catch (err) { return ok({ isError: true, content: [{ type: 'text', text: `Erro: ${err.message}` }] }); }
     }
-    if (!['create_note', 'tree'].includes(params?.name) && !fs.existsSync(ROOT_OF())) return ok({ content: [{ type: 'text', text: 'This server has no notes yet.' }] });
+    if (!['create_note', 'tree', 'instructions'].includes(params?.name) && !fs.existsSync(ROOT_OF())) return ok({ content: [{ type: 'text', text: 'This server has no notes yet.' }] });
     try { return ok({ content: [{ type: 'text', text: await callTool(params?.name, params?.arguments) }] }); } catch (err) { return ok({ isError: true, content: [{ type: 'text', text: `Erro: ${err.message}` }] }); }
   }
   if (id === undefined) return null; // notificação
