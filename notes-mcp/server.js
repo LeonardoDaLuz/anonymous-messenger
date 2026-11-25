@@ -245,7 +245,7 @@ async function callTool(name, a = {}) {
     let p = safe(a.path);
     if ((!p || !fs.statSync(p).isFile()) && typeof a.path === 'string') p = safe(`${a.path}.md`); // "Pai" = Pai.md
     if (!p || !fs.statSync(p).isFile()) throw new Error('arquivo não encontrado');
-    if (fs.statSync(p).size > 20 * 1024 * 1024) throw new Error('arquivo grande demais');
+    if (fs.statSync(p).size > 64 * 1024 * 1024) throw new Error('file too large');
     const buf = fs.readFileSync(p);
     if (buf.subarray(0, 4000).includes(0)) throw new Error('arquivo binário');
     const lines = buf.toString('utf8').split('\n');

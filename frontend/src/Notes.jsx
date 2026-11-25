@@ -385,6 +385,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
   const isCard = kind === 'card';
   const isDoc = kind === 'note'; // página = arquivo .md no servidor
   const salt = `server:${sid}`;
+  const [errMsg, setErrMsg] = useState('');
   const [state, setState] = useState('loading'); // loading | ready | missing | nokey | error
   const [title, setTitle] = useState('');
   const [blocks, setBlocks] = useState([]);
@@ -437,6 +438,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
       setState('ready');
       if (first && !t && !n.locked) wantTitle.current = true; // nota nova: já começa no título (focado depois do render)
     } catch (err) {
+      setErrMsg(err.message || '');
       setState(/not found/i.test(err.message) ? 'missing' : 'error');
     }
   }, [sid, noteId, secret, isDoc]);
@@ -843,7 +845,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
       <section className="chat note-page">
         {header}
         <div className="note-scroll"><p className="note-empty">
-          {state === 'loading' ? 'Loading…' : state === 'missing' ? 'This note no longer exists.' : state === 'nokey' ? '🔒 Could not open: the server key is different from the one used in this note.' : 'Could not open the note.'}
+          {state === 'loading' ? 'Loading…' : state === 'missing' ? 'This note no longer exists.' : state === 'nokey' ? '🔒 Could not open: the server key is different from the one used in this note.' : (errMsg || 'Could not open the note.')}
         </p></div>
       </section>
     );

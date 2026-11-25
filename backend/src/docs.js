@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { unzipSync, zipSync } from 'fflate';
 
-const MAX_DEPTH = 8, MAX_DOCS = 3000, MAX_DOC_BYTES = 4 * 1024 * 1024, MAX_ASSET_BYTES = 200 * 1024 * 1024, MAX_NAME = 100;
+const MAX_DEPTH = 8, MAX_DOCS = 3000, MAX_DOC_BYTES = 4 * 1024 * 1024, MAX_IMPORT_MD = 64 * 1024 * 1024, MAX_OPEN_BYTES = 8 * 1024 * 1024, MAX_ASSET_BYTES = 200 * 1024 * 1024, MAX_NAME = 100;
 const ASSETS = 'assets';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const INLINE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'mp4', 'webm', 'mov', 'm4v', 'ogv']);
@@ -158,6 +158,8 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
     try {
       const st = fs.statSync(f);
       if (!st.isFile()) return noDoc(res);
+      // notas enormes (importadas por zip) existem e podem ser pesquisadas, mas não abrem no editor
+      if (st.size > MAX_OPEN_BYTES) return res.status(413).json({ error: `This note is too large to open in the editor (${(st.size / 1024 / 1024).toFixed(1)} MB). Search it with Tars or edit the .md outside the app.` });
       res.json({ id: req.query.id, title: keyOf(ps.at(-1)), md: fs.readFileSync(f, 'utf8'), ts: Math.round(st.mtimeMs), locked: isLocked(sid, req.query.id) });
     } catch { noDoc(res); }
   });
@@ -460,7 +462,7 @@ export function registerDocs({ app, auth, tarsAuth, serverCtx, rateLimit, MIN, e
       }
       const ps = [...segs.slice(0, -1), segs.at(-1).replace(/\.md$/i, '')].map((x) => x.trim()); // "nome .md" vira "nome" (sem espaço sobrando)
       if (ps.length > MAX_DEPTH || ps.some((x) => !validName(x)) || ps[0].toLowerCase() === ASSETS) return res.status(400).json({ error: `Invalid name or folder in the zip: ${name.slice(0, 80)}` });
-      if (data.length > MAX_DOC_BYTES) return res.status(400).json({ error: `Note too large: ${name.slice(0, 80)}` });
+      if (data.length > MAX_IMPORT_MD) return res.status(400).json({ error: `Note too large (max ${MAX_IMPORT_MD / 1024 / 1024} MB): ${name.slice(0, 80)}` });
       plan.push([ps, data]);
     }
     if (!plan.some(([ps, , raw]) => !raw && ps[0] !== ASSETS)) return res.status(400).json({ error: 'The zip has no .md file' });
