@@ -274,13 +274,6 @@ const PhoneIcon = () => (
   </svg>
 );
 // "Está olhando esta conversa agora": o amigo está com a janela em foco e a conversa com você aberta.
-const EyeIcon = () => (
-  <svg className="eye-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Looking at this conversation now">
-    <title>Looking at this conversation now</title>
-    <path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z" />
-    <circle cx="12" cy="12" r="3" />
-  </svg>
-);
 const Icon = ({ name }) => <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d={ICON[name]} /></svg>;
 
 // "Hoje às 14:05" / "27/10/2026 14:05"
@@ -2032,7 +2025,7 @@ function Chat({
         {server ? (
           <strong># {channels.find((c) => c.id === channel)?.name ?? 'general'}<small className={typingLabel ? 'status on' : undefined}>{typingLabel || `${server.name} · ${memberCount ?? '…'} members`}</small></strong>
         ) : (
-          <strong>{self ? 'My notes' : label ? `${label} · ${friend}` : friend}<small className={self ? undefined : `status${typingLabel ? ' on' : online && busy ? ' busy' : online && !idle ? ' on' : online ? ' away' : ''}`}>{self ? 'only you see it' : typingLabel || (online ? (busy ? 'ocupado' : idle ? 'ausente' : 'online') : 'offline')}{mobile && !self && !server && online && <PhoneIcon />}{viewing && !self && !server && <EyeIcon />}</small></strong>
+          <strong>{self ? 'My notes' : label ? `${label} · ${friend}` : friend}<small className={self ? undefined : `status${typingLabel ? ' on' : online && busy ? ' busy' : online && !idle ? ' on' : online ? ' away' : ''}`}>{self ? 'only you see it' : typingLabel || (online ? (busy ? 'busy' : idle ? 'away' : 'online') : 'offline')}{mobile && !self && !server && online && <PhoneIcon />}</small></strong>
         )}
          <button type="button" className="link" title="Search this conversation" aria-label="Search this conversation" onClick={openSearch}>
            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
@@ -3622,7 +3615,7 @@ function Messenger({ me, guest, onLogout }) {
               <h4>Settings</h4>
               <label className="setting">
                 <input type="checkbox" checked={!!settings.busy} onChange={(e) => setMyBusy(e.target.checked)} />
-                <span>Status ocupado <small>(friends see you as busy while you are online)</small></span>
+                <span>Busy status <small>(friends see you as busy while you are online)</small></span>
               </label>
               <label className="setting">
                 <input
