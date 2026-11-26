@@ -3134,6 +3134,7 @@ function Messenger({ me, guest, onLogout }) {
     let closed = false;
     let delay = 1000;
     let retry = 0;
+    let lastRx = Date.now();
     const connect = () => {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -3151,7 +3152,9 @@ function Messenger({ me, guest, onLogout }) {
         chessStore.reload();
       }; // ao reconectar, ressincroniza (inclui quem está online)
       ws.onmessage = (e) => {
+        lastRx = Date.now();
         const ev = JSON.parse(e.data);
+        if (ev.type === 'pong') return;
         if (ev.type === 'live') return live.onEvent(ev); // transmissão de tela ao vivo (WebRTC)
         if (ev.type === 'mascot') return mascotBus.emit(ev); // mascote dos outros: ~15x/s, fora do estado do React
         if (ev.type === 'fight' || (ev.type === 'p2p' && (ev.signal?.type === 'fsdp' || ev.signal?.type === 'fice'))) return fightBus.emit(ev); // jogo de luta: estado (reserva) e sinais do canal direto
@@ -3236,8 +3239,26 @@ function Messenger({ me, guest, onLogout }) {
     // a internet voltou: reconecta já, sem esperar o intervalo
     const backOnline = () => { if (!closed && ws?.readyState !== 0 && ws?.readyState !== 1) { clearTimeout(retry); delay = 1000; connect(); } };
     window.addEventListener('online', backOnline);
+    // a tela do celular voltou: a conexão pode ter morrido sem avisar (o sistema congela a página). Reconecta já, sem esperar o intervalo,
+    // e se ela parece aberta testa com um ping: sem resposta em 2,5 s, troca por uma nova.
+    const reconnectNow = () => {
+      clearTimeout(retry); delay = 1000;
+      if (ws) { ws.onclose = null; ws.onmessage = null; try { ws.close(); } catch {} }
+      connect();
+    };
+    const wake = () => {
+      if (closed || document.visibilityState !== 'visible') return;
+      if (!ws || ws.readyState > 1) return reconnectNow();
+      if (ws.readyState !== 1) return;
+      const t0 = Date.now();
+      try { ws.send('{"type":"ping"}'); } catch { return reconnectNow(); }
+      setTimeout(() => { if (!closed && lastRx < t0 && ws.readyState === 1) reconnectNow(); }, 2500);
+    };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('pageshow', wake);
+    window.addEventListener('focus', wake);
     connect();
-    return () => { closed = true; clearTimeout(retry); window.removeEventListener('online', backOnline); ws.close(); };
+    return () => { closed = true; clearTimeout(retry); window.removeEventListener('online', backOnline); document.removeEventListener('visibilitychange', wake); window.removeEventListener('pageshow', wake); window.removeEventListener('focus', wake); ws.close(); };
   }, [me, refresh, loadChannels]);
 
   // conversas sem senha própria usam a padrão: o service worker também precisa dessa chave para decifrar os avisos

@@ -2540,6 +2540,7 @@ server.on('upgrade', (req, socket, head) => {
         else if (m?.type === 'mascot') relayMascot(session.user, ws, m);
         else if (m?.type === 'fight') relayFight(session.user, ws, m);
         else if (m?.type === 'noteview') setNoteView(session.user, ws, m);
+        else if (m?.type === 'ping') ws.send(JSON.stringify({ type: 'pong' })); // o navegador testa se a conexão ainda está viva (ao acordar a tela)
       } catch {}
     });
     ws.on('close', () => {
