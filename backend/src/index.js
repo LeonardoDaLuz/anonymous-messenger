@@ -101,6 +101,7 @@ db.exec(`
     created_by INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS channels_conv ON channels (conv);
+  CREATE TABLE IF NOT EXISTS muted_channels (conv TEXT NOT NULL, channel TEXT NOT NULL, PRIMARY KEY (conv, channel)); -- canal silenciado para todos (sem push nem aviso)
   CREATE TABLE IF NOT EXISTS conv_bg (
     conv TEXT PRIMARY KEY,
     data TEXT NOT NULL,
@@ -427,6 +428,11 @@ const q = {
   insertChannel: db.prepare('INSERT INTO channels (id, conv, name, created_by) VALUES (?, ?, ?, ?)'),
   deleteChannel: db.prepare('DELETE FROM channels WHERE id = ? AND conv = ?'),
   deleteChannels: db.prepare('DELETE FROM channels WHERE conv = ?'),
+  mutedOf: db.prepare('SELECT channel FROM muted_channels WHERE conv = ?'),
+  isMuted: db.prepare('SELECT 1 FROM muted_channels WHERE conv = ? AND channel = ?'),
+  setMuted: db.prepare('INSERT OR IGNORE INTO muted_channels (conv, channel) VALUES (?, ?)'),
+  unsetMuted: db.prepare('DELETE FROM muted_channels WHERE conv = ? AND channel = ?'),
+  deleteMutedConv: db.prepare('DELETE FROM muted_channels WHERE conv = ?'),
 
   fileById: db.prepare('SELECT * FROM files WHERE id = ?'),
   insertFile: db.prepare('INSERT INTO files (id, conv, channel, user_id, updated_at) VALUES (?, ?, ?, ?, ?)'),
@@ -624,6 +630,7 @@ const wipeConversation = (conv) => {
     q.deleteReactionsConv.run(conv);
     q.deleteMessages.run(conv);
     q.deleteChannels.run(conv);
+    q.deleteMutedConv.run(conv);
     q.deleteReadsConv.run(conv);
     q.delBg.run(conv);
   });
@@ -1381,7 +1388,8 @@ function channelOf(req, res) {
 const CHANNEL_SCOPES = [['/api/channels/:friend', dmCtx], ['/api/servers/:sid/channels', serverCtx]];
 for (const [base, scope] of CHANNEL_SCOPES) {
   app.get(base, auth, scope, (req, res) => {
-    res.json([MAIN_CHANNEL, ...q.channelsOf.all(req.ctx.conv)]);
+    const muted = req.ctx.server ? new Set(q.mutedOf.all(req.ctx.conv).map((r) => r.channel)) : new Set();
+    res.json([MAIN_CHANNEL, ...q.channelsOf.all(req.ctx.conv)].map((c) => ({ ...c, ...(muted.has(c.id) && { muted: true }) })));
   });
 
   app.post(base, auth, scope, ownerOnly, limitChannels, (req, res) => {
@@ -1410,12 +1418,22 @@ for (const [base, scope] of CHANNEL_SCOPES) {
     tx(() => {
       wipeChannelMessages(conv, req.params.id);
       q.deleteChannel.run(req.params.id, conv);
+      q.unsetMuted.run(conv, req.params.id);
     });
     req.ctx.emit({ type: 'channels' });
     res.json({});
   });
 }
 
+
+// Silenciar um canal do servidor (dono e admins): ninguém recebe aviso dele (push nem notificação no navegador)
+app.put('/api/servers/:sid/channels/:id/mute', auth, serverCtx, ownerOnly, limitChannels, (req, res) => {
+  const { conv } = req.ctx, id = req.params.id;
+  if (id !== MAIN_CHANNEL.id && !q.channelExists.get(id, conv)) return res.status(404).json({ error: 'Channel not found' });
+  if (req.body?.muted) q.setMuted.run(conv, id); else q.unsetMuted.run(conv, id);
+  req.ctx.emit({ type: 'channels' });
+  res.json({ muted: !!req.body?.muted });
+});
 
 // ---------- imagem de fundo da conversa ----------
 // Vale para todos da conversa (os dois amigos; num servidor só o dono troca). A imagem chega cifrada com a
@@ -1621,8 +1639,9 @@ for (const [base, scope] of MESSAGE_SCOPES) {
     const sealed = data.length <= 2800 ? { data } : {};
     if (friend) { if (friend.id !== req.user.id) pushNotify(friend.id, { type: 'message', from: msg.from, channel, ...sealed }, { urgency: 'high' }); }
     else {
+      const muted = !!q.isMuted.get(conv, channel); // canal silenciado: sem push para ninguém
       for (const m of q.membersOf.all(server.id)) {
-        if (m.id !== req.user.id) pushNotify(m.id, { type: 'message', from: msg.from, channel, server: server.id, serverName: server.name, ...sealed }, { urgency: 'high' }); // 'high': o Android entrega na hora (com 'normal' o modo Soneca/Doze pode atrasar minutos)
+        if (m.id !== req.user.id && !muted) pushNotify(m.id, { type: 'message', from: msg.from, channel, server: server.id, serverName: server.name, ...sealed }, { urgency: 'high' }); // 'high': o Android entrega na hora (com 'normal' o modo Soneca/Doze pode atrasar minutos)
       }
     }
     res.json(msg);

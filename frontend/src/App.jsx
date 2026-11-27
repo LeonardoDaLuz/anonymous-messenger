@@ -1596,6 +1596,9 @@ function Chat({
     if (name?.trim()) await onCreateChannel(name);
   });
 
+  const toggleMute = guard(async () => {
+    await api.muteChannel(server.id, channel, !channels.find((c) => c.id === channel)?.muted);
+  });
   const delChannel = guard(async () => {
     const name = channels.find((c) => c.id === channel)?.name;
     if (window.confirm(`Delete the channel #${name} and all its messages, for ${server ? 'everyone' : 'both sides'}? This cannot be undone.`)) {
@@ -2066,6 +2069,7 @@ function Chat({
                   <button type="button" onClick={() => setBehaviorOpen(true)}>Behavior</button>
                   <button type="button" onClick={() => setTouch(!touchControls)}>{touchControls ? 'Turn off touch controls' : 'Turn on touch controls'}</button>
                   {!server && !self && <button type="button" className="danger" onClick={onRemove}>Remove friend</button>}
+                  {server && canManage && <button type="button" onClick={toggleMute}>{channels.find((c) => c.id === channel)?.muted ? '🔔 Unmute channel' : '🔕 Mute channel'}</button>}
                   {server && canManage && channel !== 'main' && <button type="button" className="danger" onClick={delChannel}>Delete channel</button>}
                   {canManage && <button type="button" className="danger" onClick={clear}>Clear chat</button>}
                   {!server && !self && <button type="button" className="danger" onClick={onBlock}>Block</button>}
@@ -2892,6 +2896,7 @@ function Messenger({ me, guest, onLogout }) {
     const key = m.server ? serverKey(m.server) : m.from;
     const beh = behaviorsRef.current[key] ?? {};
     if (!beh.speak && !beh.audio) return;
+    if (m.server && channelsByRef.current[key]?.find((c) => c.id === m.channel)?.muted) return; // canal silenciado: não fala nem toca
     // ausente ou tela apagada: não fala nem toca agora; fica na fila e toca quando a pessoa voltar
     if (idleRef.current || document.visibilityState !== 'visible') {
       if (!replay) pendingSpeak.current = [...pendingSpeak.current, m].slice(-50);
@@ -2935,6 +2940,7 @@ function Messenger({ me, guest, onLogout }) {
     const openCh = channelOfRef.current[key] ?? 'main';
     if (document.hasFocus() && activeRef.current === key && openCh === m.channel) return;
     setUnread((u) => ({ ...u, [key]: { ...u[key], [m.channel]: (u[key]?.[m.channel] || 0) + 1 } }));
+    if (m.server && channelsByRef.current[key]?.find((c) => c.id === m.channel)?.muted) return; // canal silenciado: sem aviso
     if (permRef.current !== 'granted') return;
     const secret = (secretsRef.current[key] || DEFAULT_SECRET);
     const salt = `server:${m.server}`;
@@ -3678,7 +3684,7 @@ function Messenger({ me, guest, onLogout }) {
             <ul>
               {(channelsBy[viewKey] ?? DEFAULT_CHANNELS).map((c) => (
                 <li key={c.id} className={active === viewKey && activeChannel === c.id ? 'active' : ''} onClick={() => openServerChannel(c.id)}>
-                  <span># {c.name}</span>
+                  <span># {c.name}{c.muted && ' 🔕'}</span>
                   {unread[viewKey]?.[c.id] > 0 && <span className="badge">{unread[viewKey][c.id]}</span>}
                 </li>
               ))}

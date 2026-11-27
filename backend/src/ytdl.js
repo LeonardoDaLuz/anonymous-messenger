@@ -75,7 +75,10 @@ export function plan(info) {
   const has = (c) => c && c !== 'none';
   const videoOnly = direct.filter((f) => has(f.vcodec) && !has(f.acodec) && (f.height ?? 0) <= 720);
   const audioOnly = direct.filter((f) => has(f.acodec) && !has(f.vcodec));
-  const combined = direct.filter((f) => has(f.vcodec) && has(f.acodec) && (f.height ?? 0) <= 720);
+  // X/Twitter e Instagram não informam os codecs dos mp4 diretos (vcodec/acodec ausentes): são arquivos completos, com vídeo e áudio
+  const complete = (f) => (has(f.vcodec) && has(f.acodec)) || (f.vcodec == null && f.acodec == null && /^(mp4|mov|webm|m4v)$/.test(f.ext ?? 'mp4'));
+  let combined = direct.filter((f) => complete(f) && (f.height ?? 0) <= 720);
+  if (!combined.length) combined = direct.filter(complete).sort((x, y) => (x.height ?? 0) - (y.height ?? 0)).slice(0, 1); // só há versões maiores que 720p: pega a menor
   const best = (list, score) => [...list].sort((x, y) => score(y) - score(x))[0];
   const vScore = (f) => (String(f.vcodec).startsWith('avc1') ? 1e6 : 0) + (f.height ?? 0) * 100 + (f.tbr ?? 0) / 100;
   const aScore = (f) => (String(f.acodec).startsWith('mp4a') ? 1e6 : 0) + (f.abr ?? f.tbr ?? 0);

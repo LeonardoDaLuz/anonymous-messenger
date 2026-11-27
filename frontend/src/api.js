@@ -164,6 +164,7 @@ export const api = {
   deleteDoc: (sid, id) => request('DELETE', `/servers/${enc(sid)}/docs?id=${enc(id)}`),
   lockDoc: (sid, id, locked) => request('POST', `/servers/${enc(sid)}/docs/lock`, { id, locked }),
   searchDocs: (sid, q) => request('GET', `/servers/${enc(sid)}/docs/search?q=${enc(q)}`),
+  muteChannel: (sid, id, muted) => request('PUT', `/servers/${enc(sid)}/channels/${enc(id)}/mute`, { muted }),
   setTempNotes: (sid, enabled) => request('PUT', `/servers/${enc(sid)}/temp-notes`, { enabled }),
   docsZipUrl: (sid) => `${basePath}/api/servers/${enc(sid)}/docs/zip`,
   uploadDocsZip: async (sid, file) => {
