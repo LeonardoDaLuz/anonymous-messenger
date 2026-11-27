@@ -9,3 +9,6 @@ Sons prontos, todos de domínio público / CC0 (Wikimedia Commons):
 - gol.mp3         Narração de gol do Brasil, Copa 2002 (baixado do YouTube; NÃO é CC0, origem/direitos não verificados)
 - crash.mp3       Tema de Crash Bandicoot 1, cortado em 17s com fade-out (baixado do YouTube; NÃO é CC0, direitos não verificados)
 - robo.mp3       Trecho de 0:50 a 1:27 de um vídeo do YouTube (8sgycukafqQ), com fade rápido de entrada e saída (baixado do YouTube; NÃO é CC0, origem/direitos não verificados)
+- majin-buu.mp3   Trilha "DBZ Saga Buu Soundtrack 2" (YouTube drtYZuyGeNk), de 0:03 a 0:38, fade rápido de entrada e saída (baixado do YouTube; NÃO é CC0, direitos não verificados)
+- cell-game.mp3   Trilha "DBZ Saga Cell Soundtrack 28" (YouTube bbxEkvPla2Y), de 0:00 a 0:17, fade rápido (baixado do YouTube; NÃO é CC0, direitos não verificados)
+- cell-relentless.mp3 Trilha "DBZ Saga Cell Soundtrack 15" (YouTube vMNYn9jrFHM), de 0:00 a 0:27, fade rápido (baixado do YouTube; NÃO é CC0, direitos não verificados)

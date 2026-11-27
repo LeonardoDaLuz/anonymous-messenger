@@ -14,6 +14,9 @@ const BUILTIN = [
   { id: 'b-crash', name: '🦊 Crash', file: 'crash.mp3', duration: 17 },
   { id: 'b-despertador', name: '⏰ Alarm clock', file: 'despertador.mp3', duration: 6 },
   { id: 'b-robo', name: '🤖 Transformers meme', file: 'robo.mp3', duration: 37 },
+  { id: 'b-majin-buu', name: '🐉 DBZ Majin boo - Good premonitions', file: 'majin-buu.mp3', duration: 35 },
+  { id: 'b-cell-game', name: '🐉 DBZ Cell Game', file: 'cell-game.mp3', duration: 17 },
+  { id: 'b-cell-relentless', name: '🐉 DBZ Cell - Relentless battle', file: 'cell-relentless.mp3', duration: 27 },
 ];
 const builtinUrl = (b) => `${import.meta.env.BASE_URL}sounds/${b.file}`;
 const withBlob = async (b) => ({ ...b, blob: new Blob([await (await fetch(builtinUrl(b))).arrayBuffer()], { type: 'audio/mpeg' }) });

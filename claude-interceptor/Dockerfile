@@ -7,7 +7,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 # yt-dlp para baixar áudio/vídeo; PIP_BREAK_SYSTEM_PACKAGES deixa o `pip install` funcionar direto (Debian bloqueia por padrão, PEP 668)
 ENV PIP_BREAK_SYSTEM_PACKAGES=1
-RUN pip install --no-cache-dir yt-dlp
+RUN pip install --no-cache-dir --pre yt-dlp yt-dlp-ejs
 COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker:27-cli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
 
