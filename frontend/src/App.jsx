@@ -35,6 +35,7 @@ import { hasHevc, assertMediaFile, audioMessage, fileMime, fileType, hasPreview,
 import { avatarBlob, gifAvatarOk } from './avatar.js';
 import { typeIn } from './typewriter.js';
 import { startClockSync } from './clock.js';
+import { THEMES, getTheme, setTheme } from './themes.js';
 import { NotesSearch, NotesTree, NotePage, copyText, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
 import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, TARS_ROUTE, TarsChat, claudeStore, tarsStoreFor, tarsAvailable, useClaude } from './Claude.jsx';
 import { fightBus } from './Fight.jsx';
@@ -2592,6 +2593,7 @@ function Messenger({ me, guest, onLogout }) {
   const [viewers, setViewers] = useState(() => new Set()); // amigos olhando a conversa com você agora (janela em foco)
   const [settings, setSettings] = useState(() => loadSettings(me));
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [theme, setThemeState] = useState(getTheme);
   const [forwarding, setForwarding] = useState(null); // mensagem sendo encaminhada: { body, source }
   const idleRef = useRef(false); // este aparelho está ausente?
   const [share, setShare] = useState(null); // algo recebido pelo menu Compartilhar, aguardando escolher o amigo
@@ -3616,6 +3618,12 @@ function Messenger({ me, guest, onLogout }) {
               <label className="setting">
                 <input type="checkbox" checked={!!settings.busy} onChange={(e) => setMyBusy(e.target.checked)} />
                 <span>Busy status <small>(friends see you as busy while you are online)</small></span>
+              </label>
+              <label className="setting theme-setting">
+                <span>Theme</span>
+                <select value={theme} onChange={(e) => setThemeState(setTheme(e.target.value))}>
+                  {THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
               </label>
               <label className="setting">
                 <input

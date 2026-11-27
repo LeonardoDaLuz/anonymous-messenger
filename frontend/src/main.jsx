@@ -3,6 +3,9 @@ import App from './App.jsx';
 import ErrorBoundary from './ErrorBoundary.jsx';
 import { watchForUpdates } from './updater.js';
 import './styles.css';
+import { applyTheme, getTheme } from './themes.js';
+
+applyTheme(getTheme()); // antes de desenhar: sem piscar o tema errado
 
 createRoot(document.getElementById('root')).render(<ErrorBoundary><App /></ErrorBoundary>);
 
