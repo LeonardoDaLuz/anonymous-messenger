@@ -357,6 +357,17 @@ button.nudge-btn { font-size: 20px; padding: 0 6px; }
   --md-text: #f6e7c8; --md-msg: #24150a; --md-msg-hover: #2f1c0e; --md-msg-mine: #4a2c12; --md-code: #170c04;
   --md-sq-light: #e0b878; --md-sq-dark: #8a5a2b; --md-checker-a: #24150a; --md-checker-b: #2d1b0d; --md-link: #f0c26b; --md-muted: #a88660;
 }
+:root[data-theme='dbz-capsule'] {
+  --md-black: #08131d; --md-bg: #0d1f2f; --md-panel: #112a40; --md-panel2: #18405f; --md-blue: #c9352a; --md-cyan: #36d6e0; --md-red: #ff6a2b;
+  --md-silver: #cfe3ee; --md-yellow: #ffd23f; --md-green: #5fcf6e; --md-line: #2b6a8f;
+  --md-text: #eaf7ff; --md-msg: #0b1824; --md-msg-hover: #10253a; --md-msg-mine: #36201d; --md-code: #060e15;
+  --md-sq-light: #cfe3ee; --md-sq-dark: #2b6a8f; --md-checker-a: #0b1824; --md-checker-b: #102a42; --md-link: #36d6e0; --md-muted: #6f93ab;
+}
+:root[data-theme='dbz-capsule'] body { background: linear-gradient(180deg, #08131d, #0d1f2f); }
+:root[data-theme='dbz-capsule'] button { text-shadow: 1px 1px 0 #08131d; border-color: #ffd23f; }
+:root[data-theme='dbz-capsule'] button.secondary, :root[data-theme='dbz-capsule'] button.link { border-color: var(--md-line); }
+:root[data-theme='dbz-capsule'] button:hover:not(:disabled) { color: #08131d; }
+:root[data-theme='dbz-capsule'] ::selection { background: #36d6e0; color: #08131d; }
 :root[data-theme='sandopolis'] body { background: linear-gradient(180deg, #1c0f05, #2b1a0b); }
 :root[data-theme='sandopolis'] button { text-shadow: 1px 1px 0 #1c0f05; }
 :root[data-theme='sandopolis'] button:hover:not(:disabled) { color: #1c0f05; }
