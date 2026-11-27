@@ -911,7 +911,7 @@ img, video, .imged-stage canvas, .epub-body iframe { image-rendering: auto; }
 /* configurações globais e "olhando a conversa" */
 aside .me { position: relative; }
 .settings-btn { color: var(--md-link); }
-.settings-panel { position: absolute; left: 8px; right: 8px; top: 52px; z-index: 21; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: #2b2d31; border: 1px solid #3a3c42; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+.settings-panel { position: absolute; left: 8px; right: 8px; top: 52px; z-index: 21; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--md-panel, #2b2d31); border: 2px solid var(--md-line, #3a3c42); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 .settings-panel h4 { margin: 0; font-size: 14px; }
 .settings-panel .setting { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .settings-panel small { opacity: .75; }
