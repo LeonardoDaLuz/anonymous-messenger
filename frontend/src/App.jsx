@@ -36,6 +36,7 @@ import { avatarBlob, gifAvatarOk } from './avatar.js';
 import { typeIn } from './typewriter.js';
 import { startClockSync } from './clock.js';
 import { THEMES, getTheme, setTheme } from './themes.js';
+import Select from './Select.jsx';
 import { NotesSearch, NotesTree, NotePage, copyText, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
 import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, TARS_ROUTE, TarsChat, claudeStore, tarsStoreFor, tarsAvailable, useClaude } from './Claude.jsx';
 import { fightBus } from './Fight.jsx';
@@ -2141,13 +2142,11 @@ function Chat({
               <input type="checkbox" checked={!!behavior.audio} onChange={(e) => onBehavior({ audio: e.target.checked })} />
               <span>Read audio messages automatically</span>
             </label>
-            <label className="opt opt-select">
+            <div className="opt opt-select">
               <span>Audio transcription quality</span>
-              <select value={behavior.whisper ?? 'normal'} onChange={(e) => onBehavior({ whisper: e.target.value })}>
-                {WHISPER_LEVELS.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-              </select>
+              <Select ariaLabel="Audio transcription quality" value={behavior.whisper ?? 'normal'} options={WHISPER_LEVELS.map((l) => ({ value: l.id, label: l.name }))} onChange={(v) => onBehavior({ whisper: v })} />
               <small>{WHISPER_LEVELS.find((l) => l.id === (behavior.whisper ?? 'normal'))?.info} Applies to the audio you send in this conversation.</small>
-            </label>
+            </div>
             <label className="opt">
               <input type="checkbox" checked={behavior.noSonic ?? true} onChange={(e) => onBehavior({ noSonic: e.target.checked })} />
               <span>Disable Sonic (mascot, TV, lightning and ball)</span>
@@ -3625,12 +3624,10 @@ function Messenger({ me, guest, onLogout }) {
                 <input type="checkbox" checked={!!settings.busy} onChange={(e) => setMyBusy(e.target.checked)} />
                 <span>Busy status <small>(friends see you as busy while you are online)</small></span>
               </label>
-              <label className="setting theme-setting">
+              <div className="setting theme-setting">
                 <span>Theme</span>
-                <select value={theme} onChange={(e) => setThemeState(setTheme(e.target.value))}>
-                  {THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                </select>
-              </label>
+                <Select ariaLabel="Theme" value={theme} options={THEMES.map((t) => ({ value: t.id, label: t.name }))} onChange={(v) => setThemeState(setTheme(v))} />
+              </div>
               <label className="setting">
                 <input
                   type="checkbox" checked={settings.notifyOnline}
