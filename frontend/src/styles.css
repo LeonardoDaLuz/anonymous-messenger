@@ -1063,3 +1063,4 @@ small.status.busy { color: #e5484d; }
 .server-head .settings-btn { margin-left: auto; }
 .theme-setting { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .theme-setting select { flex: 1; max-width: 60%; }
+aside li.muted { opacity: .5; } /* canal silenciado: só fica semitransparente na lista */

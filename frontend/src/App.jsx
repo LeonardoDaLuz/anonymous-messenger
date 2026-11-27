@@ -3683,8 +3683,8 @@ function Messenger({ me, guest, onLogout }) {
             </h3>
             <ul>
               {(channelsBy[viewKey] ?? DEFAULT_CHANNELS).map((c) => (
-                <li key={c.id} className={active === viewKey && activeChannel === c.id ? 'active' : ''} onClick={() => openServerChannel(c.id)}>
-                  <span># {c.name}{c.muted && ' 🔕'}</span>
+                <li key={c.id} className={`${active === viewKey && activeChannel === c.id ? 'active' : ''}${c.muted ? ' muted' : ''}`.trim()} onClick={() => openServerChannel(c.id)}>
+                  <span># {c.name}</span>
                   {unread[viewKey]?.[c.id] > 0 && <span className="badge">{unread[viewKey][c.id]}</span>}
                 </li>
               ))}
