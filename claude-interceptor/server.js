@@ -313,8 +313,8 @@ const rateOk = (login) => {
 };
 
 // ---------- pontuação de transcrições ----------
-const PUNCT_MODEL = env.CLAUDE_PUNCT_MODEL || 'haiku'; // rápido e barato; é só pontuação
-const PUNCT_PROMPT = 'Este texto a seguir é a transcrição de um áudio, arrume as pontuações. Mantenha exatamente as mesmas palavras, na mesma ordem (só ajuste pontuação, vírgulas, pontos, interrogações e letras maiúsculas). Responda somente com o texto corrigido, sem comentários.';
+const PUNCT_MODEL = env.CLAUDE_PUNCT_MODEL || 'sonnet'; // o haiku quase não mexia no texto
+const PUNCT_PROMPT = 'Este texto a seguir é a transcrição de um áudio, arrume as pontuações. Separe as palavras que vieram emendadas (e junte as que vieram partidas), coloque vírgulas onde for adequado, além de pontos, interrogações, acentos e letras maiúsculas. Não resuma, não reescreva, não troque palavras por sinônimos e não retire repetições nem vícios de fala: o texto tem de continuar sendo exatamente o que foi falado. Responda somente com o texto corrigido, sem comentários.';
 let punctActive = 0;
 const punctSends = new Map();
 const punctRateOk = (login) => {
