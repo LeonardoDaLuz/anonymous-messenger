@@ -37,6 +37,7 @@ import { typeIn } from './typewriter.js';
 import { startClockSync } from './clock.js';
 import { THEMES, getTheme, setTheme } from './themes.js';
 import Select from './Select.jsx';
+import { polishTranscript } from './punctuate.js';
 import { NotesSearch, NotesTree, NotePage, copyText, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
 import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, TARS_ROUTE, TarsChat, claudeStore, tarsStoreFor, tarsAvailable, useClaude } from './Claude.jsx';
 import { fightBus } from './Fight.jsx';
@@ -187,9 +188,9 @@ function AddMembersDialog({ friends, labels, members, onAdd, onCancel }) {
 
 // Níveis de reconhecimento do Whisper (escolhidos por conversa): mais preciso = mais lento (a transcrição roda em CPU).
 const WHISPER_LEVELS = [
-  { id: 'normal', name: 'Fast (default)', info: 'The fastest; good for clear audio.' },
+  { id: 'normal', name: 'Fast', info: 'The fastest; good for clear audio.' },
   { id: 'alto', name: 'High', info: 'More accurate, with a bit more waiting time.' },
-  { id: 'maximo', name: 'Maximum', info: 'Larger model: the most accurate, but it can take several minutes on long audio.' },
+  { id: 'maximo', name: 'Maximum (default)', info: 'Larger model: the most accurate, but it can take several minutes on long audio.' },
 ];
 
 // Escolha do nível para refazer a transcrição de um áudio.
@@ -1889,7 +1890,7 @@ function Chat({
     if (media?.kind !== 'audio') return;
     trackTranscription(m.id, async () => {
       try {
-        const r = await api.transcribe(dataUrlBlob(media.src), level);
+        const r = await polishTranscript(await api.transcribe(dataUrlBlob(media.src), level));
         const text = r.text.trim();
         if (!text) return setError('Could not recognize speech in this audio');
         const segs = Array.isArray(r.segments) ? r.segments : [];
@@ -1909,7 +1910,7 @@ function Chat({
 
   const transcribeLater = (id, blob, duration, reply, cts = 0) => trackTranscription(id, async () => {
     try {
-      const r = await api.transcribe(blob, behavior.whisper ?? 'normal'); // nível de reconhecimento escolhido nesta conversa
+      const r = await polishTranscript(await api.transcribe(blob, behavior.whisper ?? 'maximo')); // nível escolhido nesta conversa (padrão: máximo); o Claude arruma a pontuação
       const text = r.text.trim();
       // o servidor só aceita o ajuste automático nos primeiros 30 min; áudios longos (ou envio atrasado) terminam depois disso e entram como edição
       const late = cts && Date.now() - cts > 25 * 60_000;
@@ -2144,8 +2145,8 @@ function Chat({
             </label>
             <div className="opt opt-select">
               <span>Audio transcription quality</span>
-              <Select ariaLabel="Audio transcription quality" value={behavior.whisper ?? 'normal'} options={WHISPER_LEVELS.map((l) => ({ value: l.id, label: l.name }))} onChange={(v) => onBehavior({ whisper: v })} />
-              <small>{WHISPER_LEVELS.find((l) => l.id === (behavior.whisper ?? 'normal'))?.info} Applies to the audio you send in this conversation.</small>
+              <Select ariaLabel="Audio transcription quality" value={behavior.whisper ?? 'maximo'} options={WHISPER_LEVELS.map((l) => ({ value: l.id, label: l.name }))} onChange={(v) => onBehavior({ whisper: v })} />
+              <small>{WHISPER_LEVELS.find((l) => l.id === (behavior.whisper ?? 'maximo'))?.info} Applies to the audio you send in this conversation.</small>
             </div>
             <label className="opt">
               <input type="checkbox" checked={behavior.noSonic ?? true} onChange={(e) => onBehavior({ noSonic: e.target.checked })} />
@@ -2442,7 +2443,7 @@ function Chat({
         )}
       </form>
       {touchControls && <TouchPad onClose={() => setTouch(false)} />}
-      {reprocessing && <ReprocessDialog current={behavior.whisper ?? 'normal'} onCancel={() => setReprocessing(null)} onPick={(level) => reprocess(reprocessing.m, reprocessing.parts, level)} />}
+      {reprocessing && <ReprocessDialog current={behavior.whisper ?? 'maximo'} onCancel={() => setReprocessing(null)} onPick={(level) => reprocess(reprocessing.m, reprocessing.parts, level)} />}
       {locConfirm && <LocationConfirm loc={locConfirm} onSend={sendLocation} onCancel={() => setLocConfirm(null)} />}
       {locating && <div className="media-status" role="status"><span className="spinner" /> Getting your location…</div>}
       {pasted && <PasteConfirm file={pasted} onCancel={() => setPasted(null)} onSend={() => { const f = pasted; setPasted(null); sendImage(f); }} />}

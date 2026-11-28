@@ -296,9 +296,9 @@ const json = (res, code, body) => {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));
 };
-const readJson = (req) => new Promise((resolve, reject) => {
+const readJson = (req, max = 64 * 1024) => new Promise((resolve, reject) => {
   let n = 0; const chunks = [];
-  req.on('data', (c) => { n += c.length; if (n > 64 * 1024) { reject(new Error('grande demais')); req.destroy(); } else chunks.push(c); });
+  req.on('data', (c) => { n += c.length; if (n > max) { reject(new Error('grande demais')); req.destroy(); } else chunks.push(c); });
   req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString() || '{}')); } catch { reject(new Error('Invalid JSON')); } });
   req.on('error', reject);
 });
@@ -311,6 +311,36 @@ const rateOk = (login) => {
   list.push(now); sends.set(login, list);
   return true;
 };
+
+// ---------- pontuação de transcrições ----------
+const PUNCT_MODEL = env.CLAUDE_PUNCT_MODEL || 'haiku'; // rápido e barato; é só pontuação
+const PUNCT_PROMPT = 'Este texto a seguir é a transcrição de um áudio, arrume as pontuações. Mantenha exatamente as mesmas palavras, na mesma ordem (só ajuste pontuação, vírgulas, pontos, interrogações e letras maiúsculas). Responda somente com o texto corrigido, sem comentários.';
+let punctActive = 0;
+const punctSends = new Map();
+const punctRateOk = (login) => {
+  const now = Date.now(), list = (punctSends.get(login) ?? []).filter((t) => now - t < 10 * 60_000);
+  if (list.length >= 60) return false;
+  list.push(now); punctSends.set(login, list);
+  return true;
+};
+function punctuate(text) {
+  return new Promise((resolve, reject) => {
+    punctActive++;
+    const args = ['-p', '--output-format', 'text', '--tools', '', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', '--model', PUNCT_MODEL];
+    const childEnv = { ...env, HOME: env.HOME || '/home/claude' };
+    if (!childEnv.ANTHROPIC_API_KEY) delete childEnv.ANTHROPIC_API_KEY;
+    const child = spawn(CLAUDE_BIN, args, { cwd: os.tmpdir(), env: childEnv, stdio: ['pipe', 'pipe', 'pipe'] }); // fora da pasta do projeto: sem CLAUDE.md nem ferramentas
+    let out = '', err = '', done = false;
+    const end = (fn, v) => { if (done) return; done = true; punctActive--; clearTimeout(timer); fn(v); };
+    const timer = setTimeout(() => { child.kill('SIGKILL'); end(reject, new Error('Tempo esgotado ao pontuar')); }, 90_000);
+    child.stdout.on('data', (d) => { out += d; if (out.length > 200_000) child.kill('SIGKILL'); });
+    child.stderr.on('data', (d) => { err += d; if (err.length > 4000) err = err.slice(-4000); });
+    child.on('error', (e) => end(reject, e));
+    child.on('close', (code) => (code === 0 && out.trim() ? end(resolve, out.trim()) : end(reject, new Error(`O Claude não respondeu (código ${code})`))));
+    child.stdin.on('error', () => {});
+    child.stdin.end(`${PUNCT_PROMPT}\n\n${text}`);
+  });
+}
 
 const MAX_UPLOAD = 50 * 1024 * 1024; // tamanho máximo de um arquivo enviado pelo chat
 const uploads = new Map(); // login -> horários dos últimos envios de arquivo
@@ -332,6 +362,17 @@ const server = http.createServer(async (req, res) => {
     const { login } = user;
 
     if (req.method === 'GET' && route === '/session') return json(res, 200, { allowed: true, login });
+
+    // Corrige a pontuação da transcrição de um áudio. Sem histórico, sem ferramentas e fora da fila do chat: uma chamada curta e isolada.
+    if (req.method === 'POST' && route === '/punctuate') {
+      if (!jsonBody(req)) return json(res, 415, { error: 'Envie JSON' });
+      const body = await readJson(req, 400 * 1024);
+      const text = typeof body.text === 'string' ? body.text.trim() : '';
+      if (!text || text.length > 60_000) return json(res, 400, { error: 'Texto vazio ou grande demais' });
+      if (punctActive >= 3) return json(res, 429, { error: 'Ocupado; tente de novo em instantes' });
+      if (!punctRateOk(login)) return json(res, 429, { error: 'Pedidos demais; espere alguns minutos' });
+      try { return json(res, 200, { text: await punctuate(text) }); } catch (err) { return json(res, 502, { error: String(err.message || 'Falha ao pontuar') }); }
+    }
 
     if (req.method === 'GET' && route === '/history') {
       return json(res, 200, history(login, Number(url.searchParams.get('before')) || 0, Math.min(Number(url.searchParams.get('limit')) || 50, 100)));
