@@ -858,7 +858,6 @@ button.chess-card.chip.mine { border-color: var(--md-green); animation: chessPul
 .camera-shutter.video { background: #e5484d; border-color: #fff; }
 .camera-shutter.on { border-radius: 12px; width: 52px; height: 52px; }
 .msg-main { position: relative; }
-.msg-actions { right: 6px; }
 .cam-btn svg.ico { width: 22px; height: 22px; }
 /* leitor de EPUB */
 .epub { position: fixed; inset: 0; z-index: 1200; display: flex; flex-direction: column; background: #fbf7ee; color: #222; }
@@ -1087,3 +1086,8 @@ button.sel-btn:focus-visible { outline: none; border-color: var(--md-cyan); box-
 .sel-list li[aria-selected='true'] { color: var(--md-yellow); }
 .sel-list li[aria-selected='true']::before { content: '▸ '; color: var(--md-cyan); }
 .theme-setting .sel { flex: 1; max-width: 60%; }
+/* painel de ações: fica ACIMA do balão, no canto superior direito (nunca em cima do conteúdo). A faixa tem pelo menos a largura do balão
+   (alinha à direita); se o painel for mais largo que o balão, começa na borda esquerda dele e segue para a direita, sem sair da tela. */
+.msg-actions-wrap { position: absolute; left: 0; bottom: 100%; width: max-content; min-width: calc(100% + 4px); margin-left: -2px; display: flex; justify-content: flex-end; z-index: 3; pointer-events: none; }
+.msg-actions-wrap .msg-actions { position: static; pointer-events: auto; }
+.messages > .msg:first-of-type { margin-top: 42px; } /* espaço para o painel da primeira mensagem não ser cortado no topo */

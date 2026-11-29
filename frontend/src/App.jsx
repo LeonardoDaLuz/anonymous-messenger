@@ -2287,6 +2287,7 @@ function Chat({
                   </div>
                 )}
               {!isEditing && !m.pending && (
+                <div className="msg-actions-wrap">
                 <div className="msg-actions" role="toolbar">
                   <button type="button" title="React" aria-label="React" onClick={() => { setSelected(null); setPicker(picker === m.id ? null : m.id); }}><Icon name="smile" /></button>
                   {parts && <button type="button" title="Reply" aria-label="Reply" onClick={() => startReply(m)}><Icon name="reply" /></button>}
@@ -2295,6 +2296,7 @@ function Chat({
                   {parts && !['nudge', 'live'].includes(mediaOf(parts.body)?.kind) && <button type="button" title="Forward" aria-label="Forward" onClick={() => onForward?.({ body: parts.body, source: { conv, secret, saltA, saltB } })}><Icon name="forward" /></button>}
                   {canEdit(m) && <button type="button" title="Edit" aria-label="Edit" onClick={() => startEdit(m)}><Icon name="edit" /></button>}
                   {canDelete(m) && <button type="button" className="danger" title="Delete" aria-label="Delete" onClick={() => remove(m)}><Icon name="trash" /></button>}
+                </div>
                 </div>
               )}
               </div>
