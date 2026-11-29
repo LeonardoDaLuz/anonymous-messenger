@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { openEpub, countWords } from './epubBook.js';
 import { openMarkdown } from './mdBook.js';
 import { api } from './api.js';
+import PdfViewer from './PdfViewer.jsx';
 
 // Leitor de EPUB em tela cheia. O livro é aberto e preparado aqui (epubBook.js); cada capítulo é mostrado dentro de um
 // iframe isolado (public/reader.html). ← / Esc / botão voltar do aparelho fecham; ☾ liga o modo noturno.
@@ -31,7 +32,9 @@ export function ReaderHost() {
   if (!st) return null;
   return (
     <>
-      <EpubReader key={`${st.kind}:${st.id}`} blob={st.blob} name={st.name} id={st.id} kind={st.kind} minimized={st.minimized} onMinimize={readerStore.minimize} onClose={readerStore.close} />
+      {st.kind === 'pdfview'
+        ? <PdfViewer key={`pdfview:${st.id}`} blob={st.blob} name={st.name} id={st.id} minimized={st.minimized} onMinimize={readerStore.minimize} onClose={readerStore.close} />
+        : <EpubReader key={`${st.kind}:${st.id}`} blob={st.blob} name={st.name} id={st.id} kind={st.kind} minimized={st.minimized} onMinimize={readerStore.minimize} onClose={readerStore.close} />}
       {st.minimized && (
         <div className="epub-chip" role="group" aria-label="Minimized reader">
           <button type="button" className="epub-chip-open" onClick={readerStore.restore} title="Back to reading"><span aria-hidden="true">📖</span> <span className="epub-chip-name">{st.name}</span>  · back</button>

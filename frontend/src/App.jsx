@@ -566,7 +566,8 @@ function EpubCard({ media, conv, secret, saltA, saltB, onZoom }) {
   const [busy, setBusy] = useState(false);
   const [pct, setPct] = useState(0);
   const [error, setError] = useState('');
-  const read = async () => {
+  // PDF: por padrão abre como PDF (páginas originais); "como livro" (texto convertido) é opcional
+  const read = async (as = kind) => {
     if (!secret) return setError('Enter the conversation key to open');
     setError('');
     try {
@@ -575,7 +576,7 @@ function EpubCard({ media, conv, secret, saltA, saltB, onZoom }) {
         const key = await deriveKey(secret, saltA, saltB);
         blobRef.current = await fetchDecryptedBlob({ url: conv.fileUrl(f.id), fid: f.id, key, size: f.size, mime: kind === 'md' ? 'text/markdown' : kind === 'pdf' ? 'application/pdf' : 'application/epub+zip', onProgress: (b) => setPct(Math.min(100, Math.floor((b / f.size) * 100))) });
       }
-      readerStore.open({ blob: blobRef.current, name: f.name, id: f.id, kind }); // o leitor fica no topo do app e pode ser minimizado
+      readerStore.open({ blob: blobRef.current, name: f.name, id: f.id, kind: as }); // o leitor fica no topo do app e pode ser minimizado
     } catch (err) {
       setError(err.message);
     } finally {
@@ -586,7 +587,12 @@ function EpubCard({ media, conv, secret, saltA, saltB, onZoom }) {
     <div>
       <FileMedia
         media={media} conv={conv} secret={secret} saltA={saltA} saltB={saltB} onZoom={onZoom}
-        extra={<button type="button" className="epub-read" disabled={busy} onClick={read}>{busy ? `Opening… ${pct}%` : '📖 Read'}</button>}
+        extra={kind === 'pdf' ? (
+          <>
+            <button type="button" className="epub-read" disabled={busy} onClick={() => read('pdfview')}>{busy ? `Opening… ${pct}%` : '📄 Open PDF'}</button>
+            <button type="button" className="secondary" disabled={busy} title="Converts the text into book pages (optional)" onClick={() => read('pdf')}>📖 Read as book</button>
+          </>
+        ) : <button type="button" className="epub-read" disabled={busy} onClick={() => read()}>{busy ? `Opening… ${pct}%` : '📖 Read'}</button>}
       />
       {error && <small className="error">{error}</small>}
     </div>

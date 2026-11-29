@@ -352,6 +352,16 @@ export function convertPages(pages, { outline = [], metaTitle = '', name = '' } 
 
 // ---------------------------------------------------------------- extração com o pdf.js
 let libPromise;
+// O visualizador (PdfViewer.jsx) usa um worker só dele: fechar o PDF não atrapalha uma conversão para "livro" que use o worker comum.
+export async function newViewerPdf(options) {
+  const pdfjs = await loadLib();
+  const { default: Ctor } = await import('pdfjs-dist/legacy/build/pdf.worker.mjs?worker');
+  const port = new Ctor();
+  const worker = new pdfjs.PDFWorker({ port });
+  const task = pdfjs.getDocument({ ...options, worker });
+  const close = () => { task.destroy().catch(() => {}).finally(() => { worker.destroy(); port.terminate(); }); };
+  return { task, close };
+}
 async function loadLib() {
   libPromise ||= (async () => {
     const [pdfjs, worker] = await Promise.all([
