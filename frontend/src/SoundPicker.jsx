@@ -14,6 +14,8 @@ const BUILTIN = [
   { id: 'b-crash', name: '🦊 Crash', file: 'crash.mp3', duration: 17 },
   { id: 'b-despertador', name: '⏰ Alarm clock', file: 'despertador.mp3', duration: 6 },
   { id: 'b-robo', name: '🤖 Transformers meme', file: 'robo.mp3', duration: 37 },
+  { id: 'b-interstellar-caution', name: '🚀 Interstellar - No time for caution', file: 'interstellar-caution.mp3', duration: 199 },
+  { id: 'b-interstellar-mountains', name: '🌊 Interstellar - Mountains', file: 'interstellar-mountains.mp3', duration: 145 },
   { id: 'b-majin-buu', name: '🐉 DBZ Majin boo - Good premonitions', file: 'majin-buu.mp3', duration: 35 },
   { id: 'b-cell-game', name: '🐉 DBZ Cell Game', file: 'cell-game.mp3', duration: 17 },
   { id: 'b-cell-heat', name: '🐉 DBZ Cell Saga - Heat of battle', file: 'cell-heat.mp3', duration: 29 },
