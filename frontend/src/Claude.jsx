@@ -168,9 +168,9 @@ export const claudeStore = makeStore(`${ROOT}/claude`, true);
 const tarsStores = new Map();
 export const tarsStoreFor = (sid) => { if (!tarsStores.has(sid)) tarsStores.set(sid, makeStore(`${ROOT}/claude-notes`, false, sid)); return tarsStores.get(sid); };
 // o serviço de pesquisa está no ar (e a conta tem permissão)?
-export async function tarsAvailable() {
+export async function tarsAvailable(sid) {
   try {
-    const r = await api.claudeToken();
+    const r = await api.claudeToken(sid); // token do servidor: vale para qualquer membro
     const res = await fetch(`${ROOT}/claude-notes/session`, { headers: { Authorization: `Bearer ${r.token}` } });
     return res.ok;
   } catch { return false; }

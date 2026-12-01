@@ -2560,14 +2560,6 @@ function Messenger({ me, guest, onLogout }) {
   useEffect(() => { chessStore.reset(); return () => chessStore.reset(); }, []); // as partidas são de quem está logado
   const claude = useClaude();
   const [tarsOk, setTarsOk] = useState(false); // o serviço de pesquisa nas notas (Tars) está no ar
-  useEffect(() => {
-    if (tarsOk) return undefined;
-    let alive = true;
-    const check = () => tarsAvailable().then((ok) => { if (alive && ok) setTarsOk(true); });
-    check();
-    const iv = setInterval(check, 120000);
-    return () => { alive = false; clearInterval(iv); };
-  }, [tarsOk]);
   useEffect(() => { claudeStore.connect(); return () => claudeStore.disconnect(); }, []); // o Claude só aparece para as contas liberadas
   const [friends, setFriends] = useState([]);
   const [requests, setRequests] = useState([]);
@@ -2577,6 +2569,15 @@ function Messenger({ me, guest, onLogout }) {
   const [active, setActive] = useState(() => routeFromHash()?.key ?? null);
   const [serverView, setServerView] = useState(() => { const k = routeFromHash()?.key; return isServerKey(k) ? serverIdOf(k) : null; }); // servidor aberto na lateral
   const [servers, setServers] = useState([]);
+  const tarsSid = serverView ?? servers[0]?.id ?? null; // o canal Tars aparece para qualquer membro: o teste usa o token do servidor
+  useEffect(() => {
+    if (tarsOk || !tarsSid) return undefined;
+    let alive = true;
+    const check = () => tarsAvailable(tarsSid).then((ok) => { if (alive && ok) setTarsOk(true); });
+    check();
+    const iv = setInterval(check, 120000);
+    return () => { alive = false; clearInterval(iv); };
+  }, [tarsOk, tarsSid]);
   const [serverInfo, setServerInfo] = useState(null); // detalhes (membros) do servidor aberto
   const [creating, setCreating] = useState(false);
   const [newFriend, setNewFriend] = useState('');

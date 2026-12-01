@@ -265,7 +265,7 @@ function pump() {
 
 // ---------- autenticação: o JWT emitido pelo backend ----------
 function verifyJwt(token) {
-  if (JWT_SECRET.length < 32 || !ALLOWED.size) return null;
+  if (JWT_SECRET.length < 32 || (!ALLOWED.size && !MCP_URL)) return null;
   const parts = String(token).split('.');
   if (parts.length !== 3) return null;
   let header, payload;
@@ -281,7 +281,11 @@ function verifyJwt(token) {
   if (payload?.iss !== JWT_ISS || payload.aud !== JWT_AUD) return null;
   if (!Number.isFinite(payload.exp) || payload.exp <= now || !Number.isFinite(payload.iat) || payload.iat > now + 30 || payload.exp - payload.iat > 3600) return null; // vale poucos minutos
   const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
-  if (!email || payload.email_verified !== true || !ALLOWED.has(email) || typeof payload.sub !== 'string' || !payload.sub) return null;
+  const scoped = typeof payload.notes_server === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(payload.notes_server);
+  // Instância só de leitura das notas (MCP_URL, sem ferramentas internas nem a pasta do projeto): vale para qualquer membro do servidor do token
+  // (o backend só emite esse token para membros). A instância do projeto (Anon Builder) continua só para a lista de e-mails.
+  const open = !!MCP_URL && scoped;
+  if (!email || payload.email_verified !== true || (!open && !ALLOWED.has(email)) || typeof payload.sub !== 'string' || !payload.sub) return null;
   // token da pesquisa nas notas: vale para UM servidor (claim notes_server); histórico e sessão ficam separados por servidor
   const scope = typeof payload.notes_server === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(payload.notes_server) ? payload.notes_server : null;
   return { login: scope ? `${payload.sub}@notes:${scope}` : payload.sub, email, exp: payload.exp, scope, token: String(token) };
