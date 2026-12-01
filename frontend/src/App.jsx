@@ -37,6 +37,7 @@ import { typeIn } from './typewriter.js';
 import { startClockSync } from './clock.js';
 import { THEMES, getTheme, setTheme } from './themes.js';
 import Select from './Select.jsx';
+import ImageViewer from './ImageViewer.jsx';
 import { polishTranscript } from './punctuate.js';
 import { NotesSearch, NotesTree, NotePage, copyText, useNotes, createNote, noteIdOf, noteRoute } from './Notes.jsx';
 import { ClaudeChat, ClaudeFriend, CLAUDE_KEY, TARS_ROUTE, TarsChat, claudeStore, tarsStoreFor, tarsAvailable, useClaude } from './Claude.jsx';
@@ -2314,11 +2315,7 @@ function Chat({
       </div>
       {mediaJobs.map((j) => <p key={j.id} className="media-status"><span className="spinner" /> {j.text}</p>)}
       {error && <p className="error">{error}</p>}
-      {zoom && (
-        <div className="lightbox" onClick={() => setZoom(null)}>
-          <img src={zoom} alt="image" />
-        </div>
-      )}
+      {zoom && <ImageViewer src={zoom} onClose={() => setZoom(null)} />}
       {picker === 'compose' && (
         <div className="picker-tabs">
           <button type="button" className={`chip${pickerTab === 'gif' ? ' active' : ''}`} onClick={() => setPickerTab('gif')}>GIF</button>

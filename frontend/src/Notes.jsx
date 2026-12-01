@@ -5,6 +5,7 @@ import { InlineMd, hasInline } from './markdown.jsx';
 import { htmlToMarkdown } from './htmlToMd.js';
 import { mascotBus } from './mascotBus.js';
 import { appTitles } from './embeds.js';
+import ImageViewer from './ImageViewer.jsx';
 import { blocksToMd, mdToBlocks } from './docMd.js';
 
 // Notas do servidor, no estilo do Notion: páginas em árvore (arrasta uma para dentro da outra) e, dentro de cada
@@ -967,7 +968,7 @@ export function NotePage({ sid, noteId, secret, me, notes, ev, viewers = [], Ava
           {source === null && !ro && !isCard && <button type="button" className="link note-new-sub" onClick={() => addPage(null)}>+ New note inside this one</button>}
         </div>
       </div>
-      {zoom && <div className="lightbox" onClick={() => setZoom(null)}><img src={zoom} alt="" /></div>}
+      {zoom && <ImageViewer src={zoom} onClose={() => setZoom(null)} />}
     </section>
   );
 }
