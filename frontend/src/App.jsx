@@ -3710,7 +3710,7 @@ function Messenger({ me, guest, onLogout }) {
             {!isFolded('notes') && (
               <>
             <NotesSearch key={`s${view.id}`} sid={view.id} onOpen={openNote} />
-            <NotesTree key={view.id} sid={view.id} notes={notes} activeId={active === viewKey ? noteIdOf(activeChannel) : null} onOpen={openNote} onCreate={(parent) => newNote(parent)} onError={(m) => say(m, true)} viewers={viewersByNote} />
+            <NotesTree key={view.id} sid={view.id} notes={notes} activeId={active === viewKey ? noteIdOf(activeChannel) : null} onOpen={openNote} onCreate={(parent) => newNote(parent)} onError={(m) => say(m, true)} onDeleted={(parent) => { reloadNotes().catch(() => {}); openChannel('main'); }} viewers={viewersByNote} />
               </>
             )}
             <h3 className="side-title">

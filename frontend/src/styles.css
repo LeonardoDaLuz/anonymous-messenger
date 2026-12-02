@@ -560,7 +560,7 @@ aside li.note-node:hover { background: none; box-shadow: none; }
 .note-row { display: flex; align-items: center; gap: 4px; padding: 5px 6px; cursor: pointer; position: relative; min-width: 0; }
 .note-row:hover, .note-row.active { background: var(--md-blue); box-shadow: inset 4px 0 0 var(--md-red); }
 .note-row .note-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.note-row button.note-caret, .note-row button.note-add { all: unset; cursor: pointer; width: 18px; text-align: center; color: var(--md-silver); font-size: 12px; flex-shrink: 0; }
+.note-row button.note-caret, .note-row button.note-add, .note-row button.note-del { all: unset; cursor: pointer; width: 18px; text-align: center; color: var(--md-silver); font-size: 12px; flex-shrink: 0; }
 .note-row button.note-add { opacity: 0; font-size: 16px; color: var(--md-cyan); }
 .note-row:hover button.note-add { opacity: 1; }
 .note-row.drop-inside { background: rgba(0, 180, 255, .25); outline: 2px dashed var(--md-cyan); outline-offset: -2px; }
@@ -1106,3 +1106,6 @@ button.sel-btn:focus-visible { outline: none; border-color: var(--md-cyan); box-
 .iv-bar { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: 10px; display: flex; gap: 8px; z-index: 2; }
 .iv-bar button { font-size: 18px; padding: 8px 12px; line-height: 1; text-transform: none; }
 .iv-zoom { position: absolute; left: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); font-size: 12px; background: rgba(0,0,0,.6); color: #fff; padding: 3px 8px; border-radius: 10px; }
+.note-row button.note-del { opacity: 0; font-size: 12px; color: var(--md-red); }
+.note-row:hover button.note-del { opacity: 1; }
+@media (hover: none) { .note-row button.note-del { opacity: .8; } }

@@ -154,7 +154,7 @@ export async function copyText(text) {
 
 // ---------- árvore na lateral ----------
 const openKey = (sid) => `notes-open:${sid}`;
-export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError, viewers = {} }) {
+export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError, onDeleted, viewers = {} }) {
   const [open, setOpen] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem(openKey(sid)) || '[]')); } catch { return new Set(); } });
   const [hint, setHint] = useState(null); // { id, where: 'before' | 'inside' | 'after' } ou { id: null } (raiz)
   const drag = useRef(null);
@@ -171,6 +171,15 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError, vie
     if (changed) save(s);
   }, [activeId, notes]);
 
+  // apagar uma pasta (ou nota) direto da árvore: leva junto tudo o que está dentro
+  const remove = async (n) => {
+    const inside = (notes ?? []).filter((x) => x.id !== n.id && isInside(notes, x.id, n.id) && !x.folder).length;
+    if (!window.confirm(`Delete ${n.folder ? 'the folder' : 'the note'} "${n.title}"${inside ? ` and the ${inside} note(s) inside it` : ''}? This cannot be undone.`)) return;
+    try {
+      await api.deleteDoc(sid, n.id);
+      if (activeId && (activeId === n.id || activeId.startsWith(`${n.id}/`))) onDeleted?.(n.parent ?? null);
+    } catch (err) { onError?.(err.message); }
+  };
   const move = async (id, parent) => {
     try {
       const r = await api.moveDoc(sid, id, { parent });
@@ -216,6 +225,7 @@ export function NotesTree({ sid, notes, activeId, onOpen, onCreate, onError, vie
           {viewers[n.id]?.length > 0 && <span className="note-viewers-dot" title={`Viewing now: ${viewers[n.id].join(', ')}`}>👁 {viewers[n.id].length}</span>}
           {n.locked && <span className="note-lock" title="Locked (read-only)">🔒</span>}
           <button type="button" className="note-add" title="New note inside this one" onClick={(e) => { e.stopPropagation(); toggle(n.id, true); onCreate(n.id); }}>+</button>
+          <button type="button" className="note-del" title={n.folder ? 'Delete folder' : 'Delete note'} aria-label={n.folder ? 'Delete folder' : 'Delete note'} onClick={(e) => { e.stopPropagation(); remove(n); }}>🗑</button>
         </div>
         {isOpen && kids.length > 0 && <ul>{render(n.id, depth + 1)}</ul>}
       </li>
